@@ -1524,6 +1524,83 @@ function eventsExit(events: readonly unknown[]) {
         | undefined;
 }
 
+it('runs classic and scripted stress to the advertised maximum on wasm in the browser worker', async () => {
+    const file = 'examples/platforms/game-2d/apps/asteroids.lm';
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const { send, messages } = rawWorker(await workerBundle);
+    send({
+        kind: 'document',
+        operation: 1,
+        engine: 'wasm',
+        source,
+        path: playgroundSourcePath(file),
+    });
+    const frameText = (items: readonly ReplWorkerMessage[]): string =>
+        items
+            .flatMap((message) =>
+                message.kind === 'platform' && (message.event as { kind?: string }).kind === 'frame'
+                    ? ((message.event as { commands: unknown[] }).commands ?? [])
+                    : [],
+            )
+            .flatMap((command) =>
+                Array.isArray(command) && command[0] === 'text' ? [String(command[4])] : [],
+            )
+            .join(' | ');
+    await waitForMessage(
+        messages,
+        (message) =>
+            message.kind === 'suspended' && message.operation === 1 && message.request === 1,
+        'classic frame 0 on wasm',
+        120_000,
+    );
+    // The classic draw output is unchanged from the app's expectations.
+    expect(frameText(messages)).toContain('SCORE 0');
+    expect(frameText(messages)).toContain('LIVES 3  WAVE 1  BOIDS 0  [2] STRESS');
+
+    const steps: { keysPressed?: string[]; quit?: boolean; asteroidCount?: number }[] = [
+        { keysPressed: ['2'], asteroidCount: 2000 },
+        { keysPressed: ['='], asteroidCount: 4000 },
+        { keysPressed: ['='], asteroidCount: 8000 },
+        { keysPressed: ['='], asteroidCount: 16000 },
+        // At the advertised maximum, "=" does not exceed 16,000 or trap the arena.
+        { keysPressed: ['='], asteroidCount: 16000 },
+        { quit: true },
+    ];
+    for (let index = 0; index < steps.length; index++) {
+        const step = steps[index]!;
+        const request = index + 1;
+        messages.length = 0;
+        send({
+            kind: 'reply',
+            operation: 1,
+            request,
+            value: { ...gameFrame(step.quit ?? false), keysPressed: step.keysPressed ?? [] },
+        });
+        const last = index === steps.length - 1;
+        await waitForMessage(
+            messages,
+            (message) =>
+                last
+                    ? message.kind === 'document-complete' && message.operation === 1
+                    : message.kind === 'suspended' &&
+                      message.operation === 1 &&
+                      message.request === request + 1,
+            `stress frame ${request} on wasm`,
+            120_000,
+        );
+        if (step.asteroidCount !== undefined)
+            expect(frameText(messages)).toContain(`STRESS  ${step.asteroidCount} ASTEROIDS`);
+    }
+    const events = messages.flatMap((message) =>
+        message.kind === 'platform' ? [message.event] : [],
+    );
+    expect(events.at(-1)).toEqual({ kind: 'exit', status: 0 });
+    expect(messages.at(-1)).toMatchObject({
+        kind: 'document-complete',
+        result: { kind: 'platform' },
+    });
+}, 240_000);
+
 it('rejects a function-valued State on direct Wasm while reference and ts still run it', async () => {
     const file = 'examples/platforms/game-2d/apps/empty.lm';
     const original = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');

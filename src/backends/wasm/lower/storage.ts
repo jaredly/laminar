@@ -1,6 +1,15 @@
+import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
 import { maxCollectionBytes } from '@/src/resource-limits.ts';
-import { ins, i32, type Instruction as I, type ValueType } from '../syntax.ts';
-import { element, layout, scalarKind, type WasmLowering } from './module.ts';
+import {
+    inlineField,
+    loadField,
+    scalarAccessOf,
+    storeField,
+    wasmLayout,
+    type InlineField,
+} from '../layout.ts';
+import { ins, i32, type Instruction as I } from '../syntax.ts';
+import { element, layout, type WasmLowering } from './module.ts';
 
 /**
  * Private element storage for a vector layout.
@@ -16,27 +25,18 @@ import { element, layout, scalarKind, type WasmLowering } from './module.ts';
  * layout (records, scalars) keep the boxed representation; converting between the two is an
  * explicit materialization at the consuming edge.
  */
-export type StorageField = {
-    /** Concrete layout of the field (for a scalar plan, the element layout itself). */
-    readonly layout: string;
-    /** Concrete scalar kind (`i64`, `u8`, `f64`, ...). */
-    readonly kind: string;
-    /** Wasm value type used by the typed load and store. */
-    readonly type: ValueType;
-    readonly loadOp: string;
-    readonly storeOp: string;
-    /** Byte offset from the element start. */
-    readonly offset: number;
-    /** Width in bytes. */
-    readonly size: number;
-    readonly align: number;
-};
+export type StorageField = InlineField;
 
 export type StoragePlan = {
     readonly layout: string;
     /** The layout's physical key, which includes its target and origin. */
     readonly key: string;
     readonly kind: 'scalar' | 'record';
+    /**
+     * For a nominal record's one-case union, the concrete record layout whose scalar fields are
+     * stored inline. Its tag is implicit in the element type and its payload pointer is omitted.
+     */
+    readonly body?: string;
     /** Bytes per element in a vector buffer. */
     readonly stride: number;
     readonly align: number;
@@ -45,69 +45,60 @@ export type StoragePlan = {
     readonly dispose: false;
 };
 
-const scalarField = (
+/** The concrete record layout whose fields a record plan stores inline. */
+export const planRecordLayout = (plan: StoragePlan): string => plan.body ?? plan.layout;
+
+/** The nominal record body of a one-case union layout, when it is a plain record layout. */
+function nominalBodyLayout(low: WasmLowering, l: ConcreteLayout): string | undefined {
+    if (l.kind !== 'union' || l.origin.kind !== 'data' || l.origin.type.tag !== 'con')
+        return undefined;
+    if (l.fields.length !== 1) return undefined;
+    const only = l.fields[0];
+    if (!only || only.kind !== 'value' || only.name !== l.origin.type.name) return undefined;
+    const body = only.layout;
+    const record = low.layouts.get(body);
+    if (!record || record.kind !== 'record') return undefined;
+    if (record.origin.kind !== 'data' && record.origin.kind !== 'aggregate') return undefined;
+    if (!record.fields.length || record.fields.some((field) => field.kind !== 'value'))
+        return undefined;
+    return body;
+}
+
+function plainRecordPlan(
     low: WasmLowering,
     layoutId: string,
-): Omit<StorageField, 'offset'> | undefined => {
-    const kind = scalarKind(low, layoutId);
-    if (!kind) return undefined;
-    switch (kind) {
-        case 'u8':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'i32',
-                loadOp: 'i32.load8_u',
-                storeOp: 'i32.store8',
-                size: 1,
-                align: 1,
-            };
-        case 'bool':
-        case 'u32':
-        case 'char':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'i32',
-                loadOp: 'i32.load',
-                storeOp: 'i32.store',
-                size: 4,
-                align: 4,
-            };
-        case 'i64':
-        case 'u64':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'i64',
-                loadOp: 'i64.load',
-                storeOp: 'i64.store',
-                size: 8,
-                align: 8,
-            };
-        case 'f64':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'f64',
-                loadOp: 'f64.load',
-                storeOp: 'f64.store',
-                size: 8,
-                align: 8,
-            };
-        default:
-            return undefined;
-    }
-};
+    key: string,
+    bodyId: string,
+): StoragePlan | undefined {
+    const body = layout(low, bodyId);
+    const physical = wasmLayout(body, (child) => low.layouts.get(child));
+    if (!physical.fields.length || physical.fields.some((field) => field.access !== 'inline'))
+        return undefined;
+    const fields = physical.fields as readonly StorageField[];
+    const align = fields.reduce((most, field) => Math.max(most, field.align), 1);
+    const end = fields.reduce((last, field) => Math.max(last, field.offset + field.size), 0);
+    const stride = Math.ceil(end / align) * align;
+    return {
+        layout: layoutId,
+        key,
+        ...(bodyId === layoutId ? {} : { body: bodyId }),
+        kind: 'record',
+        stride,
+        align,
+        fields,
+        dispose: false,
+    };
+}
 
 /**
  * The inline storage plan for one element layout, if it is a plain-value family: a fixed scalar,
  * or a record of fixed scalars (including the sort pair and the AVL node). Recursive data,
  * closures, strings, vectors, unions and records containing owning handles return undefined.
+ * Field offsets, sizes and typed access kinds come from `layout.ts`.
  */
 export function baseElementPlan(low: WasmLowering, layoutId: string): StoragePlan | undefined {
     const l = layout(low, layoutId);
-    const scalar = scalarField(low, layoutId);
+    const scalar = scalarAccessOf(l);
     if (scalar) {
         const stride = Math.max(scalar.size, scalar.align);
         return {
@@ -116,36 +107,29 @@ export function baseElementPlan(low: WasmLowering, layoutId: string): StoragePla
             kind: 'scalar',
             stride,
             align: scalar.align,
-            fields: [{ ...scalar, offset: 0 }],
+            fields: [inlineField(scalar, 0)],
             dispose: false,
         };
     }
-    if (l.kind !== 'record') return undefined;
-    if (l.origin.kind !== 'data' && l.origin.kind !== 'aggregate') return undefined;
-    if (l.fields.some((field) => field.kind !== 'value')) return undefined;
-    let offset = 0,
-        align = 1;
-    const fields: StorageField[] = [];
-    for (const field of l.fields) {
-        if (field.kind !== 'value') return undefined;
-        const storage = scalarField(low, field.layout);
-        if (!storage) return undefined;
-        offset = Math.ceil(offset / storage.align) * storage.align;
-        fields.push({ ...storage, offset });
-        offset += storage.size;
-        align = Math.max(align, storage.align);
+    if (l.kind === 'record') {
+        if (l.origin.kind !== 'data' && l.origin.kind !== 'aggregate') return undefined;
+        if (l.fields.some((field) => field.kind !== 'value')) return undefined;
+        return plainRecordPlan(low, layoutId, l.key, layoutId);
     }
-    if (!fields.length) return undefined;
-    const stride = Math.ceil(offset / align) * align;
-    return {
-        layout: layoutId,
-        key: l.key,
-        kind: 'record',
-        stride,
-        align,
-        fields,
-        dispose: false,
-    };
+    const body = nominalBodyLayout(low, l);
+    return body === undefined ? undefined : plainRecordPlan(low, layoutId, l.key, body);
+}
+
+/** The selected record plan whose inline fields match a concrete record layout. */
+export function inlineRecordPlanForLayout(
+    low: WasmLowering,
+    layoutId: string,
+): StoragePlan | undefined {
+    const direct = planForElement(low, layoutId);
+    if (direct?.kind === 'record') return direct;
+    for (const plan of low.storagePlans.values())
+        if (plan.kind === 'record' && plan.body === layoutId) return plan;
+    return undefined;
 }
 
 /** Every candidate element layout that appears in a vector layout of the program. */
@@ -179,19 +163,23 @@ export function planFieldPath(
 ): { readonly field: StorageField; readonly index: number } | undefined {
     if (plan.kind === 'scalar')
         return path.length === 0 ? { field: plan.fields[0]!, index: 0 } : undefined;
-    if (path.length !== 1) return undefined;
-    const n = Number(path[0]);
+    let fields = path;
+    if (plan.body !== undefined) {
+        if (path.length !== 2 || Number(path[0]) !== 0) return undefined;
+        fields = path.slice(1);
+    } else if (path.length !== 1) return undefined;
+    const n = Number(fields[0]);
     if (!Number.isInteger(n) || n < 0 || n >= plan.fields.length) return undefined;
     return { field: plan.fields[n]!, index: n };
 }
 
 /** A typed load of a storage field at an address. */
 export const loadStorageField = (field: StorageField, address: I, extraOffset = 0): I =>
-    ins(field.loadOp, [address], field.offset + extraOffset);
+    loadField(field, address, extraOffset);
 
 /** A typed store of a storage field at an address. */
 export const storeStorageField = (field: StorageField, address: I, value: I): I =>
-    ins(field.storeOp, [address, value], field.offset);
+    storeField(field, address, value);
 
 /** Bytes for `count` elements, rejecting lengths whose byte count cannot fit wasm32 memory. */
 export const elementBytes = (count: I, stride: number): I =>

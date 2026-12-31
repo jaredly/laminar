@@ -226,7 +226,7 @@ type WasmDirectRecipeFields = {
     /** Authored module exporting foreign hosted-operation implementations, inside `module`. */
     readonly operations?: string;
     /** The private loader/guest bridge version, independent of the public boundary ABI. */
-    readonly bridgeVersion: 3;
+    readonly bridgeVersion: 4;
 };
 
 export type AssemblyRecipe = SharedAssemblyRecipe &

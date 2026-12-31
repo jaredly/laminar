@@ -2,14 +2,21 @@ import { child, key } from '@/src/keys.ts';
 import { layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
 import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import { constructorArity, layoutTypeName } from '@/src/concrete-ir/layout-definitions.ts';
+import { loadField, storeField } from '../layout.ts';
 import { call, func, get, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import { add, drop, load, op, ret, store, trap } from '../runtime.ts';
 import { Builder, blockLoop, each } from './builder.ts';
 import {
     children,
     element,
+    headerField,
+    headerRecord,
     layout,
     lensLayout,
+    listPairLayout,
+    physicalField,
+    physicalFields,
+    physicalLayout,
     scalarRead,
     scalarType,
     tableIndex,
@@ -136,6 +143,7 @@ const printShape = (low: WasmLowering, id: string, active = new Set<string>()): 
                     'vecplan',
                     plan.kind,
                     plan.stride,
+                    plan.body === undefined ? '' : (layout(low, plan.layout).fields[0]?.name ?? ''),
                     ...plan.fields.map((f) => child(key('field', f.kind, f.offset, f.loadOp))),
                 );
             return key('vec', child(printShape(low, element(low, id), active)));
@@ -316,12 +324,18 @@ function printPlanElement(low: WasmLowering, b: Builder, plan: StoragePlan, addr
         printScalarValue(low, b, field.layout, loadStorageField(field, address));
         return;
     }
+    if (plan.body !== undefined) {
+        const name = layout(low, plan.layout).fields[0]?.name;
+        if (name === undefined) return unsupported('Nominal record storage has no body case');
+        emitText(b, `{"kind":"variant","name":${JSON.stringify(reportingName(name))},"items":[`);
+    }
     emitText(b, '[');
     plan.fields.forEach((field, n) => {
         if (n) emitText(b, ',');
         printScalarValue(low, b, field.layout, loadStorageField(field, address));
     });
     emitText(b, ']');
+    if (plan.body !== undefined) emitText(b, ']}');
 }
 
 /** A function of one boxed value that prints it, or the layout's opaque text. */
@@ -363,16 +377,25 @@ function printKind(low: WasmLowering, b: Builder, id: string, p: I): void {
             ),
         );
     else if (l.kind === 'char') b.emit(call('print_char', load(p)));
-    else if (l.kind === 'string') b.emit(call('print_string', load(p), load(p, 4)));
+    else if (l.kind === 'string')
+        b.emit(
+            call(
+                'print_string',
+                loadField(headerField(low, id, 0), p),
+                loadField(headerField(low, id, 1), p),
+            ),
+        );
     else if (l.kind === 'record') printRecord(low, b, id, p);
     else if (l.kind === 'union') printUnion(low, b, id, p);
     else if (l.kind === 'vector') {
         const plan = vectorPlan(low, id),
             stride = plan?.stride ?? 4;
+        const data = headerField(low, id, 0),
+            length = headerField(low, id, 1);
         emitText(b, '[');
-        each(b, load(p, 4), (k) => {
+        each(b, loadField(length, p), (k) => {
             b.emit(iff(k, [call('putchar', i32(44))]));
-            const address = add(load(p), op('i32.mul', k, i32(stride)));
+            const address = add(loadField(data, p), op('i32.mul', k, i32(stride)));
             if (plan) printPlanElement(low, b, plan, address);
             else b.emit(call(printer(low, element(low, id)), load(address)));
         });
@@ -386,15 +409,20 @@ function printRecord(low: WasmLowering, b: Builder, id: string, p: I): void {
         return;
     }
     emitText(b, '[');
+    const fields = physicalFields(low, id);
     children(low, id).forEach((child, n) => {
         if (n) emitText(b, ',');
-        b.emit(call(printer(low, child), load(p, n * 4)));
+        const field = fields[n]!;
+        if (field.access === 'inline') printScalarValue(low, b, child, loadField(field, p));
+        else b.emit(call(printer(low, child), loadField(field, p)));
     });
     emitText(b, ']');
 }
 
 function printUnion(low: WasmLowering, b: Builder, id: string, p: I): void {
     const l = layout(low, id);
+    const tagField = headerField(low, id, 0),
+        payloadField = headerField(low, id, 1);
     const isList =
         l.fields
             .map((f) => f.name)
@@ -415,15 +443,26 @@ function printUnion(low: WasmLowering, b: Builder, id: string, p: I): void {
                         layoutTypeName(l),
                         f.name,
                     ) ?? (layout(low, v).kind === 'unit' ? 0 : 1);
-                if (arity === 1) b.emit(call(printer(low, v), load(p, 4)));
-                else if (arity > 1)
+                if (arity === 1) b.emit(call(printer(low, v), loadField(payloadField, p)));
+                else if (arity > 1) {
+                    const payload = b.save(loadField(payloadField, p));
+                    const fields = physicalFields(low, v);
                     children(low, v).forEach((c, n) => {
                         if (n) emitText(b, ',');
-                        b.emit(call(printer(low, c), load(load(p, 4), n * 4)));
+                        const field = fields[n]!;
+                        if (field.access === 'inline')
+                            printScalarValue(low, b, c, loadField(field, payload));
+                        else b.emit(call(printer(low, c), loadField(field, payload)));
                     });
+                }
                 emitText(b, ']}');
             });
-            b.emit(iff(op('i32.eq', load(p), i32(tag(low, f.name))), [...side, ins('return')]));
+            b.emit(
+                iff(op('i32.eq', loadField(tagField, p), i32(tag(low, f.name))), [
+                    ...side,
+                    ins('return'),
+                ]),
+            );
         }
         b.trap(5);
     }
@@ -436,13 +475,28 @@ function printList(low: WasmLowering, b: Builder, id: string, p: I): void {
     b.emit(set(node, p));
     b.emit(set(first, i32(1)));
     emitText(b, '[');
-    const c = children(low, variantLayout(low, id, 'cons'));
+    const pairLayout = listPairLayout(low, id);
+    const pairFields = physicalFields(low, pairLayout);
+    const headField = pairFields[0]!,
+        tailField = pairFields[1]!;
+    const c = children(low, pairLayout);
+    const tagField = headerField(low, id, 0),
+        payloadField = headerField(low, id, 1);
     const loopBody = b.into(() => {
-        b.emit(ins('br_if', [op('i32.eq', load(get(node)), i32(tag(low, 'nil')))], 'end'));
+        b.emit(
+            ins(
+                'br_if',
+                [op('i32.eq', loadField(tagField, get(node)), i32(tag(low, 'nil')))],
+                'end',
+            ),
+        );
         b.emit(iff(op('i32.eqz', get(first)), [call('putchar', i32(44))]));
         b.emit(set(first, i32(0)));
-        b.emit(call(printer(low, c[0]), load(load(get(node), 4))));
-        b.emit(set(node, load(load(get(node), 4), 4)));
+        const pair = b.save(loadField(payloadField, get(node)));
+        if (headField.access === 'inline')
+            printScalarValue(low, b, c[0]!, loadField(headField, pair));
+        else b.emit(call(printer(low, c[0]!), loadField(headField, pair)));
+        b.emit(set(node, loadField(tailField, pair)));
         b.emit(ins('br', [], 'again'));
     });
     blockLoop(b, 'end', 'again', loopBody);
@@ -461,27 +515,44 @@ export function clone(low: WasmLowering, id: string): string {
         p = get('p0'),
         l = layout(low, id);
     low.module.functions.push(fn);
-    if (l.kind === 'record' && !low.program.callables.some((c) => c.layout === id))
-        b.emit(b.words(children(low, id).map((c, n) => call(clone(low, c), load(p, n * 4)))));
-    else if (l.kind === 'union') {
+    if (l.kind === 'record' && !low.program.callables.some((c) => c.layout === id)) {
+        const physical = physicalLayout(low, id);
+        const result = b.alloc(physical.size);
+        const layouts = children(low, id);
+        physical.fields.forEach((field, n) => {
+            if (field.access === 'inline') b.emit(storeField(field, result, loadField(field, p)));
+            else
+                b.emit(
+                    storeField(field, result, call(clone(low, layouts[n]!), loadField(field, p))),
+                );
+        });
+        b.emit(result);
+    } else if (l.kind === 'union') {
+        const tagField = headerField(low, id, 0),
+            payloadField = headerField(low, id, 1);
         for (const f of l.fields) {
             const side = b.into(() => {
                 const v = b.save(
                     call(
                         'make_union',
-                        load(p),
-                        call(clone(low, variantLayout(low, id, f.name)), load(p, 4)),
+                        loadField(tagField, p),
+                        call(
+                            clone(low, variantLayout(low, id, f.name)),
+                            loadField(payloadField, p),
+                        ),
                     ),
                 );
                 b.emit(ret(v));
             });
-            b.emit(iff(op('i32.eq', load(p), i32(tag(low, f.name))), side));
+            b.emit(iff(op('i32.eq', loadField(tagField, p), i32(tag(low, f.name))), side));
         }
         b.trap(5);
     } else if (l.kind === 'vector') {
+        const dataField = headerField(low, id, 0),
+            lengthField = headerField(low, id, 1);
         const plan = vectorPlan(low, id);
         if (plan) {
-            const length = b.save(load(p, 4)),
+            const length = b.save(loadField(lengthField, p)),
                 bytes = b.save(
                     op('i64.mul', op('i64.extend_i32_u', length), i64(BigInt(plan.stride))),
                     'i64',
@@ -490,10 +561,10 @@ export function clone(low: WasmLowering, id: string): string {
             const size = b.save(op('i32.wrap_i64', bytes)),
                 data = b.save(call('allocate', size));
             // Plain scalar fields may be copied as bytes: the destination is fresh and ordered.
-            b.emit(ins('memory.copy', [data, load(p), size]));
-            b.emit(b.words([data, length]));
+            b.emit(ins('memory.copy', [data, loadField(dataField, p), size]));
+            b.emit(headerRecord(low, b, id, data, length));
         } else {
-            const length = b.save(load(p, 4)),
+            const length = b.save(loadField(lengthField, p)),
                 data = b.save(call('allocate', op('i32.mul', length, i32(4))));
             each(b, length, (k) =>
                 b.emit(
@@ -501,12 +572,12 @@ export function clone(low: WasmLowering, id: string): string {
                         add(data, op('i32.mul', k, i32(4))),
                         call(
                             clone(low, element(low, id)),
-                            load(add(load(p), op('i32.mul', k, i32(4)))),
+                            load(add(loadField(dataField, p), op('i32.mul', k, i32(4)))),
                         ),
                     ),
                 ),
             );
-            b.emit(b.words([data, length]));
+            b.emit(headerRecord(low, b, id, data, length));
         }
     } else b.emit(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
     return name;
@@ -526,30 +597,45 @@ export function equality(low: WasmLowering, id: string): string {
         l = layout(low, id);
     low.module.functions.push(fn);
     let result: I = i32(1);
-    if (l.kind === 'record')
-        result = children(low, id).reduce(
-            (a, c, n) => op('i32.and', a, call(equality(low, c), load(p, n * 4), load(q, n * 4))),
-            result,
-        );
-    else if (l.kind === 'union') {
-        b.emit(iff(op('i32.ne', load(p), load(q)), [ret(i32(0))]));
+    if (l.kind === 'record') {
+        const fields = physicalFields(low, id);
+        result = children(low, id).reduce((a, c, n) => {
+            const field = fields[n]!;
+            const test =
+                field.access === 'inline'
+                    ? op(`${field.type}.eq`, loadField(field, p), loadField(field, q))
+                    : call(equality(low, c), loadField(field, p), loadField(field, q));
+            return op('i32.and', a, test);
+        }, result);
+    } else if (l.kind === 'union') {
+        const tagField = headerField(low, id, 0),
+            payloadField = headerField(low, id, 1);
+        b.emit(iff(op('i32.ne', loadField(tagField, p), loadField(tagField, q)), [ret(i32(0))]));
         for (const f of l.fields)
             b.emit(
-                iff(op('i32.eq', load(p), i32(tag(low, f.name))), [
+                iff(op('i32.eq', loadField(tagField, p), i32(tag(low, f.name))), [
                     ret(
-                        call(equality(low, variantLayout(low, id, f.name)), load(p, 4), load(q, 4)),
+                        call(
+                            equality(low, variantLayout(low, id, f.name)),
+                            loadField(payloadField, p),
+                            loadField(payloadField, q),
+                        ),
                     ),
                 ]),
             );
         b.trap(5);
         return name;
     } else if (l.kind === 'vector') {
+        const dataField = headerField(low, id, 0),
+            lengthField = headerField(low, id, 1);
         const plan = vectorPlan(low, id),
             stride = plan?.stride ?? 4;
-        b.emit(iff(op('i32.ne', load(p, 4), load(q, 4)), [ret(i32(0))]));
-        each(b, load(p, 4), (k) => {
-            const a = add(load(p), op('i32.mul', k, i32(stride))),
-                c = add(load(q), op('i32.mul', k, i32(stride)));
+        b.emit(
+            iff(op('i32.ne', loadField(lengthField, p), loadField(lengthField, q)), [ret(i32(0))]),
+        );
+        each(b, loadField(lengthField, p), (k) => {
+            const a = add(loadField(dataField, p), op('i32.mul', k, i32(stride))),
+                c = add(loadField(dataField, q), op('i32.mul', k, i32(stride)));
             if (plan) {
                 for (const field of plan.fields)
                     b.emit(
@@ -572,15 +658,40 @@ export function equality(low: WasmLowering, id: string): string {
                     ]),
                 );
         });
-    } else if (l.kind === 'string')
-        result = call('string_equal', load(p), load(p, 4), load(q), load(q, 4));
-    else if (l.kind !== 'unit')
+    } else if (l.kind === 'string') {
+        const bytesField = headerField(low, id, 0),
+            lengthField = headerField(low, id, 1);
+        result = call(
+            'string_equal',
+            loadField(bytesField, p),
+            loadField(lengthField, p),
+            loadField(bytesField, q),
+            loadField(lengthField, q),
+        );
+    } else if (l.kind !== 'unit')
         result = op(`${scalarType(low, id)}.eq`, scalarRead(low, id, p), scalarRead(low, id, q));
     b.emit(result);
     return name;
 }
 
 /** A function that returns the text of a value for string interpolation. */
+function scalarDisplay(low: WasmLowering, b: Builder, id: string, raw: I): I {
+    const l = layout(low, id);
+    if (l.kind === 'bool') {
+        const out = b.local();
+        const yes = b.into(() => b.emit(set(out, text(low, b, 'true')))),
+            no = b.into(() => b.emit(set(out, text(low, b, 'false'))));
+        b.emit(iff(raw, yes, no));
+        return get(out);
+    }
+    if (l.kind === 'f64') return call('format_number', raw);
+    if (l.kind === 'i64') return call('format_int', raw);
+    if (l.kind === 'char') return call('format_char', raw);
+    if (['u8', 'u32', 'u64'].includes(l.kind))
+        return call('format_word', l.kind === 'u64' ? raw : op('i64.extend_i32_u', raw));
+    return unsupported(`String interpolation of ${l.kind}`);
+}
+
 export function display(low: WasmLowering, id: string, nested = false): string {
     const key = displayShape(low, id, nested),
         old = low.displayNames.get(key);
@@ -593,30 +704,31 @@ export function display(low: WasmLowering, id: string, nested = false): string {
     low.module.functions.push(fn);
     let result: I;
     if (l.kind === 'unit') result = text(low, b, '()');
-    else if (l.kind === 'string') result = nested ? call('quote_string', load(p), load(p, 4)) : p;
-    else if (l.kind === 'record') {
+    else if (l.kind === 'string') {
+        const bytesField = headerField(low, id, 0),
+            lengthField = headerField(low, id, 1);
+        result = nested
+            ? call('quote_string', loadField(bytesField, p), loadField(lengthField, p))
+            : p;
+    } else if (l.kind === 'record') {
         result = text(low, b, '(');
+        const fields = physicalFields(low, id);
         children(low, id).forEach((child, n) => {
             if (n) result = b.save(call('string_concat', result, text(low, b, ', ')));
-            result = b.save(
-                call('string_concat', result, call(display(low, child, true), load(p, n * 4))),
-            );
+            const field = fields[n]!;
+            const shown =
+                field.access === 'inline'
+                    ? scalarDisplay(low, b, child, loadField(field, p))
+                    : call(display(low, child, true), loadField(field, p));
+            result = b.save(call('string_concat', result, shown));
         });
         result = call('string_concat', result, text(low, b, ')'));
-    } else if (l.kind === 'bool') {
-        const out = b.local();
-        const yes = b.into(() => b.emit(set(out, text(low, b, 'true')))),
-            no = b.into(() => b.emit(set(out, text(low, b, 'false'))));
-        b.emit(iff(load(p), yes, no));
-        result = get(out);
-    } else if (l.kind === 'f64') result = call('format_number', scalarRead(low, id, p));
-    else if (l.kind === 'i64') result = call('format_int', scalarRead(low, id, p));
-    else if (l.kind === 'char') result = call('format_char', load(p));
+    } else if (l.kind === 'bool') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
+    else if (l.kind === 'f64') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
+    else if (l.kind === 'i64') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
+    else if (l.kind === 'char') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
     else if (['u8', 'u32', 'u64'].includes(l.kind))
-        result = call(
-            'format_word',
-            l.kind === 'u64' ? scalarRead(low, id, p) : op('i64.extend_i32_u', load(p)),
-        );
+        result = scalarDisplay(low, b, id, scalarRead(low, id, p));
     else return unsupported(`String interpolation of ${l.kind}`);
     b.emit(result);
     return fn.name;
@@ -656,32 +768,37 @@ export function disposer(low: WasmLowering, id: string): string {
     }
     if (lensLayout(low, id)) b.finish(p);
     else if (l.kind === 'record') disposeRecord(low, b, id, p);
-    else if (consList(low, id)) disposeList(low, b, p, consList(low, id)!);
-    else if (l.kind === 'union')
+    else if (consList(low, id)) disposeList(low, b, id, p, consList(low, id)!);
+    else if (l.kind === 'union') {
+        const tagField = headerField(low, id, 0),
+            payloadField = headerField(low, id, 1);
         for (const f of l.fields)
             b.emit(
-                iff(op('i32.eq', load(p), i32(tag(low, f.name))), [
+                iff(op('i32.eq', loadField(tagField, p), i32(tag(low, f.name))), [
                     drop(
                         call(
                             'drop_value',
-                            load(p, 4),
+                            loadField(payloadField, p),
                             tableIndex(low, disposer(low, variantLayout(low, id, f.name))),
                         ),
                     ),
                 ]),
             );
-    else if (l.kind === 'vector' && !vectorPlan(low, id))
-        each(b, load(p, 4), (k) =>
+    } else if (l.kind === 'vector' && !vectorPlan(low, id)) {
+        const dataField = headerField(low, id, 0),
+            lengthField = headerField(low, id, 1);
+        each(b, loadField(lengthField, p), (k) =>
             b.emit(
                 drop(
                     call(
                         'drop_value',
-                        load(add(load(p), op('i32.mul', k, i32(4)))),
+                        load(add(loadField(dataField, p), op('i32.mul', k, i32(4)))),
                         tableIndex(low, disposer(low, element(low, id))),
                     ),
                 ),
             ),
         );
+    }
     b.emit(i32(0));
     return name;
 }
@@ -692,32 +809,58 @@ function disposeRecord(low: WasmLowering, b: Builder, id: string, p: I): void {
     if (callable) {
         const env = l.fields.findIndex((f) => f.name === 'environment'),
             dispose = l.fields.findIndex((f) => f.name === 'dispose');
+        const envField = physicalField(low, id, env),
+            disposeField = physicalField(low, id, dispose);
         b.emit(
-            iff(load(p, dispose * 4), [
-                drop(ins('call_indirect', [load(p, env * 4), load(p, dispose * 4)], 1)),
+            iff(loadField(disposeField, p), [
+                drop(ins('call_indirect', [loadField(envField, p), loadField(disposeField, p)], 1)),
             ]),
         );
-    } else
-        children(low, id).forEach((c, n) =>
-            b.emit(drop(call('drop_value', load(p, n * 4), tableIndex(low, disposer(low, c))))),
-        );
+    } else {
+        const fields = physicalFields(low, id);
+        children(low, id).forEach((c, n) => {
+            const field = fields[n]!;
+            if (field.access === 'inline') return;
+            b.emit(
+                drop(call('drop_value', loadField(field, p), tableIndex(low, disposer(low, c)))),
+            );
+        });
+    }
 }
 
 /**
  * A `nil | cons(head, List)` chain is disposed by a loop: recursing through the tail would bound
  * a list's length by the Wasm call stack.
  */
-function disposeList(low: WasmLowering, b: Builder, p: I, head: string): void {
+function disposeList(low: WasmLowering, b: Builder, id: string, p: I, head: string): void {
     const node = b.local();
     b.emit(set(node, p));
+    const pairLayout = listPairLayout(low, id);
+    const pairFields = physicalFields(low, pairLayout);
+    const headField = pairFields[0]!,
+        tailField = pairFields[1]!;
+    const tagField = headerField(low, id, 0),
+        payloadField = headerField(low, id, 1);
     const body = b.into(() => {
-        b.emit(ins('br_if', [op('i32.ne', load(get(node)), i32(tag(low, 'cons')))], 'disposeEnd'));
         b.emit(
-            drop(
-                call('drop_value', load(load(get(node), 4)), tableIndex(low, disposer(low, head))),
+            ins(
+                'br_if',
+                [op('i32.ne', loadField(tagField, get(node)), i32(tag(low, 'cons')))],
+                'disposeEnd',
             ),
         );
-        b.emit(set(node, load(load(get(node), 4), 4)));
+        const pair = b.save(loadField(payloadField, get(node)));
+        if (headField.access !== 'inline')
+            b.emit(
+                drop(
+                    call(
+                        'drop_value',
+                        loadField(headField, pair),
+                        tableIndex(low, disposer(low, head)),
+                    ),
+                ),
+            );
+        b.emit(set(node, loadField(tailField, pair)));
         b.emit(ins('br', [], 'disposeLoop'));
     });
     blockLoop(b, 'disposeEnd', 'disposeLoop', body);

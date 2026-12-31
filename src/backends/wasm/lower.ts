@@ -1,5 +1,6 @@
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { selectStoragePlans } from './lower/access.ts';
+import { classifyDirectCodes } from './lower/direct-abi.ts';
 import { addEntries } from './lower/entries.ts';
 import { addCode, addWrappers } from './lower/functions.ts';
 import { checkOptions, finishModule, startModule, type WasmOptions } from './lower/module.ts';
@@ -12,6 +13,7 @@ import type { WasmModule } from './syntax.ts';
 export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): WasmModule {
     const maxPages = checkOptions(program, options);
     const low = startModule(program, options, maxPages);
+    classifyDirectCodes(low);
     selectStoragePlans(low);
     addCode(low);
     addWrappers(low);

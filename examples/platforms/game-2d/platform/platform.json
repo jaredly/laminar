@@ -26,7 +26,7 @@
         "wasm-direct-browser": {
             "entryPolicy": "repeatable",
             "entries": ["platformConfig", "platformPlayStart", "platformPlayFrame"],
-            "assembly": { "maxMemoryPages": 8192 }
+            "assembly": { "maxMemoryPages": 1024 }
         }
     }
 }

@@ -50,7 +50,7 @@ fn leaf(mut n) {
     Tree.Leaf(n)
 }
 
-try {Completed({
+{
     let mut rect = rectOr(Rect(2, 5), area)
     let mut circle = rectOr(grow(Circle(1)), area)
     let mut side = Square(3)
@@ -58,5 +58,3 @@ try {Completed({
     let mut tree = Tree.Node(leaf(1), Node(leaf(2), leaf(3)))
     (rect, circle, side, total(tree))
 }
-
-)} catch {mut error -> Failed(error)}

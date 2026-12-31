@@ -1,6 +1,6 @@
 # Reduce Wasm memory for Asteroids stress mode
 
-Status: proposed (2026-12-30). Written against main `9608881d` and the
+Status: complete (2026-12-30), all eight phases. Written against main `9608881d` and the
 [game-2d playground worktree](game-2d-wasm-playground.md) at `32c575f0` with its uncommitted
 Wasm adapter emitter. This is a follow-up to that plan; the adapter is the prerequisite for the
 measurements and for the final page limit.
@@ -16,16 +16,19 @@ allocation. `MAX_BRIDGE_FRAME_BYTES` is also 64 MiB, but it caps one bridge fram
 allocate many frames and values in one entry and still exceed 64 MiB. Linear memory never
 shrinks, so the cap must cover the highest-water entry, not the final live data.
 
-| Mode | Today | Required after this plan |
-| --- | ---: | ---: |
-| Classic | about 570 KB/frame, about 4 MiB peak | no regression; at most 8 MiB |
-| Stress, 2,000 asteroids | **74.9 MiB**, 1,199 pages | at most 56 MiB, 896 pages |
-| Stress, 32,000 asteroids | about 437 MiB in the prototype | at most 60 MiB, 960 pages |
+| Mode | Before this plan | Required after this plan | Final measured (1024-page cap) |
+| --- | ---: | ---: | ---: |
+| Classic | about 570 KB/frame, about 4 MiB peak | no regression; at most 8 MiB | 4 pages (0.25 MiB); classic frame 264,840 aligned bytes |
+| Stress, 2,000 asteroids (frame 0) | **74.9 MiB**, 1,199 pages | at most 56 MiB, 896 pages | 120 pages; 7,411,712 aligned bytes (7.1 MiB high-water) |
+| Stress, 2,000 asteroids (steady) | **74.9 MiB**, 1,199 pages | at most 56 MiB, 896 pages | 120 pages; 3,769,944 aligned bytes in the frame |
+| Stress, 32,000 asteroids | about 437 MiB in the prototype | at most 60 MiB, 960 pages | **not met:** 1,573 pages, 99,314,712 aligned bytes (94.7 MiB) |
+| Stress, 16,000 asteroids (advertised max) | n/a | at most 60 MiB, 960 pages | 800 pages; 50,418,712 aligned bytes (48.1 MiB high-water) |
 
 The remaining headroom covers page rounding, static data and code pages, and the largest wire
 frame this app uses. Leaving 32,000 over the cap is not acceptable while the UI still offers it:
-pressing `=` would fail a supported mode. If 32,000 cannot meet the cap after this work, lower
-the advertised maximum instead of leaving a mode that traps at the new limit.
+pressing `=` would fail a supported mode. 32,000 needs 1,573 pages even after phases 2-7, so the
+app's advertised maximum was lowered to 16,000 (the next `=` doubling step) instead of leaving a
+mode that traps at the new limit.
 
 ## What the baseline shows
 
@@ -110,7 +113,14 @@ game into one host entry, and raising `maxMemoryPages` after measuring a regress
 
 ## Phases
 
-### Phase 1: Make the measurement a repeatable gate (simple)
+### Phase 1: Make the measurement a repeatable gate (simple) — complete
+
+Status: complete. The baseline is recorded in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json). On current
+main's Asteroids app (with explosion sparks and popups) the stress frame is 4,041,578 allocations
+and 80,821,568 aligned bytes at 1,231 linear-memory pages; the steady frame is 3,747,077
+allocations and 75,954,488 aligned bytes with the same high-water. The earlier figures above were
+measured before the explosion changes reached the game-2d worktree.
 
 - Add a test-only measurement path for platform programs, reusing the allocator counters and
   category classification in [`test/wasm/measure-costs.ts`](../../test/wasm/measure-costs.ts).
@@ -127,7 +137,19 @@ Exit check: the measured baseline agrees with the allocator totals, the stress f
 instrumented build's configured limit, and the ordinary and counted builds produce the same
 program output.
 
-### Phase 2: Lower places directly instead of materializing lenses (complex)
+### Phase 2: Lower places directly instead of materializing lenses (complex) — complete
+
+Status: complete. `src/backends/wasm/lower/direct-place.ts` now owns the shared direct-place
+value, layout-recorded field/index steps, typed loads and stores, scalar duplication and
+reference-replacing swaps. `access.ts` and `direct.ts` route known reads, writes, swaps,
+duplicates and readers through it, keeping lens descriptors for generic or escaping places.
+Word slots replace boxed references instead of mutating shared scalar boxes, and typed locals
+carry scalar arithmetic until a boxed consumer needs it. Direct field/vector loops and inline
+record field swaps stay allocation-flat across iterations. Tests in
+[`test/wasm/direct-access.test.ts`](../../test/wasm/direct-access.test.ts) and
+[`test/wasm/boxing.test.ts`](../../test/wasm/boxing.test.ts) cover nested and vector-element
+paths, field swaps in loops, aliasing, shared scalar boxes, equal indices, failing later
+arguments, unused temporary borrows and restoration around a throw.
 
 Introduce one direct-place path in `src/backends/wasm/lower/` and make the existing special
 recognizers in `access.ts` and `direct.ts` feed it rather than each recognizing a different
@@ -157,7 +179,17 @@ Exit check: a direct read/write/swap loop makes no lens descriptor and no new sc
 iteration. The generated code remains valid without `LAMINAR_VERIFY_IR`; the verifier keeps
 checking the same logical instructions and cleanup metadata.
 
-### Phase 3: Put fixed scalar record fields inline (complex)
+### Phase 3: Put fixed scalar record fields inline (complex) - complete
+
+Status: complete. `src/backends/wasm/layout.ts` now owns the physical layout, aligned sizes,
+field offsets and scalar access kinds used by lens access, constructors, direct places, planned
+vector storage, clones, equality, printing, display rendering, disposal and wire codecs. Fixed
+scalar record fields are stored inline with typed loads and stores; reference fields remain
+four-byte pointers, and generic boxed consumers materialize a scalar only where needed. Tests in
+[`test/wasm/inline-fields.test.ts`](../../test/wasm/inline-fields.test.ts) cover sharing through
+records, scalar owner independence, nested and recursive records, wire round trips with unchanged
+frames and values, equality and assertion display, mixed scalar/reference record disposal, and
+allocation-flat `State`, local `Flock` and vector element field updates with no scalar boxes.
 
 Change the physical record layout used by direct Wasm so fixed scalar fields are stored in the
 record body, naturally aligned, and reference fields remain four-byte pointers. Records remain
@@ -181,7 +213,26 @@ display, disposal of mixed scalar/reference records, and nested records.
 Exit check: updating `State`, a local `Flock`, and a vector element's scalar fields allocates
 no scalar boxes for the fields. The wire format and host-visible values are unchanged.
 
-### Phase 4: Give known direct calls a private direct ABI (complex)
+### Phase 4: Give known direct calls a private direct ABI (complex) - complete
+
+Status: complete. `src/backends/wasm/lower/direct-abi.ts` classifies each concrete function's
+private direct parameters and result from the specialized concrete body, and
+`direct-call.ts` binds known invoke sites to the `_direct` variant with a checkpointed boxed
+fallback. Raw scalars cross as Wasm values; records and vectors as pointers or storage
+addresses; mutable scalar places as a storage address plus a layout-derived storage kind;
+strings, callables, unions and options stay boxed. Self and mutual recursive calls bind direct
+variants, self tail calls keep their loop form, unreferenced boxed variants are pruned by
+reachability, and boxes remain reachable through host entries, closures, indirect calls and
+escaping uses. Addressed locals get one stable cell per invocation, while unaddressed scalar
+locals stay Wasm locals and recursive callees reuse the caller's cell. The focused tests in
+[`test/wasm/direct-calls.test.ts`](../../test/wasm/direct-calls.test.ts) cover raw scalars,
+records and vectors by address, mutable scalar fields and stable cells, recursion, self tails,
+throwing callees with restoration cleanup, boxed closure/indirect adapters, mixed direct and
+escaping callers, and allocation-flat loops. In the Asteroids measurement,
+`lookAtBoids`/`lookAtAsteroids`/`feelBoid` have no call-boundary allocations and `steerBoid`
+passes the grid vectors, element records, and local `Flock` directly; the refreshed baseline is
+in [`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) (stress
+frame 682,812 allocations, 214 pages; start frame 6 pages).
 
 Use the specialized concrete program to classify calls and parameter forms. Every concrete
 function can have one internal direct variant alongside its existing boxed form.
@@ -214,7 +265,20 @@ Exit check: the neighbour walkers and `steerBoid` pass grid vectors, element rec
 local `Flock` without constructing a lens descriptor or scalar box at each call. Escaping uses
 still work through the boxed ABI.
 
-### Phase 5: Cover the scalar natives used at those edges (simple)
+### Phase 5: Cover the scalar natives used at those edges (simple) — complete
+
+Status: complete. The shared native semantics now marks every raw scalar native
+(arithmetic, comparisons, bit operations, character and integer conversions, rounding, and
+math) as direct-callable, so known calls reach the raw scalar path instead of allocating
+through a generated boxed wrapper. Both paths share operation selection, NaN and negative-zero
+behavior, checked payloads, overflow checks, and catch/unwind edges. Tests in
+[`test/wasm/natives.test.ts`](../../test/wasm/natives.test.ts) and
+[`test/wasm/boxing.test.ts`](../../test/wasm/boxing.test.ts) cover canonical layouts, caught
+failures, a failed native after mutable argument evaluation, negative zero, NaN, and
+allocation-flat cell/drawing helpers. The refreshed Asteroids baseline in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) drops the
+stress frame from 682,812 allocations and 214 pages to 461,784 allocations and 160 pages;
+`cellIndex` and the native `floor`/`toFloat`/`toInt` wrappers no longer allocate.
 
 Extend the existing raw native path for the scalar operations in the hot helpers: floating
 floor/ceiling/truncation/rounding, Int/Float conversions, and the checked forms used by
@@ -233,7 +297,27 @@ failed native after a mutable argument was evaluated, and negative zero and NaN.
 Exit check: the cell and drawing helpers get raw scalar results from these natives and allocate
 no boxes around them when the result is consumed directly.
 
-### Phase 6: Let planned vectors expose element addresses (complex)
+### Phase 6: Let planned vectors expose element addresses (complex) — complete
+
+Status: complete. `StoragePlan` now flattens a nominal record's one-case union body inline while
+keeping the element's nominal layout identity, so planned nominal vectors (including Asteroids'
+`Asteroid`, `Boid`, `Spark`, `Bullet`, and `Popup`) use inline storage. Direct private callees
+receive an element address or a scalar field address directly; element field reads/writes, scalar
+reads/writes through those fields, slices, swaps, and whole-record replacement preserve aliasing.
+Whole-record construction into a planned slot is evaluated field-by-field and written directly into
+destination storage, without a temporary boxed record, and old-element restoration and bounds/throw
+failures stay intact. Direct calls whose buffer is replaced by the index expression use the fresh
+buffer after the checked index, and genuinely generic or deferred element consumers still decline
+the layout. Tests in [`test/wasm/vector-storage.test.ts`](../../test/wasm/vector-storage.test.ts)
+extend the Phase 5 coverage with direct borrowed elements, field writes through element addresses,
+slices and swaps, buffer replacement, zero/odd lengths, boundary indices, old-element preservation
+and generic escapes. The refreshed Asteroids baseline in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) drops the stress
+frame from 461,784 allocations, 10,459,760 aligned bytes and 160 pages to 423,400 allocations,
+9,094,216 aligned bytes and 139 pages; the steady frame is 218,178 allocations, 5,788,056 aligned
+bytes and 139 pages. Every asteroid, boid and other app element layout is selected as an inline
+record plan; no genuine generic escape remains in the app, so no additional boxed layout cost
+remains.
 
 Once direct calls can carry addresses, an element lens passed to a known private function is no
 longer an unknown use. Make vector storage selection account for that.
@@ -261,7 +345,26 @@ and per-element update or draw work no longer allocates a record or scalar box f
 If an application still has a genuine generic escape, keep that layout boxed and record the
 remaining cost rather than weakening the plan.
 
-### Phase 7: Separate bridge frames from the value arena (complex)
+### Phase 7: Separate bridge frames from the value arena (complex) — complete
+
+Status: complete. `src/backends/wasm/runtime.ts` now owns a reusable scratch region at the
+top of linear memory with `scratch_reset`/`scratch_allocate` exports and `scratch_cursor`/
+`scratch_capacity`/`scratch_high_water` globals. Guest argument and entry input/output frames
+are allocated there; decoded values still allocate in the ordinary arena, and the scratch cursor
+is reset at each crossing (success, caught declared error, normal return) without touching the
+arena. Growing the scratch region grows and moves its pages above the heap; the 64 MiB per-frame
+cap and malformed-frame bounds checks are unchanged. The private bridge protocol is now version
+4, and the generated loader uses the scratch exports for argument and response frames.
+`test/wasm/platform-compound.test.ts`, `test/wasm/platform-lowering.test.ts`, and
+`test/wasm/platform-repeatable.test.ts` cover many host calls in one entry, large live responses,
+caught declared errors that continue, output frames read after entry return, and frames over the
+cap; they assert that repeated host calls leave the arena heap constant and that scratch
+high-water equals the largest frame. The refreshed Asteroids baseline in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) drops the
+stress frame from 423,400 allocations, 9,094,216 aligned bytes and 139 pages to 390,184
+allocations, 7,411,712 aligned bytes and 120 pages; the steady frame is 184,962 allocations,
+3,769,944 aligned bytes and 120 pages. Across the 33,250 hosted calls the scratch high-water is
+408,837 bytes (one frame), and the live `State` survives every crossing.
 
 Move serialized wire frames out of the ordinary allocation arena. In
 `src/backends/wasm/lower/wire.ts`, `runtime.ts`, `bridge.ts`, and the generated loader, give
@@ -292,7 +395,22 @@ largest frame.
 Exit check: a stress frame with thousands of draw calls has a constant frame-scratch
 high-water, and the program's live `State` survives every reset.
 
-### Phase 8: Set the limit, document, and verify (simple)
+### Phase 8: Set the limit, document, and verify (simple) — complete
+
+Status: complete. `examples/platforms/game-2d/platform/platform.json` and its bundled playground
+copy now set `maxMemoryPages: 1024`. `emitBoundary` already folded `maxMemoryPages` into
+`loweringFingerprint` and the recipe; tests now pin that identity in
+[`test/wasm/platform.test.ts`](../../test/wasm/platform.test.ts) and an assembly-cache miss in
+[`test/platforms/wasm-direct.test.ts`](../../test/platforms/wasm-direct.test.ts). The measurement
+helper and gate in [`test/wasm/measure-platform.ts`](../../test/wasm/measure-platform.ts) and
+[`test/wasm/platform-cost.test.ts`](../../test/wasm/platform-cost.test.ts) now cover classic,
+stress 2,000 frame 0 and steady, and the scripted `=` raise to the advertised maximum. A browser
+worker stress smoke in [`test/web-repl-worker.test.ts`](../../test/web-repl-worker.test.ts) checks
+classic output and the scripted raise to 16,000 on Wasm. Because 32,000 still measures 1,573
+pages (94.7 MiB), `maxStressCount()` in `asteroids.lm` was lowered from 32,000 to 16,000 rather
+than offering a mode that traps at 1,024 pages. [`docs/wasm-backend.md`](../../docs/wasm-backend.md)
+documents inline record fields, the private direct calling convention, the bridge scratch
+region, the `maxMemoryPages`/`MAX_BRIDGE_FRAME_BYTES` distinction, and budget guidance.
 
 - Set the game-2d Wasm adapter to `maxMemoryPages: 1024` in the playground worktree, or in the
   change that lands that adapter if it has not landed yet. Do not overwrite uncommitted
@@ -315,11 +433,97 @@ Exit check: the default stress run and the 32,000-asteroid run stay within the t
 under a 1,024-page linear-memory limit, and classic mode has not regressed. If a gate fails,
 attribute the remaining category and fix that source; do not raise the limit or hide the mode.
 
+#### Phase 8 final measurements
+
+All runs use `examples/platforms/game-2d/apps/asteroids.lm` with the 1024-page adapter and the
+optimized counted build; the ordinary and counted builds agree on program output and host calls
+(`countedMatchesOrdinary`). The original start/stress/steady outcome hash is unchanged
+(`59ad1dbc0e2f7b9ebb033f5dfe632fac9821e6c95a13ee249a44dae7b80ee282`), classic output shows
+`SCORE 0` and `LIVES 3  WAVE 1  BOIDS 0  [2] STRESS`, and the scripted stress frames show the
+expected 2000, 4000, 8000 and 16000 asteroid labels with `=` at the maximum staying at 16000 and
+exiting 0. The 32,000 row was measured with a temporary higher page limit so the needed
+high-water could be recorded; it is not offered by the app.
+
+| Mode | Peak pages | Peak bytes | Entries | Requested bytes | Aligned bytes | Frame scratch high-water |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Classic (start plus one frame) | 4 | 164,536 | 2,007 | 248,706 | 264,840 | 73,221 |
+| Stress 2,000, frame 0 | 120 | 7,411,712 | 390,184 | 4,290,190 | 7,411,712 | 408,773 |
+| Stress 2,000, steady frame | 120 | 7,411,712 | 184,962 | 2,290,205 | 3,769,944 | 408,837 |
+| Stress 16,000 (advertised max) | 800 | 50,418,712 | 2,700,156 | 28,817,413 | 50,418,712 | 1,976,773 |
+| Stress 32,000 (measured, not offered) | 1,573 | 99,314,712 | 5,340,156 | 56,593,413 | 99,314,712 | 3,768,773 |
+
+Category totals (entries / requested / aligned bytes):
+
+**Classic**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 538 | 4,304 | 8,608 |
+| `placeCell` | 153 | 1,224 | 2,448 |
+| `lensDescriptor` | 418 | 10,032 | 13,376 |
+| `tuple` | 439 | 3,592 | 7,104 |
+| `vectorData` | 6 | 25,552 | 25,600 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 436 | 203,850 | 207,360 |
+| `external` | 16 | 72 | 256 |
+
+**Stress 2,000, frame 0**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 170,688 | 1,365,504 | 2,731,008 |
+| `placeCell` | 2,762 | 22,096 | 44,192 |
+| `lensDescriptor` | 33,636 | 807,264 | 1,076,352 |
+| `tuple` | 72,634 | 581,128 | 1,162,200 |
+| `vectorData` | 6 | 125,168 | 125,216 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 110,449 | 1,388,908 | 2,272,528 |
+| `external` | 8 | 42 | 128 |
+
+**Stress 2,000, steady frame**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 84,271 | 674,168 | 1,348,336 |
+| `placeCell` | 2,732 | 21,856 | 43,712 |
+| `lensDescriptor` | 15,831 | 379,944 | 506,592 |
+| `tuple` | 39,796 | 318,424 | 636,792 |
+| `vectorData` | 4 | 25,072 | 25,104 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 42,319 | 870,619 | 1,209,192 |
+| `external` | 8 | 42 | 128 |
+
+**Stress 16,000 (advertised maximum)**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 1,206,687 | 9,653,496 | 19,306,992 |
+| `placeCell` | 16,751 | 134,008 | 268,016 |
+| `lensDescriptor` | 215,630 | 5,175,120 | 6,900,160 |
+| `tuple` | 506,625 | 4,053,056 | 8,106,056 |
+| `vectorData` | 6 | 237,168 | 237,216 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 754,448 | 9,564,442 | 15,600,056 |
+| `external` | 8 | 43 | 128 |
+
+**Stress 32,000 (measured while over cap; removed from the advertised range)**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 2,390,687 | 19,125,496 | 38,250,992 |
+| `placeCell` | 32,751 | 262,008 | 524,016 |
+| `lensDescriptor` | 423,630 | 10,167,120 | 13,556,160 |
+| `tuple` | 1,002,625 | 8,021,056 | 16,042,056 |
+| `vectorData` | 6 | 365,168 | 365,216 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 1,490,448 | 18,652,442 | 30,576,056 |
+| `external` | 8 | 43 | 128 |
+
 ## Related plans
 
 - [game-2d on direct Wasm in the web editor](game-2d-wasm-playground.md): the adapter, repeatable
   entry, and `maxMemoryPages` setting this plan builds on.
-- [Reduce boxing, arena growth and generated code in direct Wasm](../done/wasm-boxing-and-allocation-plan.md):
+- [Reduce boxing, arena growth and generated code in direct Wasm](wasm-boxing-and-allocation-plan.md):
   the local scalar, direct access, planned storage, and discard-region foundations.
-- [Unboxed records](unboxed-records-plan.md): the shared-layout version of inline scalar fields.
+- [Unboxed records](../plans/unboxed-records-plan.md): the shared-layout version of inline scalar fields.
   This plan's inline layout is Wasm-local and does not change C or Go layouts.

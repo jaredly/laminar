@@ -62,9 +62,23 @@ fn noted(text) {
     Hooks.note("noted")
     text
 }
+many :: (Int, String) => Int
+fn many(n, text) {
+    let operation = Hooks.note
+    for i in 0..n {
+        operation(text)
+    }
+    n - n
+}
+caught :: (Int) => Int
+fn caught(n) {
+    let mut value = try { Hooks.gate(n) } catch { _ -> 7 }
+    Hooks.note("after")
+    value
+}
 `;
 const HOSTED = ['gate', 'note'];
-const EXPORTS = ['step', 'echo', 'gated', 'noted'];
+const EXPORTS = ['step', 'echo', 'gated', 'noted', 'many', 'caught'];
 
 function boundaryFor(entryPolicy?: EntryPolicy): ValidatedBoundary {
     const input: BuildBoundaryFixtureInput = {
@@ -217,6 +231,56 @@ for (const optimize of [false, true]) {
             });
             expect(program.step(9n)).toBe(10n);
             expect(program.echo('still fine')).toBe('still fine');
+        });
+
+        it('keeps many host calls in one entry inside the reusable scratch frame', async () => {
+            const built = await build({
+                entryPolicy: 'repeatable',
+                optimize,
+                maxMemoryPages: optimize ? 3 : 16,
+            });
+            let noteCalls = 0;
+            const program = built.make(
+                hosts({
+                    note: () => {
+                        noteCalls++;
+                        return ok(null);
+                    },
+                }),
+            );
+            const text = '0123456789abcdef0123456789abcdef';
+            expect(program.many(2000n, text)).toBe(0n);
+            expect(noteCalls).toBe(2000);
+            expect(program.many(10n, text)).toBe(0n);
+            expect(noteCalls).toBe(2010);
+            expect(program.step(4n)).toBe(5n);
+        });
+
+        it('catches a declared hosted error and continues in the same repeatable entry', async () => {
+            const built = await build({ entryPolicy: 'repeatable', optimize });
+            let reject = true;
+            let notes = 0;
+            const program = built.make(
+                hosts({
+                    gate: (n) =>
+                        reject
+                            ? {
+                                  status: 'declared-error',
+                                  error: { tag: 'Rejected', items: ['no'] },
+                              }
+                            : ok(n),
+                    note: () => {
+                        notes++;
+                        return ok(null);
+                    },
+                }),
+            );
+            expect(program.caught(1n)).toBe(7n);
+            expect(notes).toBe(1);
+            reject = false;
+            expect(program.caught(2n)).toBe(2n);
+            expect(notes).toBe(2);
+            expect(program.step(8n)).toBe(9n);
         });
 
         it('stays failed after a trap and names the state', async () => {

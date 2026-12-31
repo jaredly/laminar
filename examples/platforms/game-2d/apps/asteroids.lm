@@ -113,7 +113,8 @@ fn fireBottom(): Float { rightPadBottom() }
 
 fn defaultStressCount(): Int { 2000 }
 fn minStressCount(): Int { 250 }
-fn maxStressCount(): Int { 32000 }
+// The Wasm browser adapter's 64 MiB cap fits 16,000 asteroids (32,000 would need about 99 MiB).
+fn maxStressCount(): Int { 16000 }
 
 // ---- numbers ---------------------------------------------------------------------------------
 

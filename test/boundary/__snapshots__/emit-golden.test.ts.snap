@@ -356,7 +356,7 @@ exports[`emitBoundary golden output scalar on wasm-direct-node 1`] = `
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/main.mjs",
     "generated": [
@@ -436,7 +436,7 @@ exports[`emitBoundary golden output scalar on wasm-direct-browser 1`] = `
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/laminar_generated/loader.mjs",
     "generated": [
@@ -850,7 +850,7 @@ exports[`emitBoundary golden output union-list on wasm-direct-node 1`] = `
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/main.mjs",
     "generated": [
@@ -930,7 +930,7 @@ exports[`emitBoundary golden output union-list on wasm-direct-browser 1`] = `
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/laminar_generated/loader.mjs",
     "generated": [
@@ -1344,7 +1344,7 @@ exports[`emitBoundary golden output recursive on wasm-direct-node 1`] = `
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/main.mjs",
     "generated": [
@@ -1424,7 +1424,7 @@ exports[`emitBoundary golden output recursive on wasm-direct-browser 1`] = `
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/laminar_generated/loader.mjs",
     "generated": [
@@ -1816,7 +1816,7 @@ exports[`emitBoundary golden output hosted-operations on wasm-direct-node 1`] = 
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/main.mjs",
     "generated": [
@@ -1896,7 +1896,7 @@ exports[`emitBoundary golden output hosted-operations on wasm-direct-browser 1`]
     "additionalFingerprints": [],
     "assets": [],
     "bindings": "host/laminar_generated/program-bindings.json",
-    "bridgeVersion": 3,
+    "bridgeVersion": 4,
     "entry": "main.mjs",
     "executable": "host/laminar_generated/loader.mjs",
     "generated": [

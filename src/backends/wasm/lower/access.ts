@@ -5,12 +5,12 @@ import {
     type ConcreteInstruction,
     type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { structuralEqual } from '@/src/structural-equal.ts';
 import {
     armPatterns,
     positions,
     type Cleanup,
     type IRPattern,
+    type SlotRef,
     type UnwindStep,
 } from '@/src/typed-ir/typed-ir.ts';
 import {
@@ -18,16 +18,20 @@ import {
     element,
     layout,
     literalScalar,
+    compositeLensLayout,
+    sameLayout,
     scalarKind,
     type WasmLowering,
 } from './module.ts';
+import { directAggregateLayout, type DirectCodePlan, type DirectParamForm } from './direct-abi.ts';
+import { placeFieldSteps } from './direct-place.ts';
 import { endpoint } from './patterns.ts';
 import { resolveNative } from './natives.ts';
 import { eligibleScalarPlaces } from './places.ts';
 import type { DirectIndexPlan } from './state.ts';
 import {
     baseElementPlans,
-    planFieldPath,
+    inlineRecordPlanForLayout,
     planForElement,
     vectorPlan,
     type StorageField,
@@ -315,6 +319,7 @@ export function vectorFieldReaderCall(
             scalarKind(low, indexLayout) !== 'i64' ||
             !lensLayout ||
             layout(low, lensLayout).origin.kind !== 'lens' ||
+            compositeLensLayout(low, lensLayout) ||
             !sameLayout(low, endpoint(low, lensLayout), reader.vectorLayout)
         )
             return undefined;
@@ -346,19 +351,13 @@ export function scalarReaderCall(
     if (layoutOf) {
         const argLayout = layoutOf(i.args[0]!);
         if (!argLayout || layout(low, argLayout).origin.kind !== 'lens') return undefined;
+        if (compositeLensLayout(low, argLayout)) return undefined;
         if (!sameLayout(low, endpoint(low, argLayout), reader.paramReadLayout)) return undefined;
     }
     return reader;
 }
 
-/** Two concrete layouts with the same physical shape, compared by identity and recorded origin. */
-export function sameLayout(low: WasmLowering, a: string, b: string): boolean {
-    if (a === b) return true;
-    const la = layout(low, a),
-        lb = layout(low, b);
-    if (la.kind !== lb.kind) return false;
-    return structuralEqual(la.origin, lb.origin);
-}
+export { sameLayout } from './module.ts';
 
 /** Whether a layout is a plain data aggregate (not a lens, callable or opaque environment). */
 function dataShape(low: WasmLowering, id: string): boolean {
@@ -375,26 +374,14 @@ export function staticPath(
     startLayout: string,
     path: readonly unknown[],
 ): { offsets: number[]; layout: string } | undefined {
-    let current = startLayout;
+    const shape = placeFieldSteps(low, startLayout, path);
+    if (!shape) return undefined;
     const offsets: number[] = [];
-    for (const raw of path) {
-        const n = raw as number;
-        const l = layout(low, current);
-        if (!dataShape(low, current)) return undefined;
-        if (l.kind === 'record') {
-            const fields = children(low, current);
-            if (!Number.isInteger(n) || n < 0 || n >= fields.length) return undefined;
-            offsets.push(n * 4);
-            current = fields[n]!;
-        } else if (l.kind === 'union') {
-            if (l.fields.length !== 1 || n !== 0) return undefined;
-            const field = l.fields[0] as { layout?: string } | undefined;
-            if (!field?.layout) return undefined;
-            offsets.push(4);
-            current = field.layout;
-        } else return undefined;
+    for (const step of shape.steps) {
+        if (step.kind === 'field') offsets.push(step.offset);
+        else offsets.push(step.field.offset);
     }
-    return { offsets, layout: current };
+    return { offsets, layout: shape.layout };
 }
 
 export function callWrapperOf(low: WasmLowering, i: CallInstruction): ConcreteWrapper | undefined {
@@ -472,8 +459,14 @@ export function directIndexCall(
     return { vector, element: elementLayout };
 }
 
+export type AddressedPlace = {
+    readonly layout: string;
+    readonly kind: 'scalar' | 'aggregate';
+};
+
 export type DirectAccessPlan = {
     readonly directIndex: ReadonlyMap<string, DirectIndexPlan>;
+    readonly directAcquires: ReadonlySet<string>;
     readonly elidedAcquires: ReadonlySet<string>;
     readonly skipDefinitions: ReadonlySet<string>;
     readonly unstablePlaces: ReadonlySet<string>;
@@ -481,8 +474,16 @@ export type DirectAccessPlan = {
     readonly deadSwaps: ReadonlySet<string>;
     /** The bound places that can live in typed locals, and the layout of each. */
     readonly scalarPlaces: ReadonlyMap<string, string>;
+    /** Scalar-capable places written or moved in the code, which never track an existing box. */
+    readonly scalarWrittenPlaces: ReadonlySet<string>;
     /** Acquires that only name one of `scalarPlaces` for the swap that writes it. */
     readonly scalarAcquires: ReadonlyMap<string, string>;
+    /** Local places that need a stable direct cell for a direct call borrow. */
+    readonly addressedPlaces: ReadonlyMap<string, AddressedPlace>;
+    /** Root acquires of typed scalar locals that pass a raw scalar to a direct call. */
+    readonly scalarValueAcquires: ReadonlyMap<string, string>;
+    /** Direct invoke sites selected for this code variant. */
+    readonly directCalls: ReadonlySet<string>;
     /** Candidate element plans that this code cannot lower directly; the plan must be declined. */
     readonly unplannedElements: ReadonlySet<string>;
 };
@@ -502,7 +503,8 @@ type PlaceUse =
     | { kind: 'acquire'; instr: AcquireInstruction; deferred: boolean }
     | { kind: 'move'; instr: MoveInstruction; deferred: boolean }
     | { kind: 'read'; instr: ScalarReadInstruction; deferred: boolean }
-    | { kind: 'drop-place' | 'end' | 'restored'; deferred: boolean }
+    | { kind: 'drop-place'; slot: SlotRef; deferred: boolean }
+    | { kind: 'end' | 'restored'; deferred: boolean }
     | { kind: 'give'; deferred: boolean }
     | { kind: 'aslens-hold'; deferred: boolean }
     | { kind: 'aslens-backing'; deferred: boolean }
@@ -515,9 +517,18 @@ type LoanUse =
 
 type Provenance = { place: string; path: number[] };
 
+type LensRoot = { place: string; path: number[] | null };
+type PlaceOrigin = 'param' | 'capture' | 'local' | 'loan' | 'other';
+
+type BindInfo = { readonly layouts: Set<string>; bad: boolean };
+
 type Collected = {
     valueLayouts: Map<string, string>;
     placeLayouts: Map<string, string>;
+    localBinds: Map<string, BindInfo>;
+    placeOrigins: Map<string, PlaceOrigin>;
+    placeRoots: Map<string, LensRoot>;
+    valueRoots: Map<string, LensRoot>;
     valueUses: Map<string, ValueUse[]>;
     placeUses: Map<string, PlaceUse[]>;
     loanUses: Map<string, LoanUse[]>;
@@ -591,11 +602,65 @@ function patternPlaces(
     }
 }
 
+function binderEntries(
+    low: WasmLowering,
+    pattern: IRPattern,
+    layoutId: string,
+    out: { place: string; path: number; permit: boolean; layout: string }[],
+): void {
+    switch (pattern.kind) {
+        case 'bind':
+            out.push({
+                place: pattern.slot.place,
+                path: pattern.slot.path.length,
+                permit: pattern.slot.permit !== undefined,
+                layout: layoutId,
+            });
+            break;
+        case 'tuple':
+            children(low, layoutId).forEach((child, n) => {
+                if (pattern.items[n]) binderEntries(low, pattern.items[n]!, child, out);
+            });
+            break;
+        case 'constructor':
+        case 'variant': {
+            const field = layout(low, layoutId).fields.find((f) => f.name === pattern.name);
+            const variantId = field && 'layout' in field && field.layout ? field.layout : undefined;
+            if (!variantId) break;
+            if (pattern.items.length === 1) binderEntries(low, pattern.items[0]!, variantId, out);
+            else
+                children(low, variantId).forEach((child, n) => {
+                    if (pattern.items[n]) binderEntries(low, pattern.items[n]!, child, out);
+                });
+            break;
+        }
+        case 'others':
+            binderEntries(low, pattern.inner, layoutId, out);
+            break;
+        case 'record': {
+            for (const field of pattern.fields) {
+                let child = layoutId;
+                const found = layout(low, layoutId).fields.find((f) => f.name === field.name);
+                if (found && 'layout' in found && found.layout) child = found.layout;
+                binderEntries(low, field.pattern, child, out);
+            }
+            if (pattern.rest) binderEntries(low, pattern.rest, layoutId, out);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
 function collect(low: WasmLowering, code: ConcreteCode): Collected {
     const valueLayouts = collectValueLayouts(code);
     const result: Collected = {
         valueLayouts,
         placeLayouts: new Map(),
+        localBinds: new Map(),
+        placeOrigins: new Map(),
+        placeRoots: new Map(),
+        valueRoots: new Map(),
         valueUses: new Map(),
         placeUses: new Map(),
         loanUses: new Map(),
@@ -613,29 +678,47 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
     const usePlace = (place: string, use: PlaceUse): void => add(result.placeUses, place, use);
     const useLoan = (loan: string, use: LoanUse): void => add(result.loanUses, loan, use);
 
-    const seedPattern = (pattern: IRPattern, layoutId: string): void => {
+    const seedPattern = (
+        pattern: IRPattern,
+        layoutId: string,
+        origin: PlaceOrigin = 'local',
+    ): void => {
         const places: { place: string; layout: string }[] = [];
         patternPlaces(low, pattern, layoutId, places);
-        for (const p of places) result.placeLayouts.set(p.place, p.layout);
+        for (const p of places) {
+            result.placeLayouts.set(p.place, p.layout);
+            if (!result.placeOrigins.has(p.place)) {
+                result.placeOrigins.set(p.place, origin);
+                result.placeRoots.set(p.place, { place: p.place, path: [] });
+            }
+        }
     };
 
     code.parameters.forEach((p) => {
         if (p.lensPlace) {
             result.placeLayouts.set(p.lensPlace, endpoint(low, p.layout));
             result.lensPlaces.add(p.lensPlace);
-        } else seedPattern(p.pattern, p.layout);
+            result.placeOrigins.set(p.lensPlace, 'param');
+            result.placeRoots.set(p.lensPlace, { place: p.lensPlace, path: [] });
+        } else seedPattern(p.pattern, p.layout, 'param');
     });
     code.captures.forEach((capture) => {
         if (layout(low, capture.layout).origin.kind === 'lens') {
             result.placeLayouts.set(capture.place, endpoint(low, capture.layout));
             result.lensPlaces.add(capture.place);
-        } else result.placeLayouts.set(capture.place, capture.layout);
+            result.placeOrigins.set(capture.place, 'capture');
+            result.placeRoots.set(capture.place, { place: capture.place, path: [] });
+        } else {
+            result.placeLayouts.set(capture.place, capture.layout);
+            result.placeOrigins.set(capture.place, 'capture');
+            result.placeRoots.set(capture.place, { place: capture.place, path: [] });
+        }
     });
 
     const walkCleanup = (steps: readonly (Cleanup | UnwindStep)[], deferred: boolean): void => {
         for (const step of steps) {
             if (step.kind === 'drop-place')
-                usePlace(step.slot.place, { kind: 'drop-place', deferred });
+                usePlace(step.slot.place, { kind: 'drop-place', slot: step.slot, deferred });
             else if (step.kind === 'end') usePlace(step.slot.place, { kind: 'end', deferred });
             else if (step.kind === 'restored')
                 usePlace(step.slot.place, { kind: 'restored', deferred });
@@ -681,6 +764,15 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
                     place: i.slot.place,
                     path: positions(i.slot.path),
                 });
+                {
+                    const base = result.placeRoots.get(i.slot.place) ?? {
+                        place: i.slot.place,
+                        path: [] as number[],
+                    };
+                    const path =
+                        base.path === null ? null : [...base.path, ...positions(i.slot.path)];
+                    result.valueRoots.set(i.out.id, { place: base.place, path });
+                }
                 break;
             }
             case 'swap': {
@@ -703,13 +795,20 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
                 break;
             case 'scope':
                 walkBlock(i.body, deferred);
+                if (layout(low, i.out.layout).origin.kind === 'lens') {
+                    const root = result.valueRoots.get(i.body.result);
+                    if (root) result.valueRoots.set(i.out.id, root);
+                }
                 break;
             case 'aslens':
                 useValue(i.initial, { kind: 'other', role: 'aslens', deferred });
                 usePlace(i.backing, { kind: 'aslens-backing', deferred });
                 result.placeLayouts.set(i.backing, valueLayouts.get(i.initial) ?? i.cleanup.layout);
                 result.lensPlaces.add(i.backing);
+                result.placeOrigins.set(i.backing, 'other');
+                result.placeRoots.set(i.backing, { place: i.backing, path: [] });
                 result.lensProvenance.set(i.out.id, { place: i.backing, path: [] });
+                result.valueRoots.set(i.out.id, { place: i.backing, path: [] });
                 for (const hold of i.holds) usePlace(hold.place, { kind: 'aslens-hold', deferred });
                 walkBlock(i.cleanup, true);
                 break;
@@ -725,6 +824,15 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
                 i.args.forEach((arg, n) =>
                     useValue(arg, { kind: 'callArg', instr: i, index: n, deferred }),
                 );
+                if (layout(low, i.out.layout).origin.kind === 'lens') {
+                    for (const arg of i.args) {
+                        const root = result.valueRoots.get(arg);
+                        if (root) {
+                            result.valueRoots.set(i.out.id, { place: root.place, path: null });
+                            break;
+                        }
+                    }
+                }
                 walkCleanup(i.unwind ?? [], deferred);
                 break;
             }
@@ -733,9 +841,32 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
                 for (const arm of i.cases) {
                     for (const p of armPatterns(arm.pattern))
                         seedPattern(p, valueLayouts.get(i.value) ?? '');
+                    for (const p of armPatterns(arm.pattern)) {
+                        const binders: {
+                            place: string;
+                            path: number;
+                            permit: boolean;
+                            layout: string;
+                        }[] = [];
+                        binderEntries(low, p, valueLayouts.get(i.value) ?? '', binders);
+                        for (const one of binders) {
+                            let info = result.localBinds.get(one.place);
+                            if (!info)
+                                result.localBinds.set(
+                                    one.place,
+                                    (info = { layouts: new Set(), bad: false }),
+                                );
+                            if (one.path !== 0 || one.permit || deferred) info.bad = true;
+                            else info.layouts.add(one.layout);
+                        }
+                    }
                     walkCleanup(arm.setup ?? [], deferred);
                     walkBlock(arm.body, deferred);
                     walkCleanup(arm.restored ?? [], deferred);
+                    if (layout(low, i.out.layout).origin.kind === 'lens') {
+                        const root = result.valueRoots.get(arm.body.result);
+                        if (root) result.valueRoots.set(i.out.id, root);
+                    }
                 }
                 break;
             }
@@ -753,6 +884,12 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
             case 'try':
                 walkBlock(i.body, deferred);
                 walkBlock(i.handler, deferred);
+                if (layout(low, i.out.layout).origin.kind === 'lens') {
+                    const root =
+                        result.valueRoots.get(i.body.result) ??
+                        result.valueRoots.get(i.handler.result);
+                    if (root) result.valueRoots.set(i.out.id, root);
+                }
                 break;
             case 'throw':
                 useValue(i.value, { kind: 'other', role: 'throw', deferred });
@@ -763,16 +900,64 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
             case 'bind': {
                 useValue(i.value, { kind: 'bind', instr: i, deferred });
                 const valueLayout = valueLayouts.get(i.value);
-                if (valueLayout) seedPattern(i.pattern, valueLayout);
+                if (valueLayout) {
+                    seedPattern(i.pattern, valueLayout, 'local');
+                    const binders: {
+                        place: string;
+                        path: number;
+                        permit: boolean;
+                        layout: string;
+                    }[] = [];
+                    binderEntries(low, i.pattern, valueLayout, binders);
+                    for (const one of binders) {
+                        let info = result.localBinds.get(one.place);
+                        if (!info)
+                            result.localBinds.set(
+                                one.place,
+                                (info = { layouts: new Set(), bad: false }),
+                            );
+                        if (one.path !== 0 || one.permit || deferred) info.bad = true;
+                        else info.layouts.add(one.layout);
+                    }
+                    const root = result.valueRoots.get(i.value);
+                    if (root && layout(low, valueLayout).origin.kind === 'lens') {
+                        const places: { place: string; layout: string }[] = [];
+                        patternPlaces(low, i.pattern, valueLayout, places);
+                        for (const one of places)
+                            result.placeRoots.set(one.place, {
+                                place: root.place,
+                                path: root.path === null ? null : [...root.path],
+                            });
+                    }
+                }
                 break;
             }
             case 'borrow': {
                 useValue(i.lens, { kind: 'borrow', instr: i, deferred });
                 const loan = low.loans.get(i.loan);
                 const lensLayout = valueLayouts.get(i.lens);
+                const root = result.valueRoots.get(i.lens);
                 if (loan && lensLayout) {
                     result.placeLayouts.set(loan.place, endpoint(low, lensLayout));
                     result.lensPlaces.add(loan.place);
+                    if (!result.placeOrigins.has(loan.place)) {
+                        result.placeOrigins.set(loan.place, 'loan');
+                        if (root)
+                            result.placeRoots.set(loan.place, {
+                                place: root.place,
+                                path: root.path === null ? null : [...root.path],
+                            });
+                    }
+                }
+                if (loan && root) {
+                    for (const owner of loan.owners ?? []) {
+                        if (owner.place === loan.place) continue;
+                        if (!result.placeRoots.has(owner.place))
+                            result.placeRoots.set(owner.place, {
+                                place: root.place,
+                                path: root.path === null ? null : [...root.path],
+                            });
+                    }
                 }
                 break;
             }
@@ -807,53 +992,105 @@ const borrowReadsOnly = (
     return true;
 };
 
+const canSwapLayout = (low: WasmLowering, layoutId: string | undefined): boolean => {
+    if (layoutId === undefined) return false;
+    if (scalarKind(low, layoutId) !== undefined) return true;
+    if (planForElement(low, layoutId) !== undefined) return true;
+    if (dataShape(low, layoutId)) return true;
+    return layout(low, layoutId).kind === 'unit';
+};
+
+const canReadLayout = (low: WasmLowering, layoutId: string | undefined): boolean => {
+    if (canSwapLayout(low, layoutId)) return true;
+    if (layoutId === undefined) return false;
+    const kind = layout(low, layoutId).kind;
+    return kind === 'string' || kind === 'unit';
+};
+
 const isScalarReadMapping = (
     low: WasmLowering,
     elementLayout: string,
     outLayout: string,
     path: readonly unknown[],
 ): boolean => {
-    const plan = planForElement(low, elementLayout);
-    if (plan) {
-        const field = planFieldPath(plan, path);
-        return (
-            field !== undefined &&
-            sameLayout(low, field.field.layout, outLayout) &&
-            scalarKind(low, field.field.layout) !== undefined
-        );
-    }
-    const mapped = staticPath(low, elementLayout, path);
-    if (!mapped) return false;
-    if (!sameLayout(low, mapped.layout, outLayout)) return false;
-    return scalarKind(low, mapped.layout) !== undefined;
+    const shape = placeFieldSteps(low, elementLayout, path, planForElement(low, elementLayout));
+    return (
+        shape !== undefined &&
+        sameLayout(low, shape.layout, outLayout) &&
+        scalarKind(low, shape.layout) !== undefined
+    );
 };
 
-/** Whether a scalar field swap matches the field's concrete layout. */
-const scalarFieldSwapOk = (
+/**
+ * Checks every use of an acquired place lens. Only direct swaps, duplicate/copy reads, reader
+ * calls and extra known direct consumers are admitted; any other use escapes to a generic lens.
+ */
+const acquireValueUsesSafe = (
     low: WasmLowering,
-    fieldLayout: string,
-    valueLayout: string | undefined,
-    outLayout: string | undefined,
-): boolean =>
-    valueLayout !== undefined &&
-    outLayout !== undefined &&
-    sameLayout(low, fieldLayout, valueLayout) &&
-    sameLayout(low, fieldLayout, outLayout) &&
-    scalarKind(low, fieldLayout) !== undefined;
+    data: Collected,
+    layoutOf: LayoutLookup,
+    id: string,
+    layoutId: string,
+    extra?: (use: Extract<ValueUse, { kind: 'callArg' }>, call: CallInstruction) => boolean,
+): boolean => {
+    for (const use of data.valueUses.get(id) ?? []) {
+        if (use.deferred) return false;
+        if (use.kind === 'discard') continue;
+        if (use.kind === 'swapLens' && use.instr.lens === id) {
+            const valueLayout = data.valueLayouts.get(use.instr.value);
+            const outLayout = data.valueLayouts.get(use.instr.out.id);
+            if (
+                valueLayout === undefined ||
+                outLayout === undefined ||
+                !sameLayout(low, layoutId, valueLayout) ||
+                !sameLayout(low, layoutId, outLayout) ||
+                !canSwapLayout(low, layoutId)
+            )
+                return false;
+            continue;
+        }
+        if (use.kind === 'callArg') {
+            const call = use.instr;
+            if (extra?.(use, call)) continue;
+            if (nativeCallName(low, call) === 'dup' && call.args.length === 1 && use.index === 0) {
+                const outLayout = data.valueLayouts.get(call.out.id);
+                if (
+                    outLayout !== undefined &&
+                    sameLayout(low, layoutId, outLayout) &&
+                    canReadLayout(low, layoutId)
+                )
+                    continue;
+            }
+            const reader = scalarReaderCall(low, call, use.index, layoutOf);
+            if (
+                reader &&
+                reader.readPath.length === 0 &&
+                sameLayout(low, layoutId, reader.paramReadLayout) &&
+                sameLayout(low, call.out.layout, reader.readLayout) &&
+                scalarKind(low, layoutId) !== undefined
+            )
+                continue;
+            return false;
+        }
+        return false;
+    }
+    return true;
+};
 
 /**
  * A borrow of a direct element token is safe when every use reads a scalar field, or acquires a
- * field lens whose only use is a scalar swap (AVL's field writes). Any other use would need a
- * generic element lens over inline storage and declines the storage plan for the layout.
+ * field whose uses are direct swaps/reads. This works for planned inline elements and generic
+ * boxed element records alike; any escaping use declines the direct access.
  */
 const borrowPlanSafe = (
     low: WasmLowering,
     data: Collected,
+    layoutOf: LayoutLookup,
     instr: BorrowInstruction,
     elementLayout: string,
+    extra?: (use: Extract<ValueUse, { kind: 'callArg' }>, call: CallInstruction) => boolean,
 ): boolean => {
     const plan = planForElement(low, elementLayout);
-    if (!plan) return false;
     const loan = low.loans.get(instr.loan);
     if (!loan || !loan.owners || loan.owners.length === 0) return false;
     for (const use of data.loanUses.get(instr.loan) ?? [])
@@ -874,30 +1111,13 @@ const borrowPlanSafe = (
         }
         if (use.kind === 'acquire') {
             const acquire = use.instr;
-            const whole = acquire.slot.path.length === 0;
-            const mapped = whole ? undefined : planFieldPath(plan, positions(acquire.slot.path));
-            if (!whole && !mapped) return false;
-            for (const valueUse of data.valueUses.get(acquire.out.id) ?? []) {
-                if (valueUse.deferred) return false;
-                if (valueUse.kind === 'discard') continue;
-                if (valueUse.kind === 'swapLens' && valueUse.instr.lens === acquire.out.id) {
-                    const valueLayout = data.valueLayouts.get(valueUse.instr.value);
-                    const outLayout = data.valueLayouts.get(valueUse.instr.out.id);
-                    if (
-                        whole
-                            ? !(
-                                  valueLayout !== undefined &&
-                                  outLayout !== undefined &&
-                                  sameLayout(low, elementLayout, valueLayout) &&
-                                  sameLayout(low, elementLayout, outLayout)
-                              )
-                            : !scalarFieldSwapOk(low, mapped!.field.layout, valueLayout, outLayout)
-                    )
-                        return false;
-                    continue;
-                }
+            const shape =
+                acquire.slot.path.length === 0
+                    ? { layout: elementLayout, steps: [] }
+                    : placeFieldSteps(low, elementLayout, positions(acquire.slot.path), plan);
+            if (!shape || !canSwapLayout(low, shape.layout)) return false;
+            if (!acquireValueUsesSafe(low, data, layoutOf, acquire.out.id, shape.layout, extra))
                 return false;
-            }
             continue;
         }
         return false;
@@ -948,7 +1168,7 @@ function lensParamAliasSafe(code: ConcreteCode, place: string): boolean {
                 case 'scalar-read':
                 case 'copy-read':
                 case 'borrow-read':
-                    if (i.slot.place === place) return false;
+                    if (i.slot.place === place && i.slot.path.length === 0) return false;
                     break;
                 case 'aslens':
                     if (i.backing === place) return false;
@@ -997,7 +1217,27 @@ function lensParamAliasSafe(code: ConcreteCode, place: string): boolean {
     return walk(code.body);
 }
 
-export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): DirectAccessPlan {
+function lensArgAliasSafe(low: WasmLowering, call: CallInstruction, argIndex: number): boolean {
+    if (scalarReaderCall(low, call, argIndex) && argIndex === 0) return true;
+    if (argIndex === 1 && vectorFieldReaderCall(low, call)) return true;
+    if (call.op !== 'invoke') return false;
+    const wrapper = callWrapperOf(low, call);
+    if (!wrapper || wrapper.kind !== 'invoke') return false;
+    const callee = codeById(low).get(wrapper.code);
+    if (!callee || call.args.length !== callee.parameters.length) return false;
+    const parameter = callee.parameters[argIndex];
+    if (!parameter?.lensPlace) return false;
+    if (layout(low, parameter.layout).origin.kind !== 'lens') return false;
+    return lensParamAliasSafe(callee, parameter.lensPlace);
+}
+
+type CodeVariant = 'boxed' | 'direct';
+
+export function analyzeDirectAccess(
+    low: WasmLowering,
+    code: ConcreteCode,
+    variant: CodeVariant = 'boxed',
+): DirectAccessPlan {
     const data = collect(low, code);
     const layoutOf: LayoutLookup = (id) => data.valueLayouts.get(id);
     const unstable = new Set<string>();
@@ -1078,226 +1318,744 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
         for (const place of data.lensPlaces) unstable.add(place);
     }
 
-    const directIndex = new Map<string, DirectIndexPlan>();
-    for (const i of data.calls) {
-        if (data.deferredCalls.has(i.out.id) || data.deferredValues.has(i.out.id)) continue;
-        const indexed = indexProducer.get(i.out.id);
-        if (!indexed) continue;
-        const parent = i.args[1]!,
-            index = i.args[0]!;
-        if (!data.acquires.has(parent)) continue;
-        const elem = indexed.element;
-        let ok = true;
-        for (const use of data.valueUses.get(i.out.id) ?? []) {
-            if (use.deferred) {
-                ok = false;
-                break;
-            }
-            if (use.kind === 'discard') continue;
-            if (use.kind === 'borrow') {
-                const safe = planForElement(low, elem)
-                    ? borrowPlanSafe(low, data, use.instr, elem)
-                    : borrowReadsOnly(low, data, use.instr, (read, path) => {
-                          const out = data.valueLayouts.get(read.instr.out.id);
-                          return out !== undefined && isScalarReadMapping(low, elem, out, path);
-                      });
-                if (!safe) {
-                    ok = false;
-                    break;
+    type InvokeTarget = {
+        readonly plan: DirectCodePlan;
+        readonly params: readonly DirectParamForm[];
+    };
+    const constantUnits = new Set(
+        low.program.semantic.program.units.filter((u) => u.constant).map((u) => u.id),
+    );
+    const constantCodes = new Set(
+        low.program.code
+            .filter(
+                (c) =>
+                    c.function !== undefined &&
+                    constantUnits.has(c.unit) &&
+                    c.parameters.length === 0,
+            )
+            .map((c) => c.id),
+    );
+    const callTarget = (call: CallInstruction): InvokeTarget | undefined => {
+        if (call.op !== 'invoke' || !call.wrapper) return undefined;
+        if ('field' in call && call.field !== undefined) return undefined;
+        const wrapper = low.wrapperDefinitions.get(call.wrapper);
+        if (!wrapper || wrapper.kind !== 'invoke') return undefined;
+        if (constantCodes.has(wrapper.code)) return undefined;
+        const plan = low.directPlans.get(wrapper.code);
+        if (!plan || call.args.length !== plan.params.length) return undefined;
+        return { plan, params: plan.params };
+    };
+    const selectedCalls = new Set<string>();
+    for (const call of data.calls) if (callTarget(call)) selectedCalls.add(call.out.id);
+
+    const variantPlan = variant === 'direct' ? low.directPlans.get(code.id) : undefined;
+    const paramByPlace = new Map<string, number>();
+    code.parameters.forEach((p, n) => {
+        if (p.lensPlace) paramByPlace.set(p.lensPlace, n);
+        else {
+            const places: { place: string; layout: string }[] = [];
+            patternPlaces(low, p.pattern, p.layout, places);
+            for (const one of places) paramByPlace.set(one.place, n);
+        }
+    });
+    const rootParamForm = (place: string, rootLayout: string): DirectParamForm | undefined => {
+        if (!variantPlan || data.placeOrigins.get(place) !== 'param') return undefined;
+        const index = paramByPlace.get(place);
+        if (index === undefined) return undefined;
+        const parameter = code.parameters[index];
+        if (!parameter) return undefined;
+        const form = variantPlan.params[index];
+        if (!form) return undefined;
+        void rootLayout;
+        return form;
+    };
+
+    type PlanState = {
+        readonly selected: ReadonlySet<string>;
+        readonly addressed: Map<string, AddressedPlace>;
+        readonly scalarValueAcquires: Map<string, string>;
+        readonly directIndex: Map<string, DirectIndexPlan>;
+        readonly directAcquires: Set<string>;
+        readonly elidedAcquires: Set<string>;
+        readonly scalarPlaces: Map<string, string>;
+        readonly scalarAcquires: Map<string, string>;
+        readonly scalarWrittenPlaces: Set<string>;
+        readonly skipDefinitions: Set<string>;
+        readonly unplannedElements: Set<string>;
+        readonly inlineValues: Set<string>;
+        readonly deadSwaps: Set<string>;
+        readonly nextSelected: Set<string>;
+    };
+
+    const computePlan = (selected: ReadonlySet<string>): PlanState => {
+        const scalarWrites = writesInLoopCode(low, code, data);
+
+        // Local places that must have a stable direct cell for a selected direct call.
+        const addressed = new Map<string, AddressedPlace>();
+        const placeUsesSafe = (place: string, visiting: Set<string>): boolean => {
+            if (visiting.has(place)) return true;
+            visiting.add(place);
+            const safe = ((): boolean => {
+                for (const use of data.placeUses.get(place) ?? []) {
+                    if (use.deferred) return false;
+                    switch (use.kind) {
+                        case 'read':
+                            break;
+                        case 'move':
+                            break;
+                        case 'acquire':
+                            if (!valueTokenSafe(use.instr.out.id, visiting)) return false;
+                            break;
+                        case 'drop-place':
+                            if (use.slot.path.length) return false;
+                            break;
+                        case 'give':
+                        case 'aslens-hold':
+                        case 'aslens-backing':
+                        case 'end':
+                        case 'restored':
+                        case 'other':
+                            return false;
+                    }
                 }
-                continue;
-            }
-            if (use.kind === 'swapLens' && use.instr.lens === i.out.id) {
-                const elemPlan = planForElement(low, elem);
-                if (!scalarKind(low, elem) && !elemPlan) {
-                    ok = false;
-                    break;
-                }
-                const valueLayout = data.valueLayouts.get(use.instr.value);
-                const outLayout = data.valueLayouts.get(use.instr.out.id);
-                if (
-                    !valueLayout ||
-                    !outLayout ||
-                    !sameLayout(low, elem, valueLayout) ||
-                    !sameLayout(low, elem, outLayout)
-                ) {
-                    ok = false;
-                    break;
-                }
-                continue;
-            }
-            if (use.kind === 'callArg' && use.index === 0 && use.instr.args.length === 1) {
-                const reader = scalarReaderCall(low, use.instr, 0, layoutOf);
-                if (reader) {
-                    const elemPlan = planForElement(low, elem);
+                return true;
+            })();
+            visiting.delete(place);
+            return safe;
+        };
+        const valueTokenSafe = (valueId: string, visiting: Set<string>): boolean => {
+            for (const use of data.valueUses.get(valueId) ?? []) {
+                if (use.deferred) return false;
+                if (use.kind === 'discard') continue;
+                if (use.kind === 'swapLens' && use.instr.lens === valueId) {
+                    const valueLayout = data.valueLayouts.get(use.instr.value);
+                    const outLayout = data.valueLayouts.get(use.instr.out.id);
+                    const lensLayout = data.valueLayouts.get(valueId);
+                    const tokenLayout = lensLayout ? endpoint(low, lensLayout) : undefined;
                     if (
-                        !sameLayout(low, elem, reader.paramReadLayout) ||
-                        (elemPlan && !planFieldPath(elemPlan, reader.readPath))
+                        !tokenLayout ||
+                        !valueLayout ||
+                        !outLayout ||
+                        !sameLayout(low, tokenLayout, valueLayout) ||
+                        !sameLayout(low, tokenLayout, outLayout) ||
+                        !canSwapLayout(low, tokenLayout)
+                    )
+                        return false;
+                    continue;
+                }
+                if (use.kind === 'callArg') {
+                    const call = use.instr;
+                    const target = callTarget(call);
+                    if (target && selected.has(call.out.id)) {
+                        const form = target.params[use.index];
+                        if (!form || form.kind === 'boxed' || form.kind === 'scalar') return false;
+                        continue;
+                    }
+                    if (
+                        nativeCallName(low, call) === 'dup' &&
+                        call.args.length === 1 &&
+                        use.index === 0
+                    )
+                        continue;
+                    const kind = directKind(call);
+                    if (kind === 'size' && use.index === 0) continue;
+                    if (kind === 'swap' && use.index === 2) continue;
+                    const indexed = directIndexCall(low, call, layoutOf);
+                    if (indexed && use.index === 1) continue;
+                    if (scalarReaderCall(low, call, use.index, layoutOf)) continue;
+                    if (vectorFieldReaderCall(low, call, layoutOf) && use.index === 1) continue;
+                    return false;
+                }
+                if (use.kind === 'borrow' && use.instr.lens === valueId) {
+                    const loan = low.loans.get(use.instr.loan);
+                    if (!loan) return false;
+                    for (const loanUse of data.loanUses.get(use.instr.loan) ?? []) {
+                        if (loanUse.deferred) return false;
+                        if (loanUse.kind !== 'release') return false;
+                    }
+                    if (!placeUsesSafe(loan.place, visiting)) return false;
+                    continue;
+                }
+                return false;
+            }
+            return true;
+        };
+        for (const call of data.calls) {
+            if (!selected.has(call.out.id)) continue;
+            const target = callTarget(call);
+            if (!target) continue;
+            target.params.forEach((form, index) => {
+                if (
+                    form.kind !== 'scalar-storage' &&
+                    form.kind !== 'storage' &&
+                    !(form.kind === 'pointer' && form.lens)
+                )
+                    return;
+                const argId = call.args[index]!;
+                const root = data.valueRoots.get(argId);
+                if (!root || root.path === null) return;
+                const place = root.place;
+                if (data.placeOrigins.get(place) !== 'local') return;
+                const info = data.localBinds.get(place);
+                if (!info || info.bad || info.layouts.size !== 1) return;
+                const layoutId = [...info.layouts][0]!;
+                const scalar = scalarKind(low, layoutId) !== undefined;
+                if (!scalar && !directAggregateLayout(low, layoutId)) return;
+                if (!placeUsesSafe(place, new Set())) return;
+                addressed.set(place, { layout: layoutId, kind: scalar ? 'scalar' : 'aggregate' });
+            });
+        }
+
+        const scalarTokenUse = (use: ValueUse): boolean => {
+            if (use.deferred) return false;
+            if (use.kind === 'discard') return true;
+            if (use.kind !== 'callArg') return false;
+            const call = use.instr;
+            if (selected.has(call.out.id)) {
+                const target = callTarget(call);
+                if (target?.params[use.index]?.kind === 'scalar-value') return true;
+            }
+            if (nativeCallName(low, call) === 'dup' && call.args.length === 1 && use.index === 0)
+                return true;
+            if (scalarReaderCall(low, call, use.index, layoutOf)) return true;
+            return false;
+        };
+        const readOnlyAcquireIds = new Set<string>();
+        for (const [id, acquire] of data.acquires) {
+            if (acquire.slot.path.length || data.deferredValues.has(id)) continue;
+            const uses = data.valueUses.get(id) ?? [];
+            if (!uses.length) continue;
+            if (!uses.every(scalarTokenUse)) continue;
+            if (addressed.has(acquire.slot.place)) continue;
+            readOnlyAcquireIds.add(id);
+        }
+        let scalarCandidates = eligibleScalarPlaces(low, code, scalarWrites, readOnlyAcquireIds);
+        scalarCandidates = new Map(
+            [...scalarCandidates].filter(([place]) => !addressed.has(place)),
+        );
+        const scalarValueAcquires = new Map<string, string>();
+        for (const [id, acquire] of data.acquires) {
+            if (!readOnlyAcquireIds.has(id) || data.deferredValues.has(id)) continue;
+            const place = acquire.slot.place;
+            if (!scalarCandidates.has(place)) continue;
+            const uses = data.valueUses.get(id) ?? [];
+            if (uses.every(scalarTokenUse)) scalarValueAcquires.set(id, place);
+        }
+
+        const selectedDirectArgSafe = (
+            use: Extract<ValueUse, { kind: 'callArg' }>,
+            call: CallInstruction,
+        ): boolean => {
+            if (!selected.has(call.out.id)) return false;
+            const target = callTarget(call);
+            const form = target?.params[use.index];
+            if (!form) return false;
+            const argLayout = data.valueLayouts.get(call.args[use.index]!);
+            if (!argLayout || layout(low, argLayout).origin.kind !== 'lens') return false;
+            if (compositeLensLayout(low, argLayout)) return false;
+            const focused = endpoint(low, argLayout);
+            if (form.kind === 'scalar-value' || form.kind === 'scalar-storage')
+                return (
+                    scalarKind(low, focused) !== undefined &&
+                    sameLayout(low, form.valueLayout, focused)
+                );
+            if ((form.kind === 'pointer' && form.lens) || form.kind === 'storage')
+                return (
+                    directAggregateLayout(low, focused) &&
+                    sameLayout(low, form.valueLayout, focused)
+                );
+            return false;
+        };
+
+        const directIndex = new Map<string, DirectIndexPlan>();
+        const borrowedDirectAcquires = new Set<string>();
+        for (const i of data.calls) {
+            if (data.deferredCalls.has(i.out.id) || data.deferredValues.has(i.out.id)) continue;
+            const indexed = indexProducer.get(i.out.id);
+            if (!indexed) continue;
+            const parent = i.args[1]!,
+                index = i.args[0]!;
+            if (!data.acquires.has(parent)) continue;
+            const elem = indexed.element;
+            const plannedPlan = planForElement(low, elem);
+            const planned = plannedPlan !== undefined;
+            let ok = true;
+            for (const use of data.valueUses.get(i.out.id) ?? []) {
+                if (use.deferred) {
+                    ok = false;
+                    break;
+                }
+                if (use.kind === 'discard') continue;
+                if (use.kind === 'borrow') {
+                    if (
+                        !borrowPlanSafe(low, data, layoutOf, use.instr, elem, selectedDirectArgSafe)
                     ) {
                         ok = false;
                         break;
                     }
                     continue;
                 }
-                if (nativeCallName(low, use.instr) !== 'dup') {
-                    ok = false;
-                    break;
+                if (use.kind === 'swapLens' && use.instr.lens === i.out.id) {
+                    if (!canSwapLayout(low, elem)) {
+                        ok = false;
+                        break;
+                    }
+                    const valueLayout = data.valueLayouts.get(use.instr.value);
+                    const outLayout = data.valueLayouts.get(use.instr.out.id);
+                    if (
+                        !valueLayout ||
+                        !outLayout ||
+                        !sameLayout(low, elem, valueLayout) ||
+                        !sameLayout(low, elem, outLayout)
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
                 }
-                const outLayout = data.valueLayouts.get(use.instr.out.id);
-                if (
-                    (!scalarKind(low, elem) && !planForElement(low, elem)) ||
-                    !outLayout ||
-                    !sameLayout(low, elem, outLayout)
-                ) {
-                    ok = false;
-                    break;
+                if (use.kind === 'callArg') {
+                    const call = use.instr;
+                    const target = callTarget(call);
+                    if (target && selected.has(call.out.id)) {
+                        const form = target.params[use.index];
+                        if (!form) {
+                            ok = false;
+                            break;
+                        }
+                        if (form.kind === 'scalar-value' || form.kind === 'scalar-storage') {
+                            if (
+                                scalarKind(low, elem) === undefined ||
+                                !sameLayout(low, form.valueLayout, elem) ||
+                                (planned && plannedPlan.kind !== 'scalar')
+                            ) {
+                                ok = false;
+                                break;
+                            }
+                            continue;
+                        }
+                        if (form.kind === 'pointer' && form.lens) {
+                            if (
+                                !directAggregateLayout(low, form.valueLayout) ||
+                                !sameLayout(low, form.valueLayout, elem) ||
+                                (planned && plannedPlan.kind !== 'record')
+                            ) {
+                                ok = false;
+                                break;
+                            }
+                            continue;
+                        }
+                        if (form.kind === 'storage') {
+                            if (
+                                !directAggregateLayout(low, form.valueLayout) ||
+                                !sameLayout(low, form.valueLayout, elem) ||
+                                (planned && plannedPlan.kind !== 'record')
+                            ) {
+                                ok = false;
+                                break;
+                            }
+                            continue;
+                        }
+                        ok = false;
+                        break;
+                    }
                 }
-                continue;
-            }
-            ok = false;
-            break;
-        }
-        if (!ok) continue;
-        const adapters = i.args.filter(
-            (arg) =>
-                data.valueLayouts.get(arg) &&
-                layout(low, data.valueLayouts.get(arg)!).origin.kind === 'lens',
-        );
-        directIndex.set(i.out.id, {
-            index,
-            parent,
-            adapters,
-            elementLayout: elem,
-            vectorLayout: indexed.vector,
-        });
-    }
-
-    // Elements passed to a small direct reader are handled after its own code is analyzed; until
-    // then a lens argument to a known safe reader may alias the caller's own lens.
-    const aliasSafeCache = new Map<string, boolean>();
-    const lensArgAliasSafe = (call: CallInstruction, argIndex: number): boolean => {
-        if (scalarReaderCall(low, call, argIndex, layoutOf)) return true;
-        if (argIndex === 1 && vectorFieldReaderCall(low, call, layoutOf)) return true;
-        if (call.op !== 'invoke') return false;
-        const wrapper = callWrapperOf(low, call);
-        if (!wrapper || wrapper.kind !== 'invoke') return false;
-        const callee = codeById(low).get(wrapper.code);
-        if (!callee || call.args.length !== callee.parameters.length) return false;
-        const parameter = callee.parameters[argIndex];
-        if (!parameter?.lensPlace) return false;
-        if (layout(low, parameter.layout).origin.kind !== 'lens') return false;
-        const key = `${callee.id}\0${parameter.lensPlace}`;
-        let safe = aliasSafeCache.get(key);
-        if (safe === undefined) {
-            safe = lensParamAliasSafe(callee, parameter.lensPlace);
-            aliasSafeCache.set(key, safe);
-        }
-        return safe;
-    };
-
-    const elidedAcquires = new Set<string>();
-    for (const [id, acquire] of data.acquires) {
-        if (acquire.slot.path.length !== 0) continue;
-        if (data.deferredValues.has(id)) continue;
-        const uses = data.valueUses.get(id) ?? [];
-        if (!uses.length) continue;
-        let safe = true;
-        for (const use of uses) {
-            if (use.deferred) {
-                safe = false;
+                if (use.kind === 'callArg' && use.index === 0 && use.instr.args.length === 1) {
+                    const reader = scalarReaderCall(low, use.instr, 0, layoutOf);
+                    if (reader) {
+                        const shape = placeFieldSteps(
+                            low,
+                            elem,
+                            reader.readPath,
+                            planForElement(low, elem),
+                        );
+                        if (
+                            !sameLayout(low, elem, reader.paramReadLayout) ||
+                            !shape ||
+                            !sameLayout(low, shape.layout, reader.readLayout) ||
+                            scalarKind(low, shape.layout) === undefined
+                        ) {
+                            ok = false;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (nativeCallName(low, use.instr) !== 'dup') {
+                        ok = false;
+                        break;
+                    }
+                    const outLayout = data.valueLayouts.get(use.instr.out.id);
+                    if (
+                        !canReadLayout(low, elem) ||
+                        !outLayout ||
+                        !sameLayout(low, elem, outLayout)
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                ok = false;
                 break;
             }
-            if (use.kind === 'discard') continue;
-            if (use.kind === 'swapLens' && use.instr.lens === id) continue;
-            if (use.kind === 'callArg') {
-                const call = use.instr;
-                const kind = directKind(call);
-                if (kind === 'size' && use.index === 0) continue;
-                if (kind === 'swap' && use.index === 2) continue;
-                if (directIndex.has(call.out.id) && use.index === 1) continue;
-                if (lensArgAliasSafe(call, use.index)) continue;
-            }
-            if (use.kind === 'borrow' && use.instr.lens === id) {
-                if (borrowReadsOnly(low, data, use.instr)) continue;
-            }
-            safe = false;
-            break;
-        }
-        if (safe) elidedAcquires.add(id);
-    }
-
-    const skipDefinitions = new Set<string>();
-    for (const call of data.calls) {
-        if (data.deferredCalls.has(call.out.id)) continue;
-        const kind = directKind(call);
-        const reader = scalarReaderCall(low, call, 0, layoutOf);
-        const fieldReader = vectorFieldReaderCall(low, call, layoutOf);
-        if (kind !== 'size' && kind !== 'swap' && !reader && !fieldReader) continue;
-        if (call.op !== 'invoke') continue;
-        const calleeId = call.callee;
-        const def = data.definitions.get(calleeId);
-        if (!def || def.op !== 'make-callable' || def.captures.length) continue;
-        if (data.deferredValues.has(calleeId)) continue;
-        const uses = data.valueUses.get(calleeId) ?? [];
-        if (uses.length === 1 && uses[0]!.kind === 'callee' && uses[0]!.instr === call)
-            skipDefinitions.add(calleeId);
-    }
-
-    const unplannedElements = new Set<string>();
-    for (const call of data.calls) {
-        const indexed = indexProducer.get(call.out.id) ?? directIndexCall(low, call, layoutOf);
-        if (!indexed || !planForElement(low, indexed.element)) continue;
-        if (!directIndex.has(call.out.id)) unplannedElements.add(indexed.element);
-    }
-
-    const scalarWrites = writesInLoopCode(low, code, data);
-    const scalarCandidates = eligibleScalarPlaces(low, code, scalarWrites);
-    const scalarAcquires = new Map<string, string>();
-    for (const id of scalarWrites?.keys() ?? []) {
-        const { place } = data.acquires.get(id)!.slot;
-        if (scalarCandidates.has(place)) scalarAcquires.set(id, place);
-    }
-    const inlineBindSafe = (pattern: IRPattern, layoutId: string): boolean => {
-        if (pattern.kind === 'drop' || pattern.kind === 'literal') return true;
-        if (pattern.kind !== 'tuple') return false;
-        const fields = children(low, layoutId);
-        return pattern.items.every((item, n) => {
-            if (!item) return false;
-            if (item.kind === 'drop' || item.kind === 'literal') return true;
-            return (
-                item.kind === 'bind' &&
-                item.slot.path.length === 0 &&
-                !item.slot.permit &&
-                scalarCandidates.has(item.slot.place) &&
-                sameLayout(low, fields[n] ?? '', fields[n] ?? '') &&
-                fields[n] !== undefined
+            if (!ok) continue;
+            const adapters = i.args.filter(
+                (arg) =>
+                    data.valueLayouts.get(arg) &&
+                    layout(low, data.valueLayouts.get(arg)!).origin.kind === 'lens',
             );
-        });
-    };
-    const inlineValueSafe = (id: string, layoutId: string): boolean => {
-        const plan = planForElement(low, layoutId);
-        if (!plan || plan.kind !== 'record') return false;
-        for (const use of data.valueUses.get(id) ?? []) {
-            if (use.deferred) return false;
-            if (use.kind === 'discard') continue;
-            if (use.kind === 'swapValue') continue;
-            if (use.kind === 'bind') {
-                if (!inlineBindSafe(use.instr.pattern, layoutId)) return false;
-                continue;
+            directIndex.set(i.out.id, {
+                index,
+                parent,
+                adapters,
+                elementLayout: elem,
+                vectorLayout: indexed.vector,
+            });
+            for (const use of data.valueUses.get(i.out.id) ?? []) {
+                if (use.kind !== 'borrow') continue;
+                const loan = low.loans.get(use.instr.loan);
+                if (!loan) continue;
+                for (const placeUse of data.placeUses.get(loan.place) ?? [])
+                    if (placeUse.kind === 'acquire')
+                        borrowedDirectAcquires.add(placeUse.instr.out.id);
+            }
+        }
+
+        const directAcquires = new Set<string>();
+        for (const [id, acquire] of data.acquires) {
+            if (acquire.slot.path.length === 0) continue;
+            if (data.deferredValues.has(id)) continue;
+            if (unstable.has(acquire.slot.place)) continue;
+            if (data.lensPlaces.has(acquire.slot.place)) continue;
+            const startLayout = data.placeLayouts.get(acquire.slot.place);
+            if (!startLayout) continue;
+            const shape = placeFieldSteps(low, startLayout, positions(acquire.slot.path));
+            if (!shape || !canReadLayout(low, shape.layout)) continue;
+            const extra = (
+                use: Extract<ValueUse, { kind: 'callArg' }>,
+                call: CallInstruction,
+            ): boolean => {
+                const argLayout = data.valueLayouts.get(call.args[use.index]!);
+                if (!argLayout || layout(low, argLayout).origin.kind !== 'lens') return false;
+                const focused = endpoint(low, argLayout);
+                if (!sameLayout(low, focused, shape.layout)) return false;
+                if (directIndex.has(call.out.id) && use.index === 1) return true;
+                if (selected.has(call.out.id)) {
+                    const form = callTarget(call)?.params[use.index];
+                    if (form && form.kind !== 'boxed' && form.kind !== 'scalar') return true;
+                }
+                const kind = directKind(call);
+                if (kind === 'size' && use.index === 0) return true;
+                if (kind === 'swap' && use.index === 2) return true;
+                if (vectorFieldReaderCall(low, call, layoutOf) && use.index === 1) return true;
+                return false;
+            };
+            if (!acquireValueUsesSafe(low, data, layoutOf, id, shape.layout, extra)) continue;
+            directAcquires.add(id);
+        }
+
+        const tokenRoot = (
+            argId: string,
+            expectedKind: 'storage' | 'scalar-storage' | 'scalar-value' | 'pointer',
+            expectedLayout: string,
+        ): boolean => {
+            if (scalarValueAcquires.has(argId)) return expectedKind === 'scalar-value';
+            if (borrowedDirectAcquires.has(argId)) {
+                const argLayout = data.valueLayouts.get(argId);
+                if (
+                    !argLayout ||
+                    layout(low, argLayout).origin.kind !== 'lens' ||
+                    compositeLensLayout(low, argLayout) ||
+                    !sameLayout(low, endpoint(low, argLayout), expectedLayout)
+                )
+                    return false;
+                if (expectedKind === 'scalar-storage' || expectedKind === 'scalar-value')
+                    return scalarKind(low, expectedLayout) !== undefined;
+                if (expectedKind === 'storage' || expectedKind === 'pointer')
+                    return directAggregateLayout(low, expectedLayout);
+                return false;
+            }
+            if (directAcquires.has(argId)) {
+                const argLayout = data.valueLayouts.get(argId);
+                if (!argLayout || !sameLayout(low, endpoint(low, argLayout), expectedLayout))
+                    return false;
+                return true;
+            }
+            if (directIndex.has(argId)) {
+                const indexed = indexProducer.get(argId);
+                if (!indexed || !sameLayout(low, indexed.element, expectedLayout)) return false;
+                const plan = planForElement(low, indexed.element);
+                if (expectedKind === 'storage')
+                    return (
+                        directAggregateLayout(low, expectedLayout) &&
+                        (plan === undefined || plan.kind === 'record')
+                    );
+                if (expectedKind === 'scalar-storage' || expectedKind === 'scalar-value')
+                    return (
+                        scalarKind(low, expectedLayout) !== undefined &&
+                        (plan === undefined || plan.kind === 'scalar')
+                    );
+                return (
+                    directAggregateLayout(low, expectedLayout) &&
+                    (plan === undefined || plan.kind === 'record')
+                );
+            }
+            const root = data.valueRoots.get(argId);
+            if (!root || root.path === null) return false;
+            const place = root.place;
+            const info = addressed.get(place);
+            if (info) {
+                if (expectedKind === 'scalar-value')
+                    return scalarKind(low, expectedLayout) !== undefined;
+                if (expectedKind === 'scalar-storage')
+                    return scalarKind(low, expectedLayout) !== undefined;
+                return true;
+            }
+            const form = rootParamForm(place, '');
+            if (!form) {
+                if (expectedKind === 'pointer' || expectedKind === 'scalar-value') {
+                    // A descriptor or owned/borrowed value can still be converted without a token.
+                    return true;
+                }
+                return false;
+            }
+            if (form.kind === 'boxed') return false;
+            if (expectedKind === 'storage') {
+                if (form.kind === 'storage') return true;
+                if (form.kind === 'pointer' && form.lens && root.path.length > 0) {
+                    const shape = placeFieldSteps(low, form.valueLayout, root.path);
+                    return shape !== undefined && sameLayout(low, shape.layout, expectedLayout);
+                }
+                return false;
+            }
+            if (expectedKind === 'scalar-storage') {
+                if (form.kind === 'scalar-storage') return true;
+                if (form.kind === 'pointer' && form.lens && root.path.length > 0) {
+                    const shape = placeFieldSteps(low, form.valueLayout, root.path);
+                    return (
+                        shape !== undefined &&
+                        scalarKind(low, shape.layout) !== undefined &&
+                        sameLayout(low, shape.layout, expectedLayout)
+                    );
+                }
+                return false;
+            }
+            if (expectedKind === 'scalar-value') {
+                if (form.kind === 'scalar-value' || form.kind === 'scalar-storage') return true;
+                if (form.kind === 'pointer' && form.lens && root.path.length > 0) {
+                    const shape = placeFieldSteps(low, form.valueLayout, root.path);
+                    return (
+                        shape !== undefined &&
+                        scalarKind(low, shape.layout) !== undefined &&
+                        sameLayout(low, shape.layout, expectedLayout)
+                    );
+                }
+                return false;
+            }
+            if (expectedKind === 'pointer') {
+                if (form.kind === 'pointer' && form.lens) return true;
+                if (form.kind === 'storage') return true;
+                if (form.kind === 'scalar-storage') return false;
+                return false;
             }
             return false;
+        };
+
+        const hasDirectToken = (argId: string): boolean => {
+            if (
+                scalarValueAcquires.has(argId) ||
+                directAcquires.has(argId) ||
+                borrowedDirectAcquires.has(argId) ||
+                directIndex.has(argId)
+            )
+                return true;
+            const def = data.definitions.get(argId);
+            if (def?.op === 'acquire' || def?.op === 'borrow') {
+                const root = data.valueRoots.get(argId);
+                if (!root || root.path === null) return false;
+                if (addressed.has(root.place)) return true;
+                const form = rootParamForm(root.place, '');
+                return form !== undefined && form.kind !== 'boxed';
+            }
+            return false;
+        };
+
+        const nextSelected = new Set<string>();
+        for (const call of data.calls) {
+            if (!selected.has(call.out.id)) continue;
+            const target = callTarget(call);
+            if (!target) continue;
+            const { params } = target;
+            let ok = true;
+            for (const [index, form] of params.entries()) {
+                const argId = call.args[index]!;
+                const argLayout = data.valueLayouts.get(argId);
+                if (!argLayout) {
+                    ok = false;
+                    break;
+                }
+                if (form.kind === 'scalar') {
+                    if (
+                        !sameLayout(low, argLayout, form.layout) ||
+                        scalarKind(low, argLayout) === undefined
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if (form.kind === 'scalar-value') {
+                    if (
+                        layout(low, argLayout).origin.kind !== 'lens' ||
+                        compositeLensLayout(low, argLayout) ||
+                        !sameLayout(low, endpoint(low, argLayout), form.valueLayout)
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if (form.kind === 'pointer' && form.lens) {
+                    if (
+                        layout(low, argLayout).origin.kind !== 'lens' ||
+                        compositeLensLayout(low, argLayout) ||
+                        !sameLayout(low, endpoint(low, argLayout), form.valueLayout)
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if (form.kind === 'pointer' && !form.lens) {
+                    if (!sameLayout(low, argLayout, form.valueLayout)) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if (form.kind === 'storage') {
+                    if (
+                        layout(low, argLayout).origin.kind !== 'lens' ||
+                        compositeLensLayout(low, argLayout) ||
+                        !sameLayout(low, endpoint(low, argLayout), form.valueLayout) ||
+                        !tokenRoot(argId, 'storage', form.valueLayout)
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if (form.kind === 'scalar-storage') {
+                    if (
+                        layout(low, argLayout).origin.kind !== 'lens' ||
+                        compositeLensLayout(low, argLayout) ||
+                        !sameLayout(low, endpoint(low, argLayout), form.valueLayout) ||
+                        !tokenRoot(argId, 'scalar-storage', form.valueLayout)
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if (form.kind === 'boxed' && form.lens) {
+                    if (layout(low, argLayout).origin.kind !== 'lens' || hasDirectToken(argId)) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if (form.kind === 'boxed' && !form.lens) {
+                    if (!sameLayout(low, argLayout, form.layout)) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                ok = false;
+                break;
+            }
+            if (ok) nextSelected.add(call.out.id);
         }
-        return true;
-    };
-    const inlineValues = new Set<string>();
-    for (const [id, definition] of data.definitions) {
-        if (definition.op === 'tuple') {
+
+        const scalarAcquires = new Map<string, string>();
+        for (const id of scalarWrites?.keys() ?? []) {
+            const { place } = data.acquires.get(id)!.slot;
+            if (scalarCandidates.has(place)) scalarAcquires.set(id, place);
+        }
+        const scalarWrittenPlaces = new Set<string>();
+        for (const [place, uses] of data.placeUses)
+            if (uses.some((use) => use.kind === 'acquire' || use.kind === 'move'))
+                scalarWrittenPlaces.add(place);
+
+        const inlineBindSafe = (pattern: IRPattern, layoutId: string): boolean => {
+            if (pattern.kind === 'drop' || pattern.kind === 'literal') return true;
+            if (pattern.kind !== 'tuple') return false;
+            const fields = children(low, layoutId);
+            return pattern.items.every((item, n) => {
+                if (!item) return false;
+                if (item.kind === 'drop' || item.kind === 'literal') return true;
+                return (
+                    item.kind === 'bind' &&
+                    item.slot.path.length === 0 &&
+                    !item.slot.permit &&
+                    scalarCandidates.has(item.slot.place) &&
+                    fields[n] !== undefined
+                );
+            });
+        };
+        const inlineValueSafe = (id: string, layoutId: string): boolean => {
+            const plan = inlineRecordPlanForLayout(low, layoutId);
+            if (!plan || plan.kind !== 'record') return false;
+            for (const use of data.valueUses.get(id) ?? []) {
+                if (use.deferred) return false;
+                if (use.kind === 'discard') continue;
+                if (use.kind === 'swapValue') continue;
+                if (use.kind === 'bind') {
+                    if (!inlineBindSafe(use.instr.pattern, layoutId)) return false;
+                    continue;
+                }
+                if (use.kind === 'other' && use.role === 'construct') continue;
+                return false;
+            }
+            return true;
+        };
+        const inlineValues = new Set<string>();
+        for (const [id, definition] of data.definitions) {
+            if (definition.op === 'tuple') {
+                const layoutId = data.valueLayouts.get(id);
+                if (!layoutId) continue;
+                const plan = inlineRecordPlanForLayout(low, layoutId);
+                if (!plan || plan.kind !== 'record') continue;
+                if (definition.items.length !== plan.fields.length) continue;
+                const itemsOk = definition.items.every((item, n) => {
+                    const itemLayout = data.valueLayouts.get(item);
+                    return (
+                        itemLayout !== undefined &&
+                        scalarKind(low, itemLayout) !== undefined &&
+                        sameLayout(low, plan.fields[n]!.layout, itemLayout)
+                    );
+                });
+                if (itemsOk && inlineValueSafe(id, layoutId)) inlineValues.add(id);
+            }
+        }
+        for (const [id, definition] of data.definitions) {
+            if (definition.op !== 'construct') continue;
             const layoutId = data.valueLayouts.get(id);
             if (!layoutId) continue;
             const plan = planForElement(low, layoutId);
-            if (!plan || plan.kind !== 'record') continue;
-            if (definition.items.length !== plan.fields.length) continue;
-            const itemsOk = definition.items.every((item, n) => {
+            if (!plan || plan.kind !== 'record' || plan.body === undefined) continue;
+            if (definition.items.length !== 1) continue;
+            const payloadId = definition.items[0]!;
+            const payloadDef = data.definitions.get(payloadId);
+            const payloadLayout = data.valueLayouts.get(payloadId);
+            if (
+                !payloadDef ||
+                payloadDef.op !== 'tuple' ||
+                payloadLayout === undefined ||
+                !sameLayout(low, payloadLayout, plan.body) ||
+                payloadDef.items.length !== plan.fields.length
+            )
+                continue;
+            const itemsOk = payloadDef.items.every((item, n) => {
                 const itemLayout = data.valueLayouts.get(item);
                 return (
                     itemLayout !== undefined &&
@@ -1305,42 +2063,162 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
                     sameLayout(low, plan.fields[n]!.layout, itemLayout)
                 );
             });
-            if (itemsOk && inlineValueSafe(id, layoutId)) inlineValues.add(id);
+            const payloadUses = data.valueUses.get(payloadId) ?? [];
+            const payloadOnlyConstruct = payloadUses.every(
+                (use) =>
+                    use.kind === 'discard' || (use.kind === 'other' && use.role === 'construct'),
+            );
+            if (itemsOk && payloadOnlyConstruct && inlineValueSafe(id, layoutId)) {
+                inlineValues.add(id);
+                inlineValues.add(payloadId);
+            }
         }
-    }
-    for (const call of data.calls) {
-        if (data.deferredCalls.has(call.out.id)) continue;
-        if (nativeCallName(low, call) !== 'dup' || call.args.length !== 1) continue;
-        const layoutId = data.valueLayouts.get(call.out.id);
-        if (!layoutId) continue;
-        const plan = planForElement(low, layoutId);
-        if (!plan || plan.kind !== 'record') continue;
-        if (!directIndex.has(call.args[0]!)) continue;
-        if (inlineValueSafe(call.out.id, layoutId)) inlineValues.add(call.out.id);
-    }
+        for (const call of data.calls) {
+            if (data.deferredCalls.has(call.out.id)) continue;
+            if (nativeCallName(low, call) !== 'dup' || call.args.length !== 1) continue;
+            const layoutId = data.valueLayouts.get(call.out.id);
+            if (!layoutId) continue;
+            const plan = planForElement(low, layoutId);
+            if (!plan || plan.kind !== 'record') continue;
+            if (!directIndex.has(call.args[0]!)) continue;
+            if (inlineValueSafe(call.out.id, layoutId)) inlineValues.add(call.out.id);
+        }
 
-    const deadSwaps = new Set<string>();
-    for (const swap of data.swaps) {
-        const uses = data.valueUses.get(swap.out.id) ?? [];
-        const dead = uses.every(
-            (use) =>
-                !use.deferred &&
-                (use.kind === 'discard' ||
-                    (use.kind === 'bind' && use.instr.pattern.kind === 'drop')),
-        );
-        if (dead) deadSwaps.add(swap.out.id);
+        const deadSwaps = new Set<string>();
+        for (const swap of data.swaps) {
+            const uses = data.valueUses.get(swap.out.id) ?? [];
+            const dead = uses.every(
+                (use) =>
+                    !use.deferred &&
+                    (use.kind === 'discard' ||
+                        (use.kind === 'bind' && use.instr.pattern.kind === 'drop')),
+            );
+            if (dead) deadSwaps.add(swap.out.id);
+        }
+
+        const elidedAcquires = new Set<string>();
+        for (const [id, acquire] of data.acquires) {
+            if (acquire.slot.path.length !== 0) continue;
+            if (data.deferredValues.has(id)) continue;
+            const uses = data.valueUses.get(id) ?? [];
+            if (!uses.length) continue;
+            let safe = true;
+            for (const use of uses) {
+                if (use.deferred) {
+                    safe = false;
+                    break;
+                }
+                if (use.kind === 'discard') continue;
+                if (use.kind === 'swapLens' && use.instr.lens === id) continue;
+                if (use.kind === 'callArg') {
+                    const call = use.instr;
+                    const kind = directKind(call);
+                    if (kind === 'size' && use.index === 0) continue;
+                    if (kind === 'swap' && use.index === 2) continue;
+                    if (directIndex.has(call.out.id) && use.index === 1) continue;
+                    if (selected.has(call.out.id)) {
+                        const form = callTarget(call)?.params[use.index];
+                        if (form && form.kind !== 'boxed' && form.kind !== 'scalar') continue;
+                    }
+                    if (lensArgAliasSafe(low, call, use.index)) continue;
+                }
+                if (use.kind === 'borrow' && use.instr.lens === id) {
+                    if (borrowReadsOnly(low, data, use.instr)) continue;
+                }
+                safe = false;
+                break;
+            }
+            if (safe) elidedAcquires.add(id);
+        }
+
+        const onlyCallCallee = (uses: readonly ValueUse[], call: CallInstruction): boolean => {
+            let callee = false;
+            for (const use of uses) {
+                if (use.kind === 'discard') continue;
+                if (use.kind === 'callee' && use.instr === call) {
+                    callee = true;
+                    continue;
+                }
+                return false;
+            }
+            return callee;
+        };
+        const skipDefinitions = new Set<string>();
+        for (const call of data.calls) {
+            if (!selected.has(call.out.id) || call.op !== 'invoke') continue;
+            const target = callTarget(call);
+            if (!target || target.plan.hasCaptures) continue;
+            const calleeId = call.callee;
+            const def = data.definitions.get(calleeId);
+            if (!def || def.op !== 'make-callable' || def.captures.length) continue;
+            if (data.deferredValues.has(calleeId)) continue;
+            const uses = data.valueUses.get(calleeId) ?? [];
+            if (onlyCallCallee(uses, call)) skipDefinitions.add(calleeId);
+        }
+        for (const call of data.calls) {
+            if (data.deferredCalls.has(call.out.id)) continue;
+            const kind = directKind(call);
+            const reader = scalarReaderCall(low, call, 0, layoutOf);
+            const fieldReader = vectorFieldReaderCall(low, call, layoutOf);
+            if (kind !== 'size' && kind !== 'swap' && !reader && !fieldReader) continue;
+            if (call.op !== 'invoke') continue;
+            const calleeId = call.callee;
+            const def = data.definitions.get(calleeId);
+            if (!def || def.op !== 'make-callable' || def.captures.length) continue;
+            if (data.deferredValues.has(calleeId)) continue;
+            const uses = data.valueUses.get(calleeId) ?? [];
+            if (onlyCallCallee(uses, call)) skipDefinitions.add(calleeId);
+        }
+
+        const unplannedElements = new Set<string>();
+        for (const call of data.calls) {
+            const indexed = indexProducer.get(call.out.id) ?? directIndexCall(low, call, layoutOf);
+            if (!indexed || !planForElement(low, indexed.element)) continue;
+            if (!directIndex.has(call.out.id)) unplannedElements.add(indexed.element);
+        }
+
+        return {
+            selected,
+            addressed,
+            scalarValueAcquires,
+            directIndex,
+            directAcquires,
+            elidedAcquires,
+            scalarPlaces: scalarCandidates,
+            scalarAcquires,
+            scalarWrittenPlaces,
+            skipDefinitions,
+            unplannedElements,
+            inlineValues,
+            deadSwaps,
+            nextSelected,
+        };
+    };
+
+    let state = computePlan(selectedCalls);
+    for (let iteration = 0; iteration < data.calls.length + 4; iteration++) {
+        const same =
+            state.nextSelected.size === state.selected.size &&
+            [...state.nextSelected].every((id) => state.selected.has(id));
+        if (same) break;
+        state = computePlan(state.nextSelected);
     }
 
     return {
-        directIndex,
-        elidedAcquires,
-        skipDefinitions,
+        directIndex: state.directIndex,
+        directAcquires: state.directAcquires,
+        elidedAcquires: state.elidedAcquires,
+        skipDefinitions: state.skipDefinitions,
         unstablePlaces: unstable,
-        inlineValues,
-        deadSwaps,
-        scalarPlaces: scalarCandidates,
-        scalarAcquires,
-        unplannedElements,
+        inlineValues: state.inlineValues,
+        deadSwaps: state.deadSwaps,
+        scalarPlaces: state.scalarPlaces,
+        scalarWrittenPlaces: state.scalarWrittenPlaces,
+        scalarAcquires: state.scalarAcquires,
+        addressedPlaces: state.addressed,
+        scalarValueAcquires: state.scalarValueAcquires,
+        directCalls: state.selected,
+        unplannedElements: state.unplannedElements,
     };
 }
 

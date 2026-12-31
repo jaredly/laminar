@@ -105,13 +105,26 @@ fn answer() { 42 }
 
 const ECHO_EXPORTS = ['echo', 'identityInt', 'identityU64', 'identityFloat', 'answer'] as const;
 
-function echoBoundary(): ValidatedBoundary {
+function echoBoundary(maxMemoryPages?: number): ValidatedBoundary {
     return validateWasm(
         {
             root: '/app/main.lm',
             modules: { '/app/main.lm': ECHO_SOURCE },
             operations: [],
             exports: ECHO_EXPORTS.map((name) => ({ name })),
+            ...(maxMemoryPages !== undefined
+                ? {
+                      assembly: {
+                          root: '/assembly',
+                          profile: 'wasm-direct-node' as const,
+                          declaration: {
+                              module: 'host/wasm',
+                              entry: 'driver.mjs',
+                              maxMemoryPages,
+                          },
+                      },
+                  }
+                : {}),
         },
         { exports: [...ECHO_EXPORTS] },
     );
@@ -317,7 +330,7 @@ describe('wasm-direct-node: emitted inventory', () => {
         expect(emitted.recipe.operations).toBe('host.mjs');
         expect(emitted.recipe.executable).toBe('host/wasm/driver.mjs');
         expect(emitted.recipe.bindings).toBe('host/wasm/laminar_generated/program-bindings.json');
-        expect(emitted.recipe.bridgeVersion).toBe(3);
+        expect(emitted.recipe.bridgeVersion).toBe(4);
         expect(emitted.recipe.inputs).toEqual({ module: 'host/wasm' });
 
         const bindings = JSON.parse(
@@ -330,7 +343,7 @@ describe('wasm-direct-node: emitted inventory', () => {
             exports: { symbol: string; thunk: string; entry: number }[];
         };
         expect(bindings.abiVersion).toBe(1);
-        expect(bindings.bridgeVersion).toBe(3);
+        expect(bindings.bridgeVersion).toBe(4);
         expect(bindings.exports[0]).toEqual({ symbol: 'answer', thunk: 'entry_0', entry: 0 });
 
         const declarations = emitted.files.find(
@@ -401,6 +414,30 @@ describe('wasm-direct-node: emitted inventory', () => {
             expect(WebAssembly.validate(emitted.files[0]!.bytes)).toBe(true);
         }
         expect(off.loweringFingerprint).not.toBe(on.loweringFingerprint);
+    });
+
+    it('includes maxMemoryPages in the lowering identity', () => {
+        const small = emitBoundary(echoBoundary(8), defaultBoundaryTargets, {
+            optimization: { optimize: true },
+        });
+        const again = emitBoundary(echoBoundary(8), defaultBoundaryTargets, {
+            optimization: { optimize: true },
+        });
+        const large = emitBoundary(echoBoundary(1024), defaultBoundaryTargets, {
+            optimization: { optimize: true },
+        });
+        expect(small.loweringFingerprint).toBe(again.loweringFingerprint);
+        expect(small.loweringFingerprint).not.toBe(large.loweringFingerprint);
+        // Both the emitted recipe and loader-stamped recipe carry the same identity.
+        expect(small.recipe.loweringFingerprint).toBe(small.loweringFingerprint);
+        const recipe = JSON.parse(
+            small.files.find((file) => file.path === 'build/recipe.json')!.text,
+        ) as { loweringFingerprint: string };
+        expect(recipe.loweringFingerprint).toBe(small.loweringFingerprint);
+        // The binary differs too: the module's declared maximum is the lowered bound.
+        const wasmOf = (emitted: typeof small) =>
+            emitted.files.find((file) => file.path.endsWith('/program.wasm'))!.bytes;
+        expect(Buffer.from(wasmOf(small)).equals(Buffer.from(wasmOf(large)))).toBe(false);
     });
 });
 

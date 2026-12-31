@@ -1,7 +1,9 @@
 /**
- * Phase 4 of docs/done/wasm-boxing-and-allocation-plan.md: short-lived accesses are resolved
- * directly. These tests use the phase 1 measurement helpers for the exit check and exercise
- * sibling updates, replaced parents, overlapping slices, failing later arguments, restoration,
+ * Phase 4 of docs/done/wasm-boxing-and-allocation-plan.md and Phase 2 of
+ * docs/done/reduce-asteroids-wasm-memory.md: short-lived accesses and known field paths are
+ * resolved directly. These tests use the phase 1 measurement helpers for the exit checks and
+ * exercise nested fields, field writes and swaps in loops, sibling updates, replaced parents,
+ * overlapping slices, aliasing, shared scalar boxes, failing later arguments, restoration,
  * checked payloads and the real AVL audit and sort comparisons.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
@@ -46,6 +48,177 @@ const directReadLoop: SmallFixture = {
   try { read(0, ${n}, 0, ~v) } catch { mut IndexOutOfBounds(_) -> 0 } }`,
 };
 
+const recordSwapLoop: SmallFixture = {
+    name: 'record field read/write/swap loop',
+    dataSize: null,
+    source: (n) =>
+        `{
+  let mut r = {a: 1, b: 2, p: {x: 3}}
+  for i in 0..${n} {
+    let old = dup(~r.a)
+    r.a = dup(~r.b)
+    r.b := dup(old)
+    r.p.x := dup(old)
+  }
+  (r.a, r.b, r.p.x)
+}`,
+};
+
+const inlineRecordFieldSwapLoop: SmallFixture = {
+    name: 'inline record field read/write/swap loop',
+    dataSize: 4,
+    source: (n) =>
+        `{
+  let mut v = [:{a: 1, b: 2}, {a: 3, b: 5}, {a: 8, b: 13}, {a: 21, b: 34}:]
+  try {
+    for i in 0..${n} {
+      let j = i % 4
+      let k = (j + 1) % 4
+      let old = dup(~v[j].a)
+      v[j].a = dup(~v[k].a)
+      v[k].a := dup(old)
+    }
+    (dup(~v[0].a), dup(~v[1].a))
+  } catch { mut IndexOutOfBounds(_) -> (0, 0) }
+}`,
+};
+
+describe('phase 2 direct places', () => {
+    it('lowers nested record field reads, writes and swaps through known paths', () => {
+        expect(
+            bothOptimizations(`{
+  let mut r = {p: {x: 1, y: 2}, q: 3}
+  let read1 = dup(~r.p.x)
+  r.p.x = 8
+  let old = dup(~r.p.y)
+  r.p.y := dup(old) + 1
+  let read2 = dup(~r.p.x)
+  (read1, old, read2, r.p.x, r.p.y, r.q)
+}`),
+        ).toEqual([1n, 2n, 8n, 8n, 3n, 3n]);
+    });
+
+    it('keeps direct read, write and swap loops free of per-iteration lenses and scalar boxes', () => {
+        for (const fixture of [recordSwapLoop, inlineRecordFieldSwapLoop]) {
+            const measured = [0, 8, 64].map((n) => measureSmall(fixture, n));
+            for (const one of measured) {
+                expect(one.valid).toBe(true);
+                expect(one.countedMatchesOrdinary).toBe(true);
+                expect(one.counters.overflow).toBe(false);
+                expect(one.counters.reconciled).toBe(true);
+            }
+            const descriptors = measured.map(
+                (one) => one.counters.allocations.byCategory.lensDescriptor.entries,
+            );
+            const scalarBoxes = measured.map(
+                (one) => one.counters.allocations.byCategory.scalarBox.entries,
+            );
+            const allocations = measured.map((one) => one.counters.allocations.entries);
+            expect(descriptors[2]! - descriptors[0]!).toBe(0);
+            expect(scalarBoxes[2]! - scalarBoxes[0]!).toBe(0);
+            expect(allocations[2]! - allocations[0]!).toBe(0);
+        }
+    });
+
+    it('keeps aliasing through two records coherent without mutating shared storage', () => {
+        expect(
+            bothOptimizations(`{
+  let mut a = {p: {x: 1, y: 2}, q: 3}
+  let mut b = dup(~a)
+  a.p.x = 9
+  let independent = dup(~b.p.x)
+  b.p.x := dup(~a.p.x)
+  a.p.x = 5
+  let old = dup(~b.p.x)
+  a.p.x := dup(old)
+  (independent, a.p.x, b.p.x, a.p.y, b.p.y, old, a.q, b.q)
+}`),
+        ).toEqual([1n, 9n, 9n, 2n, 2n, 9n, 3n, 3n]);
+    });
+
+    it('lowers nested fields of boxed vector elements through the index path', () => {
+        expect(
+            bothOptimizations(`{
+  let mut rows = [:{p: {x: 1}, s: "a"}, {p: {x: 2}, s: "b"}:]
+  try {
+    let before = dup(~rows[1].p.x)
+    rows[1].p.x = 7
+    let old = dup(~rows[0].p.x)
+    rows[0].p.x := dup(old) + 4
+    (before, old, dup(~rows[1].p.x), dup(~rows[0].p.x), dup(~rows[0].s))
+  } catch { mut IndexOutOfBounds(_) -> (0, 0, 0, 0, "") }
+}`),
+        ).toEqual([2n, 1n, 7n, 5n, 'a']);
+    });
+
+    it('keeps equal-index swaps and self-swaps intact', () => {
+        expect(
+            bothOptimizations(`{
+  let mut rows = [:{x: 1, y: 10}, {x: 2, y: 20}, {x: 3, y: 30}:]
+  try {
+    Vector.swapElements(1, 1, ~rows)
+    let before = dup(~rows[1].x)
+    rows[1].x = 7
+    let old = dup(~rows[1].x)
+    rows[1].x := dup(old)
+    Vector.swapElements(2, 2, ~rows)
+    (before, old, dup(~rows[1].x), dup(~rows[2].y), dup(~rows[0].x))
+  } catch { mut IndexOutOfBounds(_) -> (0, 0, 0, 0, 0) }
+}`),
+        ).toEqual([2n, 7n, 7n, 30n, 1n]);
+    });
+
+    it('preserves evaluation order, later-argument failure and throw restoration on nested fields', () => {
+        expect(
+            bothOptimizations(`fn take(a, b) { a + b }
+{
+  let mut r = {p: {x: 1}, y: 2}
+  let mut restores = 0
+  let mut v = [:7:]
+  let result = try {
+    let l = ~{lens final <- dup(~r.p.x)
+      restores := dup(~restores) + 1
+      r.p.x := dup(final)}
+    take(dup(~l), dup(~v[5]))
+  } catch { mut IndexOutOfBounds(_) -> dup(~restores) }
+  (result, restores, r.p.x, r.y)
+}`),
+        ).toEqual([1n, 1n, 1n, 2n]);
+
+        expect(
+            bothOptimizations(`type E = [Boom]
+{
+  let mut r = {p: {x: 1}, y: 0}
+  let mut restores = 0
+  let result = try {
+    {
+      let l = ~{lens final <- dup(~r.p.x) + 2
+        restores := dup(~restores) + 1
+        r.p.x := dup(final) - 2}
+      l := 10
+      throw Boom
+    }
+  } catch { Boom -> 0 }
+  (result, restores, r.p.x, r.y)
+}`),
+        ).toEqual([0n, 1n, 8n, 0n]);
+
+        expect(
+            bothOptimizations(`{
+  let mut r = {p: {x: 1}, y: 0}
+  let mut restores = 0
+  {
+    let _ = ~{lens final <- dup(~r.p.x)
+      restores := dup(~restores) + 1
+      r.p.x := dup(final) + 5}
+    ()
+  }
+  (restores, r.p.x, r.y)
+}`),
+        ).toEqual([1n, 6n, 0n]);
+    });
+});
+
 describe('phase 4 direct accesses', () => {
     it('creates no element or projection descriptor per iteration in an eligible read loop', () => {
         const measured = [0, 8, 64].map((n) => measureSmall(directReadLoop, n));
@@ -60,10 +233,12 @@ describe('phase 4 direct accesses', () => {
         );
         expect(new Set(descriptors).size).toBe(1);
         expect(descriptors[2]! - descriptors[0]!).toBe(0);
-        // No per-iteration allocation remains either: only the one-time setup allocates.
+        // No per-iteration allocation remains either: only the one-time setup allocates. The
+        // planned scalar vector is read directly through the element address, so even the
+        // recursive read calls no longer fetch element descriptors.
         const allocations = measured.map((one) => one.counters.allocations.entries);
         expect(new Set(allocations).size).toBe(1);
-        expect(measured[2]!.counters.lensOps.get - measured[1]!.counters.lensOps.get).toBe(56);
+        expect(measured[2]!.counters.lensOps.get - measured[1]!.counters.lensOps.get).toBe(0);
     });
 
     it('observes sibling updates and a replaced parent while preserving the result', () => {
