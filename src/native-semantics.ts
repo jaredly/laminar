@@ -321,6 +321,27 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    vectorPush: {
+        category: 'collection',
+        directCall: false,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    vectorTakeLast: {
+        category: 'collection',
+        directCall: false,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    vectorMove: {
+        category: 'collection',
+        directCall: false,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
     '[::]': {
         category: 'collection',
         directCall: false,

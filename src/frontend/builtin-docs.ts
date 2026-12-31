@@ -47,6 +47,11 @@ const descriptions: Readonly<Record<string, string>> = {
     size: 'Number of elements in the focused vector, which is restored unchanged. A dot call like `items.size()` lends the vector for the call.',
     swapElements: 'Exchanges two elements of a vector focus by moving them.',
     slice: 'Focuses the elements in `[start, end)` of a vector without copying.',
+    vectorPush:
+        'Appends an element to the focused vector in place. A dot call like `items.push(x)` lends the vector for the call.',
+    vectorMove:
+        'Moves an element of the focused vector to another in-bounds index, shifting the elements between them.',
+    vectorTakeLast: 'Takes the last element out of the focused vector, which has to have one.',
     charList: 'Consumes a string and returns its Unicode code points as a list.',
     stringCharCount: 'Number of Unicode scalar values in a string.',
     stringByteCount: 'Number of UTF-8 bytes in a string.',

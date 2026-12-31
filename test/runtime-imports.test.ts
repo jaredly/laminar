@@ -77,6 +77,9 @@ const probes: Record<string, string> = {
     array: 'Vector.array(2, 0)',
     swapElements: '{let mut v = [:1, 2:]\n Vector.swapElements(~v, 0, 1)}',
     slice: '{let mut v = [:1, 2:]\n let s = ~Vector.slice(~v, 0, 1)\n Vector.size(~s)}',
+    vectorPush: '{let mut v = [:1, 2:]\n v.push(3)\n v}',
+    vectorTakeLast: '{let mut v = [:1, 2:]\n vectorTakeLast(~v)}',
+    vectorMove: '{let mut v = [:1, 2:]\n vectorMove(~v, 0, 1)\n v}',
     size: '{let mut v = [:1:]\n Vector.size(~v)}',
     '[]': '{let mut v = [:1:]\n dup(~v[0])}',
     '[::]': '[::]',
@@ -108,6 +111,10 @@ const probes: Record<string, string> = {
     taskEnd: 'Task.cancel(~async (fn () { () })())',
     taskDetach: 'Task.detach(~async (fn () { () })())',
 };
+/** Library natives are probed by their runtime names in a minimal environment. */
+const libraryProbes = new Set(['vectorTakeLast', 'vectorMove']);
+const runtimeEnvironment = () => new Map(builtinTypes());
+
 /** A target that does not run `async` still compiles the channel operations. */
 const withoutTasks: Record<string, string> = {
     chanSend: '{let ch = chanNew()\n if false { chanSend(ch, 1) } else { () }}',
@@ -166,6 +173,13 @@ for (const entry of runtimeImports) {
                 runsAsync(backend)
                     ? source
                     : written(withoutTasks[entry.name] ?? probes[entry.name]!);
+            const program = (text: string) =>
+                typedProgram(
+                    checkedEntry(text),
+                    libraryProbes.has(entry.name)
+                        ? { environment: runtimeEnvironment() }
+                        : undefined,
+                );
             if (entry.backends.includes('wasm'))
                 expect(
                     runWasm(
@@ -177,16 +191,16 @@ for (const entry of runtimeImports) {
                     name: returned(null).name,
                 });
             if (entry.backends.includes('reference'))
-                expect(
-                    referenceRun(typedProgram(checkedEntry(source)), 'line\n').result,
-                ).toMatchObject({ name: returned(null).name });
+                expect(referenceRun(program(source), 'line\n').result).toMatchObject({
+                    name: returned(null).name,
+                });
             if (
                 isHostService(entry.name) &&
                 (linearNatives as readonly string[]).includes(entry.name)
             )
                 expect(() => compileLinear(checkedEntry(source))).not.toThrow();
             if (entry.backends.includes('ts'))
-                expect(() => compileTs(typedProgram(checkedEntry(compiled('ts'))))).not.toThrow();
+                expect(() => compileTs(program(compiled('ts')))).not.toThrow();
             if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
             if (entry.backends.includes('go'))
                 expect(() => emitGo(compile(compiled('go'), goTarget('test')))).not.toThrow();

@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: phases 1 and 2 complete; later phases not started.
+Status: phases 1–3 complete; later phases not started.
 
 ## Goal
 
@@ -121,7 +121,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: the runtime-spec helper vectors and the vector tests on every backend. Grep for the old
   spelling to finish.
 
-### Phase 3: natives in the reference evaluator, TypeScript and `js` (complex)
+### Phase 3: natives in the reference evaluator, TypeScript and `js` (complex) — complete
 
 - Add `vectorPush` and `vectorMove` to `runtime-imports.ts`, `builtin-table.ts`, `builtin-docs.ts`
   and `native-semantics.ts`, listing only the backends that implement them. Give `vectorTakeLast` a

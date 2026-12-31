@@ -6,6 +6,7 @@ import {
     ASYNC,
     FIXED,
     READ_LENS,
+    REPLACEABLE,
     SHARED,
     CHANNEL,
     WAITS,
@@ -408,6 +409,44 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Source `[:a, b:]` items: consumes a vector and appends one element',
     },
     {
+        name: 'vectorPush',
+        signature: (s) => {
+            const a = s.fresh(),
+                v = con('Vector', a);
+            return fn([flow(v, v, REPLACEABLE), plain(a)], plain(tuple()));
+        },
+        arguments: ['lens', 'owned'],
+        result: 'owned',
+        backends: ['reference', 'ts'],
+        semantics:
+            'Appends the consumed element to the focused vector in place, requiring a replaceable writable lens',
+    },
+    {
+        name: 'vectorTakeLast',
+        signature: (s) => {
+            const a = s.fresh(),
+                v = con('Vector', a);
+            return fn([flow(v, v, REPLACEABLE)], plain(a));
+        },
+        arguments: ['lens'],
+        result: 'owned',
+        backends: ['reference', 'ts'],
+        semantics:
+            'Takes the last element out of the focused vector in place, which has to have one and requires a replaceable writable lens',
+    },
+    {
+        name: 'vectorMove',
+        signature: (s) => {
+            const v = con('Vector', s.fresh());
+            return fn([flow(v, v, REPLACEABLE), reads(int), reads(int)], plain(tuple()));
+        },
+        arguments: ['lens', 'owned', 'owned'],
+        result: 'owned',
+        backends: ['reference', 'ts'],
+        semantics:
+            'Moves the element at from to to in the focused vector in place, shifting those between them by one; both indexes are known to be in bounds and the lens must be replaceable and writable',
+    },
+    {
         // Only a `for mut x` loop over a vector uses these two (docs/done/for-loops-plan.md).
         name: '[:reverse:]',
         signature: (s) => {
@@ -721,6 +760,9 @@ const tsImports = new Set([
     '[]',
     'swapElements',
     'slice',
+    'vectorPush',
+    'vectorTakeLast',
+    'vectorMove',
     'write',
     '+',
     '-',

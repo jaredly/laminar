@@ -31,10 +31,25 @@ export class Vector<T> {
     get inner(): readonly unknown[] {
         return this.parts ? this.items : [];
     }
-    append(value: T): void {
+    push(value: T): void {
         // The array is written first: a frozen vector (debug, shared to a host) then fails with nothing changed.
         this.items.push(value);
         this.note(value);
+    }
+    take(): T {
+        const value = this.items.pop()!;
+        if (value === EMPTY) this.holes--;
+        return value as T;
+    }
+    move(from: number, to: number): void {
+        if (from === to) return;
+        const value = this.items[from]!;
+        if (from < to) {
+            for (let index = from; index < to; index++) this.items[index] = this.items[index + 1]!;
+        } else {
+            for (let index = from; index > to; index--) this.items[index] = this.items[index - 1]!;
+        }
+        this.items[to] = value;
     }
     put(index: number, value: T | Empty): T | Empty {
         const old = this.items[index]!;
@@ -1504,7 +1519,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             return null;
         },
         push: <T>(v: Vector<T>, value: T): Vector<T> => {
-            v.append(value);
+            v.push(value);
             return v;
         },
         /** Turns round a vector that nothing else holds. */
@@ -1515,10 +1530,41 @@ export function createRuntime(options: RuntimeOptions = {}) {
         /** Takes the last element of the vector, which has one. */
         pop: <T>(parent: Lens<Vector<T>>): T => {
             const v = parentVector(parent);
-            const last = v.items.at(-1);
-            if (last === undefined) return trap('empty-vector');
-            v.items.length--;
-            return checkFull(last);
+            if (!v.items.length) return trap('empty-vector');
+            return checkFull(v.take());
+        },
+        /** Appends through a writable, replaceable lens. */
+        vectorPush: <T>(parent: Lens<Vector<T>>, value: T): null => {
+            const v = parentVector(parent);
+            v.push(value);
+            return null;
+        },
+        /** Takes the last element through a writable, replaceable lens. */
+        vectorTakeLast: <T>(parent: Lens<Vector<T>>): T => {
+            const v = parentVector(parent);
+            if (!v.items.length) return trap('empty-vector');
+            return checkFull(v.take());
+        },
+        /** Moves one element to another in-bounds index through a writable, replaceable lens. */
+        vectorMove: <T>(
+            parent: Lens<Vector<T>>,
+            from: number | bigint,
+            to: number | bigint,
+        ): null => {
+            const v = parentVector(parent);
+            const a = Number(from),
+                b = Number(to);
+            if (
+                !Number.isInteger(a) ||
+                !Number.isInteger(b) ||
+                a < 0 ||
+                b < 0 ||
+                a >= v.items.length ||
+                b >= v.items.length
+            )
+                return trap('vector-move-bounds');
+            v.move(a, b);
+            return null;
         },
         write,
         getInput: (suspending ? getInputTask : getInputSync) as unknown as (

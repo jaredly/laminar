@@ -1516,6 +1516,32 @@ function* runTypedProgram(
                 // The vector is this place's alone, as `[:reverse:]` made it.
                 return items.pop()!;
             }
+            case 'vectorPush': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                items.push(owned(data(args[1])));
+                return null;
+            }
+            case 'vectorTakeLast': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                if (!items.length) return error('No element to take');
+                return owned(items.pop()!);
+            }
+            case 'vectorMove': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                const from = Number(int(1)),
+                    to = Number(int(2));
+                if (from < 0 || to < 0 || from >= items.length || to >= items.length)
+                    return error('Vector index out of bounds');
+                const [moved] = items.splice(from, 1);
+                items.splice(to, 0, moved!);
+                return null;
+            }
             case '[]': {
                 const at = Number(int(0)),
                     parent = lens(args[1]);

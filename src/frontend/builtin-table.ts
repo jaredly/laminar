@@ -11,6 +11,7 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     { native: 'size', visibility: 'member', owner: 'Vector', member: 'size' },
     { native: 'swapElements', visibility: 'member', owner: 'Vector', member: 'swapElements' },
     { native: 'slice', visibility: 'member', owner: 'Vector', member: 'slice' },
+    { native: 'vectorPush', visibility: 'member', owner: 'Vector', member: 'push' },
     { native: 'charList', visibility: 'member', owner: 'String', member: 'charList' },
     { native: 'stringCharCount', visibility: 'member', owner: 'String', member: 'charCount' },
     { native: 'stringByteCount', visibility: 'member', owner: 'String', member: 'byteCount' },
@@ -79,13 +80,20 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     ...['getInput', 'print', 'write', 'heapsize', 'sleep', 'chanNew', 'chanSend', 'chanRecv'].map(
         (native): BuiltinSourceEntry => ({ native, visibility: 'service' }),
     ),
-    // What the compiler's own `Task` library is written with. Only that module sees them.
-    ...['taskStart', 'taskWait', 'taskWaitAll', 'taskEnd', 'taskDetach'].map(
-        (native): BuiltinSourceEntry => ({
-            native,
-            visibility: 'library',
-        }),
-    ),
+    // What the compiler's own `Task` and `Vector` libraries are written with. Only those
+    // bundled modules see them.
+    ...[
+        'taskStart',
+        'taskWait',
+        'taskWaitAll',
+        'taskEnd',
+        'taskDetach',
+        'vectorTakeLast',
+        'vectorMove',
+    ].map((native): BuiltinSourceEntry => ({
+        native,
+        visibility: 'library',
+    })),
     // Only the compiler names it, once a program is checked: `src/specialize/held-sends.ts`.
     { native: 'chanSendLinear', visibility: 'internal' },
 ];

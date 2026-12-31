@@ -220,9 +220,9 @@ export function desugarPlain(
                 return {
                     ...n,
                     value: term(n.value, scope),
-                    cases: n.cases.map(({ mut: _, ...c }) => ({
+                    cases: n.cases.map((c) => ({
                         ...c,
-                        body: linear(c.body, arm(n.value, { ...c, mut: _ }, scope)),
+                        body: linear(c.body, arm(n.value, c, scope)),
                     })),
                 };
         }

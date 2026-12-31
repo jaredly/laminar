@@ -223,6 +223,22 @@ export function createRuntime(host: JsHost = {}) {
             (vector as Vector).items.push(value);
             return vector;
         },
+        vectorPush: (vector, value) => {
+            (vector as Vector).items.push(value);
+            return [null, vector];
+        },
+        vectorTakeLast: (vector) => {
+            const { items } = vector as Vector;
+            return items.length ? [items.pop(), vector] : trap('No element to take');
+        },
+        vectorMove: (vector, from, to) => {
+            const { items } = vector as Vector;
+            if (outside(from as bigint, items.length) || outside(to as bigint, items.length))
+                return trap('Vector index out of bounds');
+            const [value] = items.splice(Number(from), 1);
+            items.splice(Number(to), 0, value);
+            return [null, vector];
+        },
     };
     return {
         natives,
