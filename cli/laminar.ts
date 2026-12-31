@@ -52,8 +52,12 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  * `printf 'xyz' | laminar run app.lm --target ts`); a terminal run inherits the terminal instead.
  * `check --published` checks each type module as a published library, whose exports must
  * state every part of their types.
+ * `check` discovers the project context that owns a file: an application root, an enclosing
+ * platform package (contract, module or entry fragment), or the applications that load a free
+ * module, falling back to standalone checking. It is source-only and does not read or require
+ * adapter host files; build, emit, run and compiled test validate assembly.
  * `check --application <file>` checks a file in the context of the named application root, to
- * pin an ambiguous shared library.
+ * pin an ambiguous shared library or to choose the application for an entry fragment.
  * `--type-errors defer`, the default of `run`, `build`, `emit` and `test`, reports type errors
  * on stderr and compiles anyway; reaching invalid code is then a fatal trap. In defer mode a
  * top-level expression and a platform `main` may throw beyond their declared rows; the error
@@ -172,8 +176,18 @@ const usage = `usage: laminar check <file> [--published] [--application <file>]
            run forwards piped stdin to a platform application:
              printf 'xyz' | laminar run app.lm --target ts
            A TTY run inherits the terminal instead.
+       check discovers the project context that owns a file: an application root is checked as a
+           platform application; a file in the nearest enclosing platform package (a directory
+           with platform.json and platform.lm) is checked under package authority as its contract,
+           module, or entry fragment; a free module is checked through every application that
+           loads it; otherwise check falls back to standalone/default-platform checking.
+           Entry fragments are linked through a selecting application and reported in entry.lm.
+           check is source-only: it selects adapters and checks source/boundary rules without
+           reading or requiring adapter host files; emit, build, run and compiled test validate
+           assembly.
        --application <file>: check a file in the context of this application root (check only);
-           pins an ambiguous shared library to its owning application.
+           pins an ambiguous shared library to its owning application, or selects the application
+           for an entry fragment.
        --platform <directory>: the platform compiler parameter for a headerless file
            (default: laminar:default). Compiler commands (check --published, emit --export,
            emit --concrete, emit --target ts --runtime <directory>) use its compiler authority;

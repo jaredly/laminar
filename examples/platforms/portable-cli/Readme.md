@@ -66,11 +66,14 @@ needs no filesystem, C compiler or Go toolchain. Normal CLI integration and host
 invalidation are implemented in the normal commands (see below).
 
 The example linker supplies the application's `app { pf: platform "./platform" }` header and
-`pf.Driver` import, then appends the ordinary Laminar `entry.lm` wrapper. `apps/hello.lm` imports
-`pf.Console`. Driver is explicitly exposed for this small linking example. Other package modules
-are private unless exposed. Slash imports cannot cross package boundaries or impersonate a package
-alias; canonical paths returned by the host are checked too. Compiler identities combine the
-platform identity and package-relative module path, independently of staging paths and adapters.
+`pf.Driver` import, then appends the ordinary Laminar `entry.lm` wrapper. `prototype.ts` takes its
+application fragment from `apps/hello.lm`, stripping that file's `app` header before prepending
+the virtual root's header, so there is no separate headerless `main.lm` fixture in the package.
+`apps/hello.lm` imports `pf.Console`. Driver is explicitly exposed for this small linking example.
+Other package modules are private unless exposed. Slash imports cannot cross package boundaries or
+impersonate a package alias; canonical paths returned by the host are checked too. Compiler
+identities combine the platform identity and package-relative module path, independently of
+staging paths and adapters.
 
 `hosted line :: ...` is a bodyless declaration. Only a module loaded with authority from the
 selected platform package can declare hosted operations. The normal checker publishes its full

@@ -1,6 +1,6 @@
 # Plan: check files in their project context
 
-Status: proposed (2026-12-30).
+Status: done (2026-12-30).
 
 ## Goal
 
@@ -161,7 +161,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Update `test/changed.ts` so example/platform changes select the corpus check in the appropriate tier.
 - Done when the corpus gate passes and all valid example `.lm` files pass both CLI check and language-server analysis.
 
-### Phase 7: Documentation and closeout (simple)
+### Phase 7: Documentation and closeout (simple) [done]
 
 - Update CLI usage/help text for `check` context discovery, `--application`, and that `check` does not require adapter host files.
 - Update `docs/language-server.md` (file discovery/context behavior, `application` override, platform package/entry diagnostics and ranges).
