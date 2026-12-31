@@ -64,6 +64,7 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  */
 import {
     readFileSync,
+    readdirSync,
     realpathSync,
     rmSync,
     writeFileSync,
@@ -111,13 +112,25 @@ import {
     emitArtifact,
     isPlatformApplication,
     localPlatformSelection,
+    packageLoader,
     platformApplicationAdapters,
+    profileForTarget,
     targetForProfile,
     validateProject,
     runProject,
     type PlatformProjectRequest,
 } from '../src/platform-project.ts';
 import { compileConcreteBoundary } from '../src/boundary-targets.ts';
+import {
+    createFileContextResolver,
+    type FileContext,
+    type FileContextFilesystem,
+    type PlatformPackageContext,
+} from '../src/file-context.ts';
+import { analyzePlatformPackage, validatePlatformPackage } from '../src/platform/check-package.ts';
+import { remapCompileError, filterCompileError, primarySourcePath } from '../src/source-origin.ts';
+import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
+import type { Diagnostic } from '../src/diagnostics.ts';
 
 const usage = `usage: laminar check <file> [--published] [--application <file>]
        laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
@@ -569,9 +582,10 @@ ${tsRuntime(host)}
 
 /** An error with its source, or on one line for tools that read `--error-format short`. */
 function report(error: CompileError, file: string, argv: string[]): string {
+    const shown = remapCompileError(error);
     if (argv[argv.indexOf('--error-format') + 1] === 'short' && argv.includes('--error-format'))
-        return error.format(file);
-    return error.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
+        return shown.format(file);
+    return shown.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
 }
 
 /** Any error that a command ends with, as it prints it. */
@@ -672,6 +686,85 @@ async function runDev(argv: string[]): Promise<number> {
     return 0;
 }
 
+const contextFilesystem: FileContextFilesystem = {
+    exists: (path) => existsSync(path),
+    read: (path) => readFileSync(path, 'utf8'),
+    readdir: (path) => readdirSync(path),
+    realpath: (path) => toModulePath(realpathSync(path)),
+};
+
+function existingCanonicalPath(path: string): string {
+    try {
+        return toModulePath(realpathSync(resolve(path)));
+    } catch {
+        return toModulePath(resolve(path));
+    }
+}
+
+/** The workspace root for CLI context discovery, bounded by markers or the current directory. */
+function contextWorkspaceRoot(file: string, sourceRoot?: string): string {
+    if (sourceRoot) return existingCanonicalPath(sourceRoot);
+    let directory = dirname(file);
+    for (;;) {
+        if (existsSync(join(directory, '.git')) || existsSync(join(directory, 'laminar.lock.json')))
+            return existingCanonicalPath(directory);
+        const parent = dirname(directory);
+        if (parent === directory) break;
+        directory = parent;
+    }
+    const cwd = existingCanonicalPath(process.cwd());
+    if (file === cwd || file.startsWith(`${cwd.replace(/\/$/, '')}/`)) return cwd;
+    const temporary = existingCanonicalPath(tmpdir()).replace(/\/$/, '');
+    if (file.startsWith(`${temporary}/`)) {
+        let directory = dirname(file);
+        for (;;) {
+            const parent = dirname(directory);
+            if (parent === directory || parent === temporary) return directory;
+            directory = parent;
+        }
+    }
+    return dirname(file);
+}
+
+function sameContextPath(left: string | undefined, right: string): boolean {
+    return left !== undefined && toModulePath(left) === toModulePath(right);
+}
+
+function applicationSelectsPlatform(
+    appPath: string,
+    appText: string,
+    packageRoot: string,
+    parse: typeof parseSource,
+): boolean {
+    const item = parse(appText).items.find(
+        (entry) => entry.kind === 'valid' && entry.value.type === 'app-header',
+    );
+    if (!item || item.kind !== 'valid' || item.value.type !== 'app-header') return false;
+    const path = item.value.path;
+    if (!path.startsWith('./') && !path.startsWith('../')) return false;
+    const selected = existingCanonicalPath(join(dirname(appPath), path));
+    return sameContextPath(selected, packageRoot);
+}
+
+function noApplicationError(
+    entry: SourceUnit,
+    packageRoot: string,
+    application?: string,
+): CompileError {
+    return CompileError.inSources(new SourceRegistry([entry]), [
+        {
+            stage: 'usage',
+            code: 'platform/no-application',
+            message: application
+                ? `Entry fragment ${entry.path} needs an application selecting its platform ${packageRoot}; ${application} does not select it`
+                : `Entry fragment ${entry.path} needs an application selecting its platform ${packageRoot}; add an app header selecting this package or pass --application <file>`,
+            primary: { sourceId: entry.id, span: { start: 0, end: 1 } },
+            related: [],
+            help: [],
+        },
+    ]);
+}
+
 async function main(argv: string[]): Promise<number> {
     if (argv[0] === 'cache') return runCacheCommand(argv.slice(1));
     let file = '<source>';
@@ -765,10 +858,10 @@ async function main(argv: string[]): Promise<number> {
             sourceRoot: args.sourceRoot,
             session,
         };
-        async function runPlatformCommand(): Promise<number> {
+        function platformCommandTarget(filePath: string, sourceText: string, bundledFlag: boolean) {
             const hasTarget = args.targetGiven;
-            const declared = !bundled
-                ? platformApplicationAdapters(file, source, session?.parse)
+            const declared = !bundledFlag
+                ? platformApplicationAdapters(filePath, sourceText, session?.parse)
                 : undefined;
             const profiles = declared?.profiles ?? [];
             const adapterTargets = profiles.map(targetForProfile);
@@ -803,7 +896,7 @@ async function main(argv: string[]): Promise<number> {
             const referenceProfile =
                 profiles.find((profile) => profile === 'ts-node') ?? profiles[0];
             let target = args.target;
-            if (bundled) {
+            if (bundledFlag) {
                 if (args.command === 'test' && !['reference', 'native', 'go'].includes(args.target))
                     throw new CompileError(
                         'usage',
@@ -835,6 +928,213 @@ async function main(argv: string[]): Promise<number> {
                         .join(', ')}`,
                 );
             }
+            return { target, profiles, declared };
+        }
+
+        async function checkContextApplication(
+            appPath: string,
+            appText: string,
+            bundledFlag: boolean,
+            entryText?: string,
+        ): Promise<Array<{ profile?: string; error: CompileError }>> {
+            const { checkApplication } = await import('./distribution/prepare.ts');
+            const { target, profiles } = platformCommandTarget(appPath, appText, bundledFlag);
+            const sourceId = toModulePath(realpathSync(resolve(appPath)));
+            const requestFor = (requestTarget: string): PlatformProjectRequest => ({
+                file: appPath,
+                text: appText,
+                sourceId,
+                target: requestTarget,
+                defaultPlatform: bundledFlag,
+                resolveTarget: contractCheckTarget,
+                sourceRoot: args.sourceRoot,
+                ints: args.ints,
+                typeErrors: 'strict',
+                pure: args.pure,
+                optimize: args.optimize,
+                onTypeErrors,
+                session,
+                ...(entryText === undefined ? {} : { entryText }),
+            });
+            const failures: Array<{ profile?: string; error: CompileError }> = [];
+            const run = (requestTarget: string, profile?: string) => {
+                try {
+                    checkApplication(requestFor(requestTarget));
+                } catch (error) {
+                    if (!(error instanceof CompileError)) throw error;
+                    failures.push(profile ? { profile, error } : { error });
+                }
+            };
+            if (!bundledFlag && !args.targetGiven && profiles.length > 1) {
+                for (const profile of profiles) run(targetForProfile(profile), profile);
+            } else {
+                run(target);
+            }
+            return failures;
+        }
+
+        async function checkPlatformPackageContext(
+            context: PlatformPackageContext,
+            resolver: ReturnType<typeof createFileContextResolver>,
+            explicitApplicationPath?: string,
+        ): Promise<number> {
+            const readPackageSource = (name: string): SourceUnit => {
+                const path = toModulePath(join(context.packageRoot, name));
+                return { id: path, path, text: readFileSync(path, 'utf8') };
+            };
+            const contract = readPackageSource('platform.lm');
+            const config = readPackageSource('platform.json');
+            const loadPackage = packageLoader();
+            if (context.role === 'contract') {
+                validatePlatformPackage({
+                    contract,
+                    config,
+                    host: createFilesystemModuleHost(),
+                    loadPackage,
+                    session,
+                });
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            if (context.role === 'module') {
+                const profile = args.targetGiven ? profileForTarget(args.target) : undefined;
+                analyzePlatformPackage({
+                    contract,
+                    config,
+                    module: context.module!,
+                    host: createFilesystemModuleHost(),
+                    loadPackage,
+                    session,
+                    sourceRoot: args.sourceRoot,
+                    pure: args.pure,
+                    profile,
+                    typeErrors: 'strict',
+                });
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            const entry: SourceUnit = { id: context.path, path: context.path, text: source };
+            const parse = session?.parse ?? parseSource;
+            let appPath = explicitApplicationPath;
+            let appText: string;
+            if (appPath !== undefined) {
+                appText = readFileSync(appPath, 'utf8');
+                if (!applicationSelectsPlatform(appPath, appText, context.packageRoot, parse))
+                    throw noApplicationError(entry, context.packageRoot, appPath);
+            } else {
+                const selecting = resolver.applicationsSelecting(context.packageRoot);
+                if (!selecting.length) throw noApplicationError(entry, context.packageRoot);
+                appPath = selecting[0]!;
+                appText = readFileSync(appPath, 'utf8');
+            }
+            const bundled = usesDefaultPlatform(appText, true, parse);
+            const failures = await checkContextApplication(appPath, appText, bundled, source);
+            const kept: Array<{ profile?: string; error: CompileError }> = [];
+            for (const failure of failures) {
+                const remapped = remapCompileError(failure.error);
+                const filtered = filterCompileError(remapped, (diagnostic) =>
+                    sameContextPath(primarySourcePath(remapped, diagnostic), context.path),
+                );
+                if (filtered)
+                    kept.push(
+                        failure.profile
+                            ? { profile: failure.profile, error: filtered }
+                            : { error: filtered },
+                    );
+            }
+            if (!kept.length) {
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            const rendered = kept.map(({ profile, error }) => {
+                const text = describe(error, file, argv);
+                return profile ? `profile ${profile}:\n${text}` : text;
+            });
+            console.error(rendered.join('\n'));
+            return 1;
+        }
+
+        async function checkModuleInApplications(
+            appPaths: readonly string[],
+            requestedPath: string,
+        ): Promise<number> {
+            const diagnostics = new Map<string, Diagnostic>();
+            const units = new Map<string, SourceUnit>();
+            for (const appPath of appPaths) {
+                const appText = readFileSync(appPath, 'utf8');
+                const bundled = usesDefaultPlatform(appText, true, session?.parse);
+                const failures = await checkContextApplication(appPath, appText, bundled);
+                for (const failure of failures) {
+                    const remapped = remapCompileError(failure.error);
+                    const filtered = filterCompileError(remapped, (diagnostic) =>
+                        sameContextPath(primarySourcePath(remapped, diagnostic), requestedPath),
+                    );
+                    if (!filtered) continue;
+                    for (const diagnostic of filtered.diagnostics) {
+                        const key = `${diagnostic.stage}\0${diagnostic.code}\0${diagnostic.message}\0${JSON.stringify(diagnostic.primary ?? null)}`;
+                        if (!diagnostics.has(key)) diagnostics.set(key, diagnostic);
+                    }
+                    for (const unit of filtered.sources?.list() ?? []) {
+                        if (!units.has(unit.id)) units.set(unit.id, unit);
+                    }
+                }
+            }
+            if (!diagnostics.size) {
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            if (!units.size) {
+                const path = toModulePath(realpathSync(resolve(requestedPath)));
+                units.set(path, { id: path, path, text: readFileSync(path, 'utf8') });
+            }
+            const error = CompileError.inSources(new SourceRegistry(units.values()), [
+                ...diagnostics.values(),
+            ]);
+            console.error(describe(error, file, argv));
+            return 1;
+        }
+
+        async function runCheckCommand(): Promise<number | undefined> {
+            const workspaceRoot = contextWorkspaceRoot(canonical, args.sourceRoot);
+            const resolver = createFileContextResolver({
+                filesystem: contextFilesystem,
+                workspaceRoot,
+                sourceRoot: args.sourceRoot,
+                session,
+            });
+            const resolved = resolver.resolve(canonical, args.application);
+            let requested: FileContext = resolved;
+            let explicitApplicationPath: string | undefined;
+            if (
+                args.application !== undefined &&
+                resolved.kind === 'application' &&
+                resolved.path !== canonical
+            ) {
+                explicitApplicationPath = resolved.path;
+                const base = resolver.resolve(canonical);
+                if (base.kind === 'platform-package') requested = base;
+            }
+            if (requested.kind === 'platform-package')
+                return await checkPlatformPackageContext(
+                    requested,
+                    resolver,
+                    explicitApplicationPath,
+                );
+            if (resolved.kind === 'application') {
+                if (resolved.path === canonical) return undefined;
+                return await checkModuleInApplications([resolved.path], canonical);
+            }
+            if (resolved.kind !== 'module') return undefined;
+            if (!resolved.applications.length) return undefined;
+            return await checkModuleInApplications(resolved.applications, canonical);
+        }
+
+        if (args.command === 'check' && !args.published && args.platform === undefined) {
+            const handled = await runCheckCommand();
+            if (handled !== undefined) return handled;
+        }
+        async function runPlatformCommand(): Promise<number> {
+            const { target, profiles } = platformCommandTarget(file, source, bundled);
             const directWasm = bundled && target === 'wasm';
             const inProcess = bundled && ['reference', 'linear', 'js', 'wasm'].includes(target);
             const compiledTest = bundled && args.command === 'test' && target !== 'reference';
@@ -914,7 +1214,7 @@ async function main(argv: string[]): Promise<number> {
             const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) =>
                 prepareApplication({ ...requestFor(text), ...options });
             if (args.command === 'check') {
-                if (!bundled && !hasTarget && profiles.length > 1) {
+                if (!bundled && !args.targetGiven && profiles.length > 1) {
                     const failures: string[] = [];
                     for (const profile of profiles) {
                         try {

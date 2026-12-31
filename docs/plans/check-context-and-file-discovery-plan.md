@@ -128,7 +128,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Add CLI `--application <file>` for `check` (and document it) so ambiguous shared libraries and entry fragments can be pinned to an application. The language server's existing `application` setting uses the same override.
 - Tests with temporary workspaces: package module/contract/entry classification; app submodule in a nested directory; multiple applications loading one module; symlink/canonical paths; overlay changes to an open app header or contract; workspace root boundary; deterministic selection.
 
-### Phase 4: CLI `check` integration and source maps (complex)
+### Phase 4: CLI `check` integration and source maps (complex) [done]
 
 - Replace the ad-hoc header/standalone/platform branching in `cli/laminar.ts` with context dispatch:
   - application -> source-only platform application check (keep existing single/multi-profile check behavior);

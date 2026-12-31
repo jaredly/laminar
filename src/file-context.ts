@@ -396,12 +396,17 @@ export class FileContextResolver {
             ? this.effectiveRead(joinPath(packageRoot, platformEntryFile))
             : '';
         if (entryText === undefined) return undefined;
+        const entryPath = joinPath(packageRoot, platformEntryFile);
+        const entrySource = configured.entries?.length
+            ? { id: entryPath, path: entryPath, text: entryText }
+            : undefined;
         const linked = linkApplication(
             application,
             configured,
             header.alias,
             entryText,
             this.parse,
+            entrySource,
         );
         const [first] = configured.adapters;
         const profile =
@@ -421,6 +426,7 @@ export class FileContextResolver {
             profile: adapter.profile,
             linkedModules: configured.linkImports,
             linkStart: linked.linkStart,
+            sourceOrigins: linked.sourceOrigins,
         });
     }
 
@@ -609,6 +615,29 @@ export class FileContextResolver {
             };
         }
         return { kind: 'application', path, platform: header.path };
+    }
+
+    /**
+     * Applications whose `app` header selects the local platform package at `packageRoot`, sorted
+     * deterministically. Used as representatives for checking an entry fragment.
+     */
+    applicationsSelecting(packageRoot: string): string[] {
+        const root = this.canonicalPath(this.resolveInput(packageRoot));
+        const candidates = new Set<string>([
+            ...this.nearbyApplications(joinPath(root, 'platform.lm')),
+            ...this.workspaceApplicationIndex(),
+        ]);
+        const selecting: string[] = [];
+        for (const candidate of [...candidates].sort()) {
+            const text = this.effectiveRead(candidate);
+            if (text === undefined) continue;
+            const header = appHeader(text, this.parse);
+            if (!header || (!header.path.startsWith('./') && !header.path.startsWith('../')))
+                continue;
+            const selected = this.canonicalPath(resolveRelative(dirname(candidate), header.path));
+            if (selected === root) selecting.push(candidate);
+        }
+        return selecting;
     }
 
     /** Resolve `file` to its application, platform-package, or free-module context. */

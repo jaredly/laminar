@@ -175,6 +175,8 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
          * and imports go through `moduleHost`.
          */
         reads?: ReadObserver;
+        /** Overrides the package entry source text when checking an entry fragment. */
+        entryText?: string;
     };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -424,12 +426,13 @@ function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatfor
         application,
         reads && observedFiles(reads),
         request.session?.parse,
+        request.entryText,
     );
     const profile = profileForTarget(targetName);
     // Adapter availability is decided here, before any target probing or tool invocation.
     const adapter = selectPlatformAdapter(configured, config, profile);
     const entries = adapter.entries ?? configured.entries;
-    const { link, root, linkStart } = linkSource(entries);
+    const { link, root, linkStart, sourceOrigins } = linkSource(entries);
     const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
     const prepared = preparePlatformProject({
         root,
@@ -447,6 +450,7 @@ function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatfor
         session: request.session,
         linkedModules: configured.linkImports,
         linkStart,
+        sourceOrigins,
     });
     return {
         prepared,
@@ -610,6 +614,7 @@ export function readLocalPlatformApplication(
     application: SourceUnit,
     host: PlatformFiles = platformFiles,
     parse: Parse = parseSource,
+    entryText?: string,
 ) {
     const read = (path: string, what: string): string => {
         try {
@@ -645,10 +650,15 @@ export function readLocalPlatformApplication(
     };
     const configured = loadPlatformConfig(config);
     const linkSource = (entries: readonly string[] | undefined = configured.entries) => {
-        const link = entries?.length
-            ? read(toModulePath(join(packageRoot, platformEntryFile)), 'entry source')
-            : '';
-        return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
+        const entryPath = toModulePath(join(packageRoot, platformEntryFile));
+        const link = entries?.length ? (entryText ?? read(entryPath, 'entry source')) : '';
+        const entrySource = entries?.length
+            ? { id: entryPath, path: entryPath, text: link }
+            : undefined;
+        return {
+            link,
+            ...linkApplication(application, configured, app.alias.text, link, parse, entrySource),
+        };
     };
     return { packageRoot, contract, config, configured, linkSource };
 }
