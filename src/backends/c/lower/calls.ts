@@ -7,13 +7,19 @@ import {
 import { movesArgument } from '@/src/backend/lowering-frame.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
-import { floatFunctions, infixImports, requireImport } from '@/src/runtime-imports.ts';
+import {
+    floatFunctions,
+    infixImports,
+    isHashCollectionNative,
+    requireImport,
+} from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { adapt } from './adapters.ts';
 import { cText } from './code.ts';
 import { isDirect } from './equality.ts';
+import { nativeName } from '@/src/definition-names.ts';
 import { leave, raisedHere } from './errors.ts';
 import { unsupported } from './layouts.ts';
 import { closureLens, runtimeLens } from './lenses.ts';
@@ -221,7 +227,11 @@ function callWith(
     // A hosted operation has a generated trampoline that reads
     // the current instance and calls the host table. It always
     // returns its ABI's `returns` shape.
-    if (w?.kind === 'host' || (w?.kind === 'native' && abi.error))
+    if (
+        w?.kind === 'host' ||
+        (w?.kind === 'native' &&
+            (abi.error || isHashCollectionNative(nativeName(w.definition) ?? '')))
+    )
         return calling(wrapperFunction(low, w.id), 'NULL');
     if (w?.kind === 'native') return nativeInPlace(low, w.definition, abi, i.out.layout, args);
     return unsupported('Disposer invocation');

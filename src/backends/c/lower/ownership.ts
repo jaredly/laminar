@@ -7,6 +7,7 @@ import type { Data } from '../storage.ts';
 import { cText } from './code.ts';
 import { countCopy } from './counters.ts';
 import type { Layouts } from './layouts.ts';
+import { copyTable, dropTableSlots, isTable } from './maps.ts';
 import type { CLowering } from './module.ts';
 
 /** A closure record: an environment and a `dispose` entry, plus one entry per invocation shape. */
@@ -53,6 +54,7 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
     const { unionHelper, vectorHelper } = low.registry;
     const l = layout(id);
     if (isCallable(low.layouts, id)) return shareCallable(low, expr, id);
+    if (isTable(l.kind)) return copyTable(low, id, expr);
     if (l.kind === 'union')
         return cc`${unionHelper(
             'dup',
@@ -176,7 +178,7 @@ function duplicateByLooping(low: CLowering, id: string): Statement[] {
  */
 export function reaches(layouts: Layouts, id: string): boolean {
     const l = layouts.layout(id);
-    if (l.kind === 'string' || l.kind === 'vector') return true;
+    if (l.kind === 'string' || l.kind === 'vector' || isTable(l.kind)) return true;
     if (l.kind === 'union')
         return l.fields.some((_, n) => {
             const v = layouts.variant(id, n);
@@ -227,6 +229,21 @@ export function shareValue(low: CLowering, expr: Expr, id: string): Expr {
             },
         )}(${expr})`;
     if (l.kind === 'string') return cc`${use('string_share')}(${expr})`;
+    if (isTable(l.kind))
+        return cc`${low.registry.nativeHelper(
+            'table_share',
+            id,
+            () => type(id),
+            () => cText`${type(id)} table`,
+            (body) =>
+                body.push(
+                    {
+                        head: 'if (table.slots)',
+                        body: [cc`${use('retain_context')}(table.slots);`],
+                    },
+                    'return table;',
+                ),
+        )}(${expr})`;
     if (l.kind === 'vector')
         return cc`${vectorHelper(
             'share',
@@ -343,6 +360,26 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
         body.push(cc`${name}(${data.expression});`);
     } else if (l.kind === 'string') {
         body.push(cc`${use('string_drop')}(${data.expression});`);
+    } else if (isTable(l.kind)) {
+        const id = data.layout;
+        const name = low.registry.nativeHelper(
+            'table_drop',
+            id,
+            () => 'void',
+            () => cText`${type(id)} table`,
+            (body) =>
+                body.push({
+                    head: 'if (table.slots)',
+                    body: [
+                        {
+                            head: cc`if (${use('unique_context')}(table.slots))`,
+                            body: dropTableSlots(low, id),
+                        },
+                        cc`${use('release_context')}(table.slots);`,
+                    ],
+                }),
+        );
+        body.push(cc`${name}(${data.expression});`);
     } else if (l.kind === 'vector') {
         const id = data.layout;
         const name = vectorHelper(

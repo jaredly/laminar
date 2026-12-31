@@ -5,6 +5,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
 import { unsupported } from './layouts.ts';
+import { isTable, tableFields } from './maps.ts';
 import type { CLowering } from './module.ts';
 
 /**
@@ -40,6 +41,30 @@ export function print(low: CLowering, expr: Expr, id: string, body: Statement[])
                 head: `for (size_t ${i} = 0; ${i} < ${dot(expr, 'length')}; ${i}++)`,
                 body: each,
             },
+            "putchar(']');",
+        );
+    } else if (isTable(l.kind)) {
+        const [key, value] = tableFields(low, id);
+        const loop = nextLoop();
+        const i = `i${loop}`;
+        const first = `first${loop}`;
+        const slot = `${dot(expr, 'slots')}[${i}]`;
+        const each: Statement[] = [
+            { head: `if (!${slot}.occupied)`, body: ['continue;'] },
+            { head: `if (!${first})`, body: ["putchar(',');"] },
+            `${first} = false;`,
+        ];
+        if (value) each.push("putchar('[');");
+        print(low, `${slot}.key`, key, each);
+        if (value) {
+            each.push("putchar(',');");
+            print(low, `${slot}.value`, value, each);
+            each.push("putchar(']');");
+        }
+        body.push(
+            "putchar('[');",
+            `bool ${first} = true;`,
+            { head: `for (size_t ${i} = 0; ${i} < ${dot(expr, 'capacity')}; ${i}++)`, body: each },
             "putchar(']');",
         );
     } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {

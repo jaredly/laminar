@@ -45,7 +45,7 @@ export type ConcreteLayout = {
      */
     key: string;
     origin: LayoutOrigin;
-    kind: ScalarStorage | 'unit' | 'record' | 'union' | 'vector';
+    kind: ScalarStorage | 'unit' | 'record' | 'union' | 'vector' | 'map' | 'set';
     fields: ConcreteField[];
 };
 /** Every callable entry receives one opaque environment pointer before its typed arguments. */

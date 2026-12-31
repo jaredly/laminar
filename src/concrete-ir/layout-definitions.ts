@@ -9,8 +9,8 @@ import { constructorDefinition, isConstructor } from '../definition-names.ts';
 export type NominalLayoutDefinition = {
     name: string;
     parameters: string[];
-    /** A `vector` holds a runtime-length array of its single `elements` field's type. */
-    kind: 'record' | 'union' | 'vector';
+    /** Collection fields describe the types held in dynamically allocated storage. */
+    kind: 'record' | 'union' | 'vector' | 'map' | 'set';
     fields: { name: string; type: SemanticType; indirect?: boolean }[];
 };
 export type ScatterVariant = { name: string; tuple: boolean; fields: SemanticType[] };
@@ -93,6 +93,22 @@ export const vectorLayoutDefinition: NominalLayoutDefinition = {
         { name: 'elements', type: { tag: 'variable', id: 'p0', rigid: false }, indirect: true },
     ],
 };
+/** Map slots hold a key and an associated value. Set slots hold a key. */
+export const mapLayoutDefinition: NominalLayoutDefinition = {
+    name: 'Map',
+    parameters: ['p0', 'p1'],
+    kind: 'map',
+    fields: [
+        { name: 'key', type: { tag: 'variable', id: 'p0', rigid: false }, indirect: true },
+        { name: 'value', type: { tag: 'variable', id: 'p1', rigid: false }, indirect: true },
+    ],
+};
+export const setLayoutDefinition: NominalLayoutDefinition = {
+    name: 'Set',
+    parameters: ['p0'],
+    kind: 'set',
+    fields: [mapLayoutDefinition.fields[0]!],
+};
 /** Registry identity ignores generic parameter spelling; field order is ABI relevant. */
 export function layoutDefinitionsKey(definitions: readonly NominalLayoutDefinition[]): string {
     const names = new Set<string>();
@@ -100,7 +116,7 @@ export function layoutDefinitionsKey(definitions: readonly NominalLayoutDefiniti
         if (
             names.has(d.name) ||
             !d.name ||
-            !['record', 'union', 'vector'].includes(d.kind) ||
+            !['record', 'union', 'vector', 'map', 'set'].includes(d.kind) ||
             new Set(d.parameters).size !== d.parameters.length ||
             new Set(d.fields.map((f) => f.name)).size !== d.fields.length
         )
@@ -219,7 +235,7 @@ export function deriveNominalLayoutDefinitions(
             ...(mentionsNominal(payload) ? { indirect: true } : {}),
         });
     }
-    return [...unions.values(), vectorLayoutDefinition];
+    return [...unions.values(), vectorLayoutDefinition, mapLayoutDefinition, setLayoutDefinition];
 }
 
 /** Definitions a set of types reaches, transitively through definition fields. */

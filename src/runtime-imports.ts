@@ -136,6 +136,9 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
 });
 
 /** One receiver-first Map/Set contract, with the key always quantified first. */
+export const isHashCollectionNative = (name: string): boolean =>
+    /^(map|set)(New|Size|Contains|Get|Insert|Remove|Clear|Keys|Values|Entries|ToList)$/.test(name);
+
 const hashCollection = (
     name: string,
     owner: 'Map' | 'Set',
@@ -177,7 +180,7 @@ const hashCollection = (
             { predicate: 'Hashable', parameter: 0 },
             ...(valueBound ? [{ predicate: valueBound, parameter: 1 }] : []),
         ],
-        backends: ['reference'],
+        backends: ['reference', 'c', 'go', 'ts', 'wasm'],
         semantics,
     };
 };

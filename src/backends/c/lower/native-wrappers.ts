@@ -15,6 +15,7 @@ import { cText } from './code.ts';
 import { equalValues } from './equality.ts';
 import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
+import { tableNative } from './maps.ts';
 import type { CLowering } from './module.ts';
 import {
     failure,
@@ -55,7 +56,10 @@ export function addNativeWrapper(
         if (effect) effect(n);
         else {
             if (abi.error) checkArguments(n);
-            const result = nativeResult(n) ?? unsupported(cText`Native import ${w.definition}`);
+            const result =
+                tableNative(n) ??
+                nativeResult(n) ??
+                unsupported(cText`Native import ${w.definition}`);
             body.push(cc`return ${returning(abi, result)};`);
         }
         helpers.push({ name, signature, body });
