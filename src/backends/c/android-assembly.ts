@@ -18,7 +18,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import {
     diag,
     invocationDiagnostic,
@@ -28,8 +28,13 @@ import {
     type AssemblyDriver,
     type ToolchainDriverContext,
 } from '@/src/backend/boundary-assemble.ts';
-import type { AssemblyRecipe, EmittedBoundary } from '@/src/boundary/emit/types.ts';
-import { targetKey } from '@/src/backend/target.ts';
+import type {
+    AndroidAbiTarget,
+    AssemblyRecipe,
+    EmittedBoundary,
+} from '@/src/boundary/emit/types.ts';
+import { GENERATED_DIRECTORY } from '@/src/boundary/assemble/path.ts';
+import { androidTarget, targetKey } from '@/src/backend/target.ts';
 import {
     fingerprintParts,
     probe,
@@ -49,10 +54,16 @@ import {
 } from './android-baseline.ts';
 import {
     ANDROID_ABI_TRIPLES,
+    androidIconStagePath,
     resolveRecipeAndroidApp,
     type AndroidAbi,
     type ResolvedAndroidApp,
 } from './android-config.ts';
+import {
+    releaseSigningEnvironment,
+    resolveReleaseSigning,
+    type ReleaseSigningConfig,
+} from './android-signing.ts';
 import {
     androidTemplateInfo,
     copyDirectoryFiles,
@@ -82,6 +93,12 @@ function androidEnvironmentDefaults(environment: NodeJS.ProcessEnv): Record<stri
     for (const name of ANDROID_TOOL_ENV_DEFAULTS) {
         const value = lookup(name);
         if (value !== undefined) defaults[name] = value;
+    }
+    // Gradle also reads ORG_GRADLE_PROJECT_* environment variables as project properties; pass
+    // them through sanitization so release-signing properties work from either source.
+    for (const [name, value] of Object.entries(environment)) {
+        if (value !== undefined && value !== '' && /^ORG_GRADLE_PROJECT_/i.test(name))
+            defaults[name] = value;
     }
     return defaults;
 }
@@ -224,10 +241,16 @@ function hashTree(root: string, paths: readonly string[]): string {
 function resolveSdl2(
     lookup: EnvLookup,
     env: NodeJS.ProcessEnv,
-    abi: AndroidAbi,
+    abis: readonly AndroidAbi[],
 ): Pick<
     ResolvedAndroidToolchain,
-    'sdl2Root' | 'sdl2Version' | 'sdl2IncludeDir' | 'sdl2LibDir' | 'sdl2JavaDir' | 'sdl2Fingerprint'
+    | 'sdl2Root'
+    | 'sdl2Version'
+    | 'sdl2IncludeDir'
+    | 'sdl2LibDir'
+    | 'sdl2LibDirs'
+    | 'sdl2JavaDir'
+    | 'sdl2Fingerprint'
 > {
     const explicitRoot = lookup('ANDROID_SDL2_ROOT');
     const root = explicitRoot ?? androidSdl2CacheRoot(env);
@@ -238,8 +261,9 @@ function resolveSdl2(
         const includeCandidates = [join(root, 'include', 'SDL2'), join(root, 'include')];
         if (!includeCandidates.some((dir) => existsSync(join(dir, 'SDL.h'))))
             missing.push('headers include/SDL2/SDL.h');
-        if (!existsSync(join(root, 'lib', abi, 'libSDL2.so')))
-            missing.push(`lib/${abi}/libSDL2.so`);
+        for (const abi of abis)
+            if (!existsSync(join(root, 'lib', abi, 'libSDL2.so')))
+                missing.push(`lib/${abi}/libSDL2.so`);
         if (!existsSync(join(root, 'java', 'org', 'libsdl', 'app', 'SDLActivity.java')))
             missing.push('Java sources java/org/libsdl/app/SDLActivity.java');
         if (!existsSync(join(root, 'version.txt'))) missing.push('version.txt');
@@ -249,9 +273,9 @@ function resolveSdl2(
             ? `ANDROID_SDL2_ROOT (${root})`
             : `the prepared SDL2 cache (${root}; set ANDROID_SDL2_ROOT or run \`${ANDROID_PREPARE_COMMAND}\`)`;
         throw new ToolchainError(
-            `c-android assembly needs a prepared SDL2 ${ANDROID_SDL2_VERSION} Android root for ${abi}: ${where} is missing ${missing.join(
+            `c-android assembly needs a prepared SDL2 ${ANDROID_SDL2_VERSION} Android root for ${abis.join(
                 ', ',
-            )}; run \`${ANDROID_PREPARE_COMMAND}\``,
+            )}: ${where} is missing ${missing.join(', ')}; run \`${ANDROID_PREPARE_COMMAND}\``,
             'assembly/library-missing',
         );
     }
@@ -264,27 +288,109 @@ function resolveSdl2(
     const includeDir = existsSync(join(root, 'include', 'SDL2', 'SDL.h'))
         ? join(root, 'include', 'SDL2')
         : join(root, 'include');
-    const libDir = join(root, 'lib', abi);
+    const libDirs: Record<string, string> = {};
+    for (const abi of abis) libDirs[abi] = join(root, 'lib', abi);
     const javaDir = join(root, 'java', 'org', 'libsdl', 'app');
     const fingerprint = hashTree(root, [
         'version.txt',
         'include',
-        `lib/${abi}/libSDL2.so`,
+        ...abis.map((abi) => `lib/${abi}/libSDL2.so`),
         'java/org/libsdl/app',
     ]);
     return {
         sdl2Root: root,
         sdl2Version: versionText,
         sdl2IncludeDir: includeDir,
-        sdl2LibDir: libDir,
+        sdl2LibDir: libDirs[abis[0]!]!,
+        sdl2LibDirs: libDirs,
         sdl2JavaDir: javaDir,
         sdl2Fingerprint: fingerprint,
     };
 }
 
+type AndroidRecipe = Extract<AssemblyRecipe, { profile: 'c-android' }>;
+
+function recipeAbiTargets(
+    app: ResolvedAndroidApp,
+    recipe: AndroidRecipe,
+): readonly AndroidAbiTarget[] {
+    if (recipe.abiTargets && recipe.abiTargets.length > 0) {
+        if (recipe.abiTargets.length !== app.abis.length)
+            throw new ToolchainError(
+                `Android recipe lists ${recipe.abiTargets.length} ABI target(s) but android.json requests ${app.abis.length} (${app.abis.join(', ')})`,
+                'assembly/invalid-config',
+            );
+        const seenTargetKeys = new Set<string>();
+        const seenFingerprints = new Set<string>();
+        recipe.abiTargets.forEach((target, index) => {
+            const abi = app.abis[index]!;
+            const expected = ANDROID_ABI_TRIPLES[abi];
+            if (target.abi !== abi)
+                throw new ToolchainError(
+                    `Android recipe ABI target ${index} is ${JSON.stringify(target.abi)} but android.json lists ${JSON.stringify(abi)}`,
+                    'assembly/invalid-config',
+                );
+            if (target.triple !== expected)
+                throw new ToolchainError(
+                    `Android recipe target triple ${JSON.stringify(target.triple)} does not match ABI ${JSON.stringify(abi)} (${expected})`,
+                    'assembly/invalid-config',
+                );
+            if (seenTargetKeys.has(target.targetKey))
+                throw new ToolchainError(
+                    `Android recipe ABI targets must each have their own target key; ${JSON.stringify(abi)} reuses another ABI's target key`,
+                    'assembly/invalid-config',
+                );
+            seenTargetKeys.add(target.targetKey);
+            if (seenFingerprints.has(target.abiFingerprint))
+                throw new ToolchainError(
+                    `Android recipe ABI targets must each have their own abiFingerprint; ${JSON.stringify(abi)} reuses another ABI's fingerprint`,
+                    'assembly/invalid-config',
+                );
+            seenFingerprints.add(target.abiFingerprint);
+        });
+        return recipe.abiTargets;
+    }
+    if (app.abis.length !== 1)
+        throw new ToolchainError(
+            `Android recipe has no per-ABI targets for multi-ABI request (${app.abis.join(', ')})`,
+            'assembly/invalid-config',
+        );
+    return [androidRecipeFallbackTarget(app, recipe)];
+}
+
+function androidRecipeFallbackTarget(
+    app: ResolvedAndroidApp,
+    recipe: AndroidRecipe,
+): AndroidAbiTarget {
+    const expected = ANDROID_ABI_TRIPLES[app.abi];
+    if (recipe.abiTarget !== expected)
+        throw new ToolchainError(
+            `Android recipe target triple ${JSON.stringify(recipe.abiTarget)} does not match app ABI ${JSON.stringify(
+                app.abi,
+            )} (${expected})`,
+            'assembly/invalid-config',
+        );
+    return {
+        abi: app.abi,
+        triple: recipe.abiTarget,
+        targetKey: '',
+        abiFingerprint: recipe.abiFingerprint,
+        loweringFingerprint: recipe.loweringFingerprint,
+        bindings: recipe.bindings,
+        generatedDirectory:
+            recipe.bindings.lastIndexOf('/') >= 0
+                ? recipe.bindings.slice(0, recipe.bindings.lastIndexOf('/'))
+                : '.',
+        sources: [...recipe.sources],
+        sourceRoots: [...recipe.sourceRoots],
+        includeRoots: [...recipe.includeRoots],
+    };
+}
+
 function recipeAppOf(ctx: ToolchainDriverContext): {
     app: ResolvedAndroidApp;
-    recipe: Extract<AssemblyRecipe, { profile: 'c-android' }>;
+    recipe: AndroidRecipe;
+    abiTargets: readonly AndroidAbiTarget[];
 } {
     const recipe = ctx.recipe;
     if (!recipe || recipe.profile !== 'c-android')
@@ -301,7 +407,7 @@ function recipeAppOf(ctx: ToolchainDriverContext): {
             )} (${expected})`,
             'assembly/invalid-config',
         );
-    return { app, recipe };
+    return { app, recipe, abiTargets: recipeAbiTargets(app, recipe) };
 }
 
 /** Resolve the Android SDK/NDK/Gradle/Java/adb and prepared SDL2 toolchain. */
@@ -455,7 +561,21 @@ export function resolveAndroidToolchain(ctx: ToolchainDriverContext): ResolvedTo
     );
 
     const template = androidTemplateInfo();
-    const sdl = resolveSdl2(lookup, environment, app.abi);
+    const sdl = resolveSdl2(lookup, environment, app.abis);
+    const abiTargetInfo = app.abis.map((abi) => {
+        const triple = ANDROID_ABI_TRIPLES[abi];
+        const abiTarget =
+            abi === app.abi && target.triple === triple
+                ? target
+                : androidTarget(target.toolchain.version, { triple });
+        return { abi, triple, targetKey: targetKey(abiTarget) };
+    });
+    const signing = app.artifact === 'aab' ? resolveReleaseSigning(environment) : undefined;
+    const signingFingerprint = signing
+        ? signing.ok
+            ? signing.value.fingerprint
+            : 'missing'
+        : undefined;
     const sdkFingerprint = fingerprintParts({
         id: 'android-sdk',
         platform: { name: platformName, version: platformVersion },
@@ -477,6 +597,9 @@ export function resolveAndroidToolchain(ctx: ToolchainDriverContext): ResolvedTo
         sdl2: { version: sdl.sdl2Version, fingerprint: sdl.sdl2Fingerprint },
         template: { version: template.fingerprint },
         abi: app.abi,
+        abis: abiTargetInfo,
+        artifact: app.artifact,
+        ...(signingFingerprint !== undefined ? { releaseSigning: signingFingerprint } : {}),
         minSdk: app.minSdk,
         compileSdk: app.compileSdk,
         libraries: androidLibraries,
@@ -491,7 +614,9 @@ export function resolveAndroidToolchain(ctx: ToolchainDriverContext): ResolvedTo
         cacheable: true,
         android: {
             abi: app.abi,
+            abis: [...app.abis],
             triple: recipe.abiTarget,
+            abiTargets: abiTargetInfo,
             sdkRoot,
             ndkRoot,
             ndkClang,
@@ -508,6 +633,7 @@ export function resolveAndroidToolchain(ctx: ToolchainDriverContext): ResolvedTo
             adbVersion: adbText,
             ...sdl,
             templateFingerprint: template.fingerprint,
+            ...(signing?.ok ? { releaseSigningFingerprint: signing.value.fingerprint } : {}),
         },
     };
 }
@@ -520,33 +646,87 @@ const androidCompilerFlags = (options: Parameters<typeof cCompilerFlags>[0]): st
     '-Wl,-z,max-page-size=16384',
 ];
 
-function hashCInputs(stage: string): string {
+function hashCompileInputs(stage: string, variant: AndroidAbiTarget): string {
     const hash = createHash('sha256');
-    const visit = (relative: string): void => {
-        const absolute = relative === '.' ? stage : join(stage, relative);
+    const seen = new Set<string>();
+    const generatedDirectory = variant.generatedDirectory;
+    const isGeneratedPath = (relative: string): boolean =>
+        relative === generatedDirectory || relative.startsWith(`${generatedDirectory}/`);
+    const addFile = (relative: string, logical = relative): void => {
+        if (seen.has(relative)) return;
+        seen.add(relative);
+        const absolute = join(stage, relative);
+        let stat;
+        try {
+            stat = lstatSync(absolute);
+        } catch {
+            return;
+        }
+        if (stat.isDirectory()) {
+            for (const name of readdirSync(absolute).sort())
+                addFile(relative === '.' ? name : `${relative}/${name}`, logical);
+            return;
+        }
+        if (!stat.isFile()) return;
+        hash.update(logical);
+        hash.update('\0');
+        hash.update(readFileSync(absolute));
+        hash.update('\0');
+    };
+    const addGeneratedFiles = (relative: string): void => {
+        const absolute = join(stage, relative);
+        let stat;
+        try {
+            stat = lstatSync(absolute);
+        } catch {
+            return;
+        }
+        if (!stat.isDirectory()) {
+            const suffix = relative.slice(generatedDirectory.length);
+            addFile(relative, `<generated>${suffix}`);
+            return;
+        }
         for (const name of readdirSync(absolute).sort()) {
-            const child = relative === '.' ? name : `${relative}/${name}`;
-            if (
-                child === 'build/recipe.json' ||
-                child === 'android' ||
-                child.startsWith('android/') ||
-                child === 'assets' ||
-                child.startsWith('assets/')
-            )
-                continue;
-            const stat = lstatSync(join(stage, child));
-            if (stat.isDirectory()) {
-                visit(child);
-                continue;
-            }
-            if (!stat.isFile()) continue;
-            hash.update(child);
-            hash.update('\0');
-            hash.update(readFileSync(join(stage, child)));
-            hash.update('\0');
+            const child = `${relative}/${name}`;
+            const childStat = lstatSync(join(stage, child));
+            if (childStat.isDirectory()) addGeneratedFiles(child);
+            else if (childStat.isFile())
+                addFile(child, `<generated>${child.slice(generatedDirectory.length)}`);
         }
     };
-    visit('.');
+    const addTree = (root: string): void => {
+        const absolute = join(stage, root);
+        let stat;
+        try {
+            stat = lstatSync(absolute);
+        } catch {
+            return;
+        }
+        if (!stat.isDirectory()) {
+            if (!isGeneratedPath(root)) addFile(root);
+            return;
+        }
+        const visit = (relative: string): void => {
+            const dir = join(stage, relative);
+            for (const name of readdirSync(dir).sort()) {
+                if (name === GENERATED_DIRECTORY) continue;
+                const child = `${relative}/${name}`;
+                const childStat = lstatSync(join(stage, child));
+                if (childStat.isDirectory()) visit(child);
+                else if (childStat.isFile() && !isGeneratedPath(child)) addFile(child);
+            }
+        };
+        visit(root);
+    };
+    addGeneratedFiles(generatedDirectory);
+    for (const source of variant.sources) {
+        if (isGeneratedPath(source)) {
+            const suffix = source.slice(generatedDirectory.length);
+            addFile(source, `<generated>${suffix}`);
+        } else addFile(source);
+    }
+    for (const root of variant.sourceRoots) addTree(root);
+    for (const root of variant.includeRoots) addTree(root);
     return `sha256:${hash.digest('hex')}`;
 }
 
@@ -555,6 +735,8 @@ function cachedLibmain(
     emitted: EmittedBoundary,
     android: ResolvedAndroidToolchain,
     app: ResolvedAndroidApp,
+    variant: AndroidAbiTarget,
+    sdl2LibDir: string,
     stage: string,
     libmain: string,
     args: readonly string[],
@@ -564,18 +746,29 @@ function cachedLibmain(
         cacheOptions?.mode === 'enabled' && cacheOptions.directory
             ? cacheOptions.directory
             : undefined;
+    const sdLibHash = createHash('sha256')
+        .update(readFileSync(join(sdl2LibDir, 'libSDL2.so')))
+        .digest('hex');
+    const generatedAbsolute = join(stage, variant.generatedDirectory);
     const key = fingerprintParts({
-        schemaVersion: 1,
+        schemaVersion: 2,
         profile: 'c-android',
-        stageInputs: hashCInputs(stage),
+        stageInputs: hashCompileInputs(stage, variant),
         compiler: android.ndkClang,
         compilerVersion: (ctx.toolchain as ResolvedToolchain).version,
-        toolchain: (ctx.toolchain as ResolvedToolchain).fingerprint,
-        abi: app.abi,
-        triple: android.triple,
+        sdk: (ctx.toolchain as ResolvedToolchain).sdk?.fingerprint ?? null,
+        sdl2: { version: android.sdl2Version, lib: `sha256:${sdLibHash}` },
+        template: android.templateFingerprint,
+        abi: variant.abi,
+        triple: variant.triple,
+        targetKey: variant.targetKey,
+        abiFingerprint: variant.abiFingerprint,
+        loweringFingerprint: variant.loweringFingerprint,
         minSdk: app.minSdk,
         compileSdk: app.compileSdk,
-        flags: args.map((arg) => arg.replaceAll(stage, '<stage>')),
+        flags: args.map((arg) =>
+            arg.replaceAll(generatedAbsolute, '<generated>').replaceAll(stage, '<stage>'),
+        ),
     });
     const entry = cacheDirectory
         ? join(cacheDirectory, 'android-c', key.slice('sha256:'.length), 'libmain.so')
@@ -623,9 +816,21 @@ function androidBuildFlags(
     const recipe = emitted.recipe;
     if (recipe.profile !== 'c-android') return [];
     const app = resolveRecipeAndroidApp(recipe.appName, recipe.app);
+    const targets = recipe.abiTargets?.length
+        ? recipe.abiTargets
+        : [
+              {
+                  abi: app.abi,
+                  triple: recipe.abiTarget,
+                  targetKey: emitted.targetKey,
+              },
+          ];
     return [
         ...androidCompilerFlags(options),
-        `--target=${recipe.abiTarget}${app.minSdk}`,
+        `--android-artifact=${app.artifact}`,
+        ...targets.map(
+            (target) => `--android-abi-target=${target.abi}:${target.triple}:${target.targetKey}`,
+        ),
         '-lSDL2',
         '-llog',
         '-lm',
@@ -654,13 +859,15 @@ export const cAndroidAssemblyDriver: AssemblyDriver = {
                 { stage: 'build' },
             );
         const app = resolveRecipeAndroidApp(recipe.appName, recipe.app);
-        if (app.artifact !== 'apk')
-            return diag(
-                'assembly/unsupported-artifact',
-                `c-android release packaging ("artifact": "aab") is not supported yet; set "artifact": "apk" in android.json`,
-                'validation',
-                { stage: 'build' },
-            );
+        let abiTargets: readonly AndroidAbiTarget[];
+        try {
+            abiTargets = recipeAbiTargets(app, recipe);
+        } catch (error) {
+            if (!(error instanceof ToolchainError)) throw error;
+            return diag(error.code ?? 'assembly/invalid-config', error.message, 'validation', {
+                stage: 'build',
+            });
+        }
         if (android.abi !== app.abi || android.triple !== recipe.abiTarget)
             return diag(
                 'assembly/invalid-config',
@@ -668,50 +875,109 @@ export const cAndroidAssemblyDriver: AssemblyDriver = {
                 'validation',
                 { stage: 'build' },
             );
+        for (const variant of abiTargets) {
+            const toolchainTarget = android.abiTargets.find((one) => one.abi === variant.abi);
+            if (!toolchainTarget || toolchainTarget.triple !== variant.triple)
+                return diag(
+                    'assembly/invalid-config',
+                    `Android toolchain does not match recipe target ${variant.abi}/${variant.triple}`,
+                    'validation',
+                    { stage: 'build' },
+                );
+        }
+
+        let signing: ReleaseSigningConfig | undefined;
+        if (app.artifact === 'aab') {
+            const resolved = resolveReleaseSigning(ctx.environment);
+            if (!resolved.ok)
+                return diag(
+                    'assembly/release-signing',
+                    `Release AAB signing is missing or invalid: ${resolved.problems.join(
+                        '; ',
+                    )}. Configure ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (or Gradle properties laminar.android.keystore, laminar.android.keystorePassword, laminar.android.keyAlias, laminar.android.keyPassword); never commit a keystore.`,
+                    'validation',
+                    { stage: 'build' },
+                );
+            signing = resolved.value;
+        }
 
         stageAndroidProjectTemplate(ctx.stage, app);
-        const sdlJavaTarget = join(
-            ctx.stage,
-            'android',
-            'app',
-            'src',
-            'main',
-            'java',
-            'org',
-            'libsdl',
-            'app',
-        );
+        const project = join(ctx.stage, 'android');
+        if (app.icon !== undefined) {
+            const iconExtension = extname(app.icon).toLowerCase();
+            const stagedIcon = join(ctx.stage, androidIconStagePath(app.icon));
+            if (!existsSync(stagedIcon))
+                return diag(
+                    'assembly/tool-failure',
+                    `Staged Android icon is missing: ${stagedIcon}`,
+                    'tool',
+                    { stage: 'build' },
+                );
+            cpSync(
+                stagedIcon,
+                join(
+                    project,
+                    'app',
+                    'src',
+                    'main',
+                    'res',
+                    'drawable',
+                    `ic_launcher${iconExtension}`,
+                ),
+            );
+        }
+        const sdlJavaTarget = join(project, 'app', 'src', 'main', 'java', 'org', 'libsdl', 'app');
         copyDirectoryFiles(android.sdl2JavaDir, sdlJavaTarget);
-        const jniDir = join(ctx.stage, 'android', 'app', 'src', 'main', 'jniLibs', app.abi);
-        mkdirSync(jniDir, { recursive: true });
-        cpSync(join(android.sdl2LibDir, 'libSDL2.so'), join(jniDir, 'libSDL2.so'));
         const assets = join(ctx.stage, 'assets');
         if (existsSync(assets) && statSync(assets).isDirectory())
-            copyDirectoryFiles(assets, join(ctx.stage, 'android', 'app', 'src', 'main', 'assets'));
+            copyDirectoryFiles(assets, join(project, 'app', 'src', 'main', 'assets'));
 
-        const libmain = join(jniDir, 'libmain.so');
-        const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])].map(
-            (path) => join(ctx.stage, path),
-        );
-        const args = [
-            `--target=${recipe.abiTarget}${app.minSdk}`,
-            ...androidCompilerFlags(ctx.options),
-            ...includeDirs.map((dir) => `-I${dir}`),
-            `-I${android.sdl2IncludeDir}`,
-            ...recipe.sources.map((source) => join(ctx.stage, source)),
-            `-L${android.sdl2LibDir}`,
-            '-lSDL2',
-            '-llog',
-            '-lm',
-            '-Wl,--no-undefined',
-            '-Wl,-z,max-page-size=16384',
-            '-o',
-            libmain,
-        ];
-        const compiled = cachedLibmain(ctx, emitted, android, app, ctx.stage, libmain, args);
-        if (compiled) return compiled;
+        for (const variant of abiTargets) {
+            const abi = variant.abi as AndroidAbi;
+            const libDir = android.sdl2LibDirs[abi];
+            if (!libDir)
+                return diag(
+                    'assembly/invalid-config',
+                    `Android toolchain has no SDL2 library for ABI ${variant.abi}`,
+                    'validation',
+                    { stage: 'build' },
+                );
+            const jniDir = join(project, 'app', 'src', 'main', 'jniLibs', abi);
+            mkdirSync(jniDir, { recursive: true });
+            cpSync(join(libDir, 'libSDL2.so'), join(jniDir, 'libSDL2.so'));
+            const libmain = join(jniDir, 'libmain.so');
+            const includeDirs = [...new Set([...variant.includeRoots, ...variant.sourceRoots])].map(
+                (path) => join(ctx.stage, path),
+            );
+            const args = [
+                `--target=${variant.triple}${app.minSdk}`,
+                ...androidCompilerFlags(ctx.options),
+                ...includeDirs.map((dir) => `-I${dir}`),
+                `-I${android.sdl2IncludeDir}`,
+                ...variant.sources.map((source) => join(ctx.stage, source)),
+                `-L${libDir}`,
+                '-lSDL2',
+                '-llog',
+                '-lm',
+                '-Wl,--no-undefined',
+                '-Wl,-z,max-page-size=16384',
+                '-o',
+                libmain,
+            ];
+            const compiled = cachedLibmain(
+                ctx,
+                emitted,
+                android,
+                app,
+                variant,
+                libDir,
+                ctx.stage,
+                libmain,
+                args,
+            );
+            if (compiled) return compiled;
+        }
 
-        const project = join(ctx.stage, 'android');
         writeFileSync(
             join(project, 'local.properties'),
             `sdk.dir=${android.sdkRoot.replaceAll('\\', '\\\\')}\n`,
@@ -721,6 +987,7 @@ export const cAndroidAssemblyDriver: AssemblyDriver = {
             ANDROID_HOME: android.sdkRoot,
             ANDROID_SDK_ROOT: android.sdkRoot,
         };
+        if (signing) Object.assign(gradleEnvironment, releaseSigningEnvironment(signing));
         const javaHomeCandidate = dirname(dirname(android.java));
         if (
             !gradleEnvironment.JAVA_HOME &&
@@ -728,7 +995,8 @@ export const cAndroidAssemblyDriver: AssemblyDriver = {
             existsSync(join(javaHomeCandidate, 'bin'))
         )
             gradleEnvironment.JAVA_HOME = javaHomeCandidate;
-        const gradleArgs = ['--no-daemon', 'assembleDebug'];
+        const isAab = app.artifact === 'aab';
+        const gradleArgs = ['--no-daemon', isAab ? 'bundleRelease' : 'assembleDebug'];
         const gradle = runTool(android.gradle, gradleArgs, {
             cwd: project,
             env: gradleEnvironment,
@@ -743,18 +1011,20 @@ export const cAndroidAssemblyDriver: AssemblyDriver = {
                 gradleArgs,
                 gradle,
             );
-        const builtApk = join(project, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
-        if (!existsSync(builtApk))
+        const builtPackage = isAab
+            ? join(project, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab')
+            : join(project, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+        if (!existsSync(builtPackage))
             return diag(
                 'assembly/tool-failure',
-                `Android Gradle build did not produce ${builtApk}`,
+                `Android Gradle build did not produce ${builtPackage}`,
                 'tool',
                 { stage: 'build' },
             );
-        const stableApk = join(ctx.stage, recipe.executable);
-        mkdirSync(dirname(stableApk), { recursive: true });
-        cpSync(builtApk, stableApk);
-        if (process.platform !== 'win32') chmodSync(stableApk, 0o755);
+        const stablePackage = join(ctx.stage, recipe.executable);
+        mkdirSync(dirname(stablePackage), { recursive: true });
+        cpSync(builtPackage, stablePackage);
+        if (process.platform !== 'win32') chmodSync(stablePackage, 0o755);
         // Keep the artifact relocatable and small: Gradle caches/build outputs are not project files.
         rmSync(join(project, 'local.properties'), { force: true });
         for (const path of [
@@ -772,12 +1042,28 @@ export const cAndroidAssemblyDriver: AssemblyDriver = {
         ctx.expected.set(recipe.executable, 'executable');
         recordTree(ctx.stage, ctx.expected, 'android', () => 'source');
     },
-    artifactKind: (_emitted, ctx) => (ctx.browserProduct ? 'browser-module' : 'android-apk'),
+    artifactKind: (emitted, ctx) => {
+        if (ctx.browserProduct) return 'browser-module';
+        const recipe = emitted.recipe;
+        if (recipe.profile !== 'c-android') return 'android-apk';
+        const app = resolveRecipeAndroidApp(recipe.appName, recipe.app);
+        return app.artifact === 'aab' ? 'android-aab' : 'android-apk';
+    },
     artifactAndroid: (emitted, ctx) => {
         const recipe = emitted.recipe;
         if (recipe.profile !== 'c-android') return undefined;
         const app = resolveRecipeAndroidApp(recipe.appName, recipe.app);
         const sdl2Version = ctx.toolchain?.android?.sdl2Version;
+        const targets = recipe.abiTargets?.length
+            ? recipe.abiTargets
+            : [
+                  {
+                      abi: app.abi,
+                      triple: recipe.abiTarget,
+                      targetKey: emitted.targetKey,
+                      abiFingerprint: recipe.abiFingerprint,
+                  },
+              ];
         return {
             applicationId: app.applicationId,
             label: app.label,
@@ -785,6 +1071,13 @@ export const cAndroidAssemblyDriver: AssemblyDriver = {
             versionCode: app.versionCode,
             abi: app.abi,
             abis: [...app.abis],
+            artifact: app.artifact,
+            abiTargets: targets.map((target) => ({
+                abi: target.abi,
+                triple: target.triple,
+                targetKey: target.targetKey,
+                abiFingerprint: target.abiFingerprint,
+            })),
             minSdk: app.minSdk,
             compileSdk: app.compileSdk,
             targetSdk: app.targetSdk,

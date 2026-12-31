@@ -40,6 +40,7 @@ export {
 } from './artifact.ts';
 export type {
     ArtifactAndroidPackage,
+    ArtifactAndroidTarget,
     ArtifactDescriptionV1,
     ArtifactExecution,
     ArtifactFileEntry,

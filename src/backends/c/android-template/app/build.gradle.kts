@@ -2,6 +2,47 @@ plugins {
     id("com.android.application")
 }
 
+// Release signing comes from documented environment variables or Gradle properties, never from
+// the repository. Debug APKs keep Gradle's generated debug keystore so they install directly.
+val releaseKeystorePath = providers.gradleProperty("laminar.android.keystore").orNull
+    ?: System.getenv("ANDROID_KEYSTORE")
+    ?: System.getenv("ANDROID_KEYSTORE_PATH")
+    ?: providers.gradleProperty("android.injected.signing.store.file").orNull
+val releaseStorePassword = providers.gradleProperty("laminar.android.keystorePassword").orNull
+    ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    ?: System.getenv("ANDROID_KEYSTORE_PASS")
+    ?: providers.gradleProperty("android.injected.signing.store.password").orNull
+val releaseKeyAlias = providers.gradleProperty("laminar.android.keyAlias").orNull
+    ?: System.getenv("ANDROID_KEY_ALIAS")
+    ?: providers.gradleProperty("android.injected.signing.key.alias").orNull
+val releaseKeyPassword = providers.gradleProperty("laminar.android.keyPassword").orNull
+    ?: System.getenv("ANDROID_KEY_PASSWORD")
+    ?: System.getenv("ANDROID_KEY_PASS")
+    ?: providers.gradleProperty("android.injected.signing.key.password").orNull
+val releaseSigningConfigured = listOf(
+    releaseKeystorePath,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() }
+val releaseRequested = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true) || it.contains("bundle", ignoreCase = true)
+}
+if (releaseRequested && !releaseSigningConfigured) {
+    throw GradleException(
+        "Release packaging requires signing: set ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD, " +
+            "ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (or Gradle properties " +
+            "laminar.android.keystore, laminar.android.keystorePassword, laminar.android.keyAlias, " +
+            "laminar.android.keyPassword). Never commit a keystore.",
+    )
+}
+if (releaseRequested && releaseSigningConfigured && !file(releaseKeystorePath!!).isFile) {
+    throw GradleException(
+        "Release keystore not found at ${releaseKeystorePath}; set ANDROID_KEYSTORE to a readable " +
+            "keystore file outside the repository.",
+    )
+}
+
 android {
     namespace = "dev.laminar.android"
     compileSdk = {{COMPILE_SDK}}
@@ -18,9 +59,17 @@ android {
     }
 
     signingConfigs {
-        // Debug builds use Gradle's generated debug keystore. Release keys are supplied from the
-        // environment or Gradle properties in the release packaging phase, never from the repo.
+        // Debug builds use Gradle's generated debug keystore. Release keys are read from the
+        // environment or Gradle properties above and are never staged into the project.
         getByName("debug") {
+        }
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -31,6 +80,9 @@ android {
         }
         release {
             isMinifyEnabled = false
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

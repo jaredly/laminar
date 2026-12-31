@@ -17,6 +17,8 @@ import {
 } from './backend/host.ts';
 import { androidTarget, wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
+    ANDROID_ABI_TRIPLES,
+    androidIconStagePath,
     androidRecipeMetadata,
     loadAndroidAppConfig,
     type ResolvedAndroidApp,
@@ -30,6 +32,7 @@ import {
     memoryInputMaterializer,
     runArtifact,
     validateAssemblyDeclaration,
+    validateBoundary,
     writeEmittedArtifact,
     type AssemblyFile,
     type AssemblyResult,
@@ -40,13 +43,15 @@ import {
     type BoundaryProfile,
     type CachePolicy,
     type EmittedBoundary,
+    type EmittedFile,
     type ToolchainResolver,
     type ValidatedAssemblySection,
     type ValidatedBoundary,
 } from './boundary/index.ts';
 import { collectFile, collectTree, type InputMaterializer } from './boundary/assemble/index.ts';
-import { isGeneratedPath, joinRelative } from './boundary/assemble/path.ts';
-import type { ReusedTsOperations } from './boundary/emit/types.ts';
+import { isGeneratedPath, joinRelative, parentDir } from './boundary/assemble/path.ts';
+import { binaryFile, textFile } from './boundary/emit/files.ts';
+import type { AssemblyRecipe, ReusedTsOperations } from './boundary/emit/types.ts';
 import {
     defaultAssemblyDrivers,
     defaultBoundaryTargets,
@@ -922,11 +927,55 @@ export function validateProject(
     return validated.value;
 }
 
-export function emitProject(
+function validateProjectForTarget(
+    project: PreparedPlatformProject,
+    target: TargetConfig,
+): ValidatedBoundary {
+    const validated = validateBoundary(project.program, { ...project.spec, target });
+    if (!validated.ok)
+        throw new CompileError(
+            'build',
+            'boundary',
+            validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
+        );
+    return validated.value;
+}
+
+/** Rebuild an emission after adding metadata-only files or combining ABI emissions. */
+function rebuildEmission(
+    emitted: EmittedBoundary,
+    filesWithoutRecipe: readonly EmittedFile[],
+    recipe: AssemblyRecipe,
+): EmittedBoundary {
+    const generated = filesWithoutRecipe
+        .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
+        .map((file) => ({ path: file.path, role: file.role, sha256: file.sha256 }));
+    const nextRecipe = { ...recipe, generated } as AssemblyRecipe;
+    const files: EmittedFile[] = [
+        ...filesWithoutRecipe.filter((file) => file.path !== 'build/recipe.json'),
+        textFile('build/recipe.json', 'recipe', JSON.stringify(nextRecipe, null, 2) + '\n'),
+    ];
+    const inventory = files.map((file) => ({
+        path: file.path,
+        role: file.role,
+        sha256: file.sha256,
+        bytes: file.bytes.length,
+    }));
+    return { ...emitted, files, inventory, recipe: nextRecipe };
+}
+
+function androidIconEmissionFile(project: PreparedPlatformProject): EmittedFile | undefined {
+    const icon = project.androidApp?.icon;
+    if (icon === undefined) return undefined;
+    const path = join(dirname(project.root.path), ...icon.replaceAll('\\', '/').split('/'));
+    return binaryFile(androidIconStagePath(icon), 'source', readFileSync(path));
+}
+
+function emitProjectWithOptions(
     project: PreparedPlatformProject,
     options: { optimize?: boolean; debug?: boolean; hot?: HotVersion } = {},
 ): EmittedBoundary {
-    return emitBoundary(validateProject(project), defaultBoundaryTargets, {
+    const emitOptions = {
         optimization: { optimize: options.optimize ?? false },
         ...(options.debug ? { debug: true } : {}),
         optimizationMemo: project.moduleOptions.optimization,
@@ -942,7 +991,69 @@ export function emitProject(
                   androidApp: androidRecipeMetadata(project.androidApp),
               }
             : {}),
-    });
+    };
+    if (
+        project.profile === 'c-android' &&
+        project.androidApp &&
+        project.androidApp.abis.length > 1
+    ) {
+        const app = project.androidApp;
+        const primary = validateProject(project);
+        const appMeta = androidRecipeMetadata(app);
+        const variants = app.abis.map((abi) => {
+            const triple = ANDROID_ABI_TRIPLES[abi];
+            const target =
+                abi === app.abi
+                    ? primary.target
+                    : androidTarget(primary.target.toolchain.version, { triple });
+            const validated = abi === app.abi ? primary : validateProjectForTarget(project, target);
+            const emitted = emitBoundary(validated, defaultBoundaryTargets, {
+                ...emitOptions,
+                androidAppName: app.name,
+                androidApp: appMeta,
+                androidGeneratedSubdirectory: abi,
+            });
+            if (emitted.recipe.profile !== 'c-android')
+                throw Error('expected a c-android recipe for a multi-ABI Android build');
+            return { abi, emitted, recipe: emitted.recipe };
+        });
+        const primaryVariant = variants[0]!;
+        const abiTargets = variants.map(({ abi, emitted, recipe }) => ({
+            abi,
+            triple: emitted.target.triple,
+            targetKey: emitted.targetKey,
+            abiFingerprint: emitted.abiFingerprint,
+            loweringFingerprint: emitted.loweringFingerprint,
+            bindings: recipe.bindings,
+            generatedDirectory: parentDir(recipe.bindings),
+            sources: [...recipe.sources],
+            sourceRoots: [...recipe.sourceRoots],
+            includeRoots: [...recipe.includeRoots],
+        }));
+        const files: EmittedFile[] = [];
+        for (const { emitted } of variants)
+            for (const file of emitted.files)
+                if (file.path !== 'build/recipe.json') files.push(file);
+        const icon = androidIconEmissionFile(project);
+        if (icon) files.push(icon);
+        return rebuildEmission(primaryVariant.emitted, files, {
+            ...primaryVariant.recipe,
+            abiTargets,
+        });
+    }
+    const emitted = emitBoundary(validateProject(project), defaultBoundaryTargets, emitOptions);
+    if (project.profile !== 'c-android') return emitted;
+    const icon = androidIconEmissionFile(project);
+    if (!icon) return emitted;
+    const files = [...emitted.files.filter((file) => file.path !== 'build/recipe.json'), icon];
+    return rebuildEmission(emitted, files, emitted.recipe);
+}
+
+export function emitProject(
+    project: PreparedPlatformProject,
+    options: { optimize?: boolean; debug?: boolean; hot?: HotVersion } = {},
+): EmittedBoundary {
+    return emitProjectWithOptions(project, options);
 }
 
 /** Mirror the generated files a host imports into the authored package source tree. */

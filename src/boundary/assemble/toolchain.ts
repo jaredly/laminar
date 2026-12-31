@@ -30,8 +30,18 @@ export type ResolvedPkgConfig = {
 
 /** Resolved Android SDK/NDK/Gradle/Java/SDL2 host details used by the c-android driver. */
 export type ResolvedAndroidToolchain = {
+    /** The primary ABI (first in `abis`), retained for single-ABI callers. */
     readonly abi: string;
+    /** Every ABI in package order. */
+    readonly abis: readonly string[];
+    /** Primary ABI target triple. */
     readonly triple: string;
+    /** Per-ABI target triples and target keys derived from the probed NDK clang version. */
+    readonly abiTargets: readonly {
+        readonly abi: string;
+        readonly triple: string;
+        readonly targetKey: string;
+    }[];
     readonly sdkRoot: string;
     readonly ndkRoot: string;
     readonly ndkClang: string;
@@ -49,10 +59,15 @@ export type ResolvedAndroidToolchain = {
     readonly sdl2Root: string;
     readonly sdl2Version: string;
     readonly sdl2IncludeDir: string;
+    /** Primary ABI SDL2 library directory, retained for single-ABI callers. */
     readonly sdl2LibDir: string;
+    /** Per-ABI SDL2 library directories. */
+    readonly sdl2LibDirs: Readonly<Record<string, string>>;
     readonly sdl2JavaDir: string;
     readonly sdl2Fingerprint: string;
     readonly templateFingerprint: string;
+    /** Release signing identity, present for `artifact: "aab"` builds. */
+    readonly releaseSigningFingerprint?: string;
 };
 
 export type ResolvedToolchain = {

@@ -76,17 +76,22 @@ const escapeXml = (value: string): string =>
 
 export type AndroidTemplateValues = Readonly<Record<string, string>>;
 
+const escapeKotlinString = (value: string): string =>
+    value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('$', '\\$');
+
 export function androidTemplateValues(app: ResolvedAndroidApp): AndroidTemplateValues {
     return {
         PROJECT_NAME: androidProjectName(app.name),
         APPLICATION_ID: app.applicationId,
         APP_LABEL: escapeXml(app.label),
-        VERSION_NAME: app.versionName,
+        VERSION_NAME: escapeKotlinString(app.versionName),
         VERSION_CODE: String(app.versionCode),
         MIN_SDK: String(app.minSdk),
         COMPILE_SDK: String(app.compileSdk),
         TARGET_SDK: String(app.targetSdk),
-        ABI: app.abi,
+        // The template writes `abiFilters += listOf("{{ABI}}")`; multiple ABIs render as a
+        // quoted, comma-separated list body.
+        ABI: app.abis.join('", "'),
         ORIENTATION: app.orientation,
     };
 }
@@ -109,6 +114,8 @@ export function stageAndroidProjectTemplate(stage: string, app: ResolvedAndroidA
     const values = androidTemplateValues(app);
     const root = join(stage, 'android');
     for (const path of ANDROID_TEMPLATE_FILES) {
+        if (path === 'app/src/main/res/drawable/ic_launcher.xml' && app.icon !== undefined)
+            continue;
         const target = join(root, path);
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, renderAndroidTemplate(info.files.get(path)!, values));

@@ -93,6 +93,7 @@ export type {
 } from './target.ts';
 export { createBoundaryTargets } from './target.ts';
 export type {
+    AndroidAbiTarget,
     AndroidAppMetadata,
     AssemblyRecipe,
     EmitOptions,
@@ -162,6 +163,7 @@ export {
 } from './assemble/index.ts';
 export type {
     ArtifactAndroidPackage,
+    ArtifactAndroidTarget,
     ArtifactDescriptionV1,
     ArtifactExecution,
     ArtifactFileEntry,

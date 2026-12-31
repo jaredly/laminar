@@ -160,6 +160,12 @@ export function runAndroidArtifact(
     options: AndroidRunOptions = {},
 ): AndroidRunResult {
     const description = artifact.description;
+    if (description.kind === 'android-aab')
+        throw new CompileError(
+            'usage',
+            'android/run',
+            'Android run only installs debug APK artifacts, not an android-aab release bundle; build with `laminar build` or set "artifact": "apk" in android.json for an installable debug build',
+        );
     if (description.kind !== 'android-apk' || !description.android)
         throw new CompileError(
             'build',

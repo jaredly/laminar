@@ -301,7 +301,7 @@ other C platforms can adopt `c-android` later.
   C output; a missing tool or SDL2 fails with the documented diagnostic. Keep toolchain-free
   profile/recipe tests always running.
 
-### 6. Multi-ABI, AAB and release packaging (complex)
+### 6. Multi-ABI, AAB and release packaging (complex) - complete
 
 - Extend the Android assembly section/`android.json` to accept multiple `abis` (initially
   `arm64-v8a` and `x86_64`), emit and compile each ABI target separately with its own cache

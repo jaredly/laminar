@@ -67,6 +67,11 @@ export type EmitOptions = {
     readonly androidAppName?: string;
     /** Resolved `android.json` packaging metadata for `c-android` (canonical, defaults applied). */
     readonly androidApp?: AndroidAppMetadata;
+    /**
+     * Per-ABI generated directory below `laminar_generated/` for multi-ABI c-android emission.
+     * Absent for single-ABI builds, preserving the original `laminar_generated/` layout.
+     */
+    readonly androidGeneratedSubdirectory?: string;
 };
 
 /** Every emitted regular file carries one of the plan's inventory roles. */
@@ -165,17 +170,37 @@ export type AndroidAppMetadata = {
     readonly artifact?: 'apk' | 'aab';
 };
 
+/**
+ * One emitted native ABI target of a c-android package. Each ABI carries its own generated C
+ * inventory (with its own `LM_ABI_FINGERPRINT`), target key and ABI fingerprint so no library
+ * claims another ABI's target identity.
+ */
+export type AndroidAbiTarget = {
+    readonly abi: string;
+    readonly triple: string;
+    readonly targetKey: string;
+    readonly abiFingerprint: string;
+    readonly loweringFingerprint: string;
+    readonly bindings: string;
+    readonly generatedDirectory: string;
+    readonly sources: readonly string[];
+    readonly sourceRoots: readonly RecipeSourceRoot[];
+    readonly includeRoots: readonly string[];
+};
+
 type CAndroidRecipeFields = {
     readonly sources: readonly string[];
     readonly sourceRoots: readonly RecipeSourceRoot[];
     readonly includeRoots: readonly string[];
     /** Prepared Android libraries resolved at build; absent when none are declared. */
     readonly androidLibraries?: readonly AndroidLibrary[];
-    /** The single Android ABI triple this C build targets. */
+    /** The primary Android ABI triple this emission's check target describes. */
     readonly abiTarget: string;
+    /** Every ABI target in package order; the primary target is the first entry. */
+    readonly abiTargets?: readonly AndroidAbiTarget[];
     /** Pinned Android packaging template version. */
     readonly templateVersion: number;
-    /** Application filename stem; the project name and stable APK filename stem. */
+    /** Application filename stem; the project name and stable package filename stem. */
     readonly appName: string;
     /** Canonical app identity from `android.json` with development defaults applied. */
     readonly app?: AndroidAppMetadata;

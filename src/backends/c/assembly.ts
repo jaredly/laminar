@@ -296,6 +296,15 @@ export function stageCInputs(
     const generatedPaths = new Set(
         emitted.files.map((file) => file.path).filter((path) => isUnder(path, generatedRoot)),
     );
+    const generatedRoots =
+        recipe.profile === 'c-android' && recipe.abiTargets?.length
+            ? [
+                  ...new Set([
+                      generatedRoot,
+                      ...recipe.abiTargets.map((target) => target.generatedDirectory),
+                  ]),
+              ]
+            : [generatedRoot];
 
     const inputs = recipe.inputs;
     const collected = new Map<string, MaterializedTree>();
@@ -348,6 +357,7 @@ export function stageCInputs(
             sourceRoots: inputs?.sourceRoots ?? [],
             includeRoots: inputs?.includeRoots ?? [],
             generatedRoot,
+            generatedRoots,
             generatedPaths,
         }),
     );

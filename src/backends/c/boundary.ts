@@ -45,7 +45,7 @@ const cInputs = (section: AssemblyCCommonFields, module: string): RecipeInputs =
 });
 
 /** Pinned Android packaging template identity recorded in the recipe from this phase on. */
-export const ANDROID_TEMPLATE_VERSION = 1;
+export const ANDROID_TEMPLATE_VERSION = 2;
 
 function cAssemblySection(assembly: ValidatedBoundary['assemblySection']):
     | (AssemblyCCommonFields & {
@@ -89,7 +89,10 @@ export const cBoundaryTarget: BoundaryTarget = {
         const abiFingerprint = reference?.abiFingerprint ?? shared.abiFingerprint;
         const c = cAssemblySection(boundary.assemblySection);
         const module = hostRoot(c?.sources ?? []);
-        const directory = joinRelative(module, GENERATED_DIRECTORY);
+        const generatedRoot = joinRelative(module, GENERATED_DIRECTORY);
+        const directory = options.androidGeneratedSubdirectory
+            ? joinRelative(generatedRoot, options.androidGeneratedSubdirectory)
+            : generatedRoot;
         const bindings = joinRelative(directory, 'bindings.json');
         const programSource = joinRelative(directory, 'program.c');
         const bindingsSource = joinRelative(directory, 'bindings.c');
@@ -132,7 +135,7 @@ export const cBoundaryTarget: BoundaryTarget = {
                   output: 'executable',
                   module,
                   bindings,
-                  executable: `${androidApp!.name}.apk`,
+                  executable: `${androidApp!.name}.${androidApp!.artifact}`,
                   sources,
                   sourceRoots,
                   includeRoots,
@@ -140,6 +143,20 @@ export const cBoundaryTarget: BoundaryTarget = {
                       ? { androidLibraries: c.androidLibraries }
                       : {}),
                   abiTarget: boundary.target.triple,
+                  abiTargets: [
+                      {
+                          abi: androidApp!.abi,
+                          triple: boundary.target.triple,
+                          targetKey: shared.targetKey,
+                          abiFingerprint,
+                          loweringFingerprint: shared.loweringFingerprint,
+                          bindings,
+                          generatedDirectory: directory,
+                          sources: [...sources],
+                          sourceRoots: [...sourceRoots],
+                          includeRoots: [...includeRoots],
+                      },
+                  ],
                   templateVersion: ANDROID_TEMPLATE_VERSION,
                   appName: androidApp!.name,
                   app: androidRecipeMetadata(androidApp!),

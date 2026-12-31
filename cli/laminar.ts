@@ -949,6 +949,18 @@ async function main(argv: string[]): Promise<number> {
                     describe: (error) => describe(error, file, argv),
                 });
             }
+            // `run --target android` installs debug APKs only; reject a release AAB project
+            // before probing any Android toolchain.
+            if (!bundled && target === 'android' && args.command === 'run') {
+                const { loadAndroidAppConfig } =
+                    await import('../src/backends/c/android-config.ts');
+                if (loadAndroidAppConfig(canonical).artifact === 'aab')
+                    throw new CompileError(
+                        'usage',
+                        'android/run',
+                        `${file} sets "artifact": "aab" in android.json; \`laminar run --target android\` only installs debug APKs. Use \`laminar build --target android\` for the release AAB, or set "artifact": "apk" for an installable debug build.`,
+                    );
+            }
             // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
             // project check never type-checks or runs them.
             const project = prepare(args.command === 'test' ? blankExpressions(source) : source);
@@ -1053,6 +1065,12 @@ async function main(argv: string[]): Promise<number> {
                 return 0;
             }
             if (args.command === 'run' && target === 'android') {
+                if (project.androidApp?.artifact === 'aab')
+                    throw new CompileError(
+                        'usage',
+                        'android/run',
+                        `${file} sets "artifact": "aab" in android.json; \`laminar run --target android\` only installs debug APKs. Use \`laminar build --target android\` for the release AAB, or set "artifact": "apk" for an installable debug build.`,
+                    );
                 const { runAndroidArtifact } = await import('../src/backends/c/android-run.ts');
                 const temporary = args.output
                     ? undefined

@@ -278,7 +278,7 @@ describe('c-android project check and emission', () => {
             includeRoots: ['host/android/laminar_generated'],
             androidLibraries: ['sdl2'],
             abiTarget: 'aarch64-linux-android',
-            templateVersion: 1,
+            templateVersion: 2,
         });
         if (emitted.recipe.profile === 'c-android') {
             expect(emitted.recipe.sources).toContain('host/android/laminar_generated/program.c');
@@ -448,7 +448,7 @@ it('stages the Android host and shared core with Android recipe metadata', () =>
             includeRoots: ['host/laminar_generated'],
             androidLibraries: ['sdl2'],
             abiTarget: 'aarch64-linux-android',
-            templateVersion: 1,
+            templateVersion: 2,
         });
         if (emitted.recipe.profile === 'c-android') {
             expect(emitted.recipe.sources).toEqual([

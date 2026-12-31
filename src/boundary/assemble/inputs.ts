@@ -330,6 +330,8 @@ export type IncludeScanInput = {
     /** Generated files that are available as an implicit include root. */
     readonly generatedPaths: ReadonlySet<string>;
     readonly generatedRoot: string;
+    /** Additional per-ABI generated roots (multi-ABI Android emission). */
+    readonly generatedRoots?: readonly string[];
 };
 
 /** Reject quoted includes that do not resolve inside the host or generated roots. */
@@ -370,6 +372,7 @@ export function scanCIncludes(input: IncludeScanInput): InputProblem[] {
             const bases = [
                 parentDir(path),
                 input.generatedRoot,
+                ...(input.generatedRoots ?? []),
                 ...input.includeRoots,
                 ...input.sourceRoots,
             ];

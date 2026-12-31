@@ -2,7 +2,7 @@
 //
 // The recipe carries the canonical resolved metadata, so a packaging-only change invalidates the
 // Android package without changing the generated C source or its lowering fingerprints.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import type { AndroidAppMetadata } from '@/src/boundary/emit/types.ts';
 import type { AndroidTargetTriple } from '@/src/backend/target.ts';
@@ -48,7 +48,7 @@ export const ANDROID_DEFAULTS = {
 } as const;
 
 export type ResolvedAndroidApp = {
-    /** Application filename stem; also the Gradle project name and stable APK filename stem. */
+    /** Application filename stem; also the Gradle project name and stable package filename stem. */
     readonly name: string;
     readonly applicationId: string;
     readonly label: string;
@@ -57,6 +57,7 @@ export type ResolvedAndroidApp = {
     readonly minSdk: number;
     readonly compileSdk: number;
     readonly targetSdk: number;
+    /** The primary ABI (the first entry of `abis`), used for the check/preview target. */
     readonly abi: AndroidAbi;
     readonly triple: AndroidTargetTriple;
     readonly abis: readonly AndroidAbi[];
@@ -90,6 +91,11 @@ export function androidPackageSegment(name: string): string {
 export function androidProjectName(name: string): string {
     const clean = name.replace(/[^A-Za-z0-9_.-]/g, '_');
     return clean.length > 0 ? clean : 'app';
+}
+
+/** Stable staged path of an application icon inside the artifact inventory. */
+export function androidIconStagePath(icon: string): string {
+    return `android-metadata/icon${extname(icon).toLowerCase()}`;
 }
 
 const APPLICATION_ID = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
@@ -201,30 +207,37 @@ export function resolveAndroidAppConfig(appName: string, raw: unknown): AndroidC
     if (targetSdk < minSdk)
         problem('targetSdk', `must not be below minSdk (${targetSdk} < ${minSdk})`);
 
-    let abi: AndroidAbi = ANDROID_DEFAULTS.abi;
+    let abis: AndroidAbi[] = [ANDROID_DEFAULTS.abi];
     const rawAbis = table.abis;
     if (rawAbis !== undefined) {
         if (!Array.isArray(rawAbis)) {
             problem('abis', 'must be an array of ABI names');
-        } else if (rawAbis.length !== 1) {
-            problem(
-                'abis',
-                `must list exactly one ABI in this release (${ANDROID_ABIS.join(', ')}); got ${rawAbis.length}`,
-            );
+        } else if (rawAbis.length === 0) {
+            problem('abis', `must list at least one ABI (${ANDROID_ABIS.join(', ')})`);
         } else {
-            const entry = rawAbis[0];
-            if (typeof entry !== 'string') {
-                problem('abis', 'entries must be strings');
-            } else if (!(ANDROID_ABIS as readonly string[]).includes(entry)) {
-                problem(
-                    'abis',
-                    `contains unsupported ABI ${JSON.stringify(entry)}; supported: ${ANDROID_ABIS.join(', ')}`,
-                );
-            } else {
-                abi = entry as AndroidAbi;
-            }
+            const selected: AndroidAbi[] = [];
+            rawAbis.forEach((entry, index) => {
+                if (typeof entry !== 'string') {
+                    problem('abis', `entry ${index} must be a string`);
+                    return;
+                }
+                if (!(ANDROID_ABIS as readonly string[]).includes(entry)) {
+                    problem(
+                        'abis',
+                        `contains unsupported ABI ${JSON.stringify(entry)}; supported: ${ANDROID_ABIS.join(', ')}`,
+                    );
+                    return;
+                }
+                if (selected.includes(entry as AndroidAbi)) {
+                    problem('abis', `lists ABI ${JSON.stringify(entry)} more than once`);
+                    return;
+                }
+                selected.push(entry as AndroidAbi);
+            });
+            if (selected.length > 0) abis = selected;
         }
     }
+    const abi = abis[0]!;
 
     const orientation = optionalString('orientation') ?? ANDROID_DEFAULTS.orientation;
     if (!(ANDROID_ORIENTATIONS as readonly string[]).includes(orientation))
@@ -273,7 +286,7 @@ export function resolveAndroidAppConfig(appName: string, raw: unknown): AndroidC
             targetSdk,
             abi,
             triple: ANDROID_ABI_TRIPLES[abi],
-            abis: [abi],
+            abis,
             orientation,
             ...(icon !== undefined ? { icon } : {}),
             artifact,
@@ -301,9 +314,47 @@ export function parseAndroidJson(appFile: string, text: string): AndroidConfigRe
     return resolveAndroidAppConfig(androidAppName(appFile), raw);
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+function validateAndroidIconFile(appFile: string, icon: string): void {
+    const configPath = join(dirname(appFile), 'android.json');
+    const iconPath = join(dirname(appFile), ...icon.replaceAll('\\', '/').split('/'));
+    const fail = (message: string): never => {
+        throw new CompileError(
+            'build',
+            'android/invalid-config',
+            `${configPath}: android.json field "icon" ${message}`,
+        );
+    };
+    let stat;
+    try {
+        stat = statSync(iconPath);
+    } catch {
+        return fail(`does not exist: ${iconPath}`);
+    }
+    if (!stat.isFile()) return fail(`is not a file: ${iconPath}`);
+    const bytes = readFileSync(iconPath);
+    if (bytes.length === 0) return fail(`is empty: ${iconPath}`);
+    const extension = extname(icon).toLowerCase();
+    if (extension === '.png') {
+        if (
+            bytes.length < PNG_SIGNATURE.length ||
+            PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)
+        )
+            fail(`must be a valid PNG (bad signature): ${iconPath}`);
+    } else if (extension === '.xml') {
+        const text = new TextDecoder().decode(bytes);
+        if (!/^\s*(?:<\?xml[^>]*\?>\s*)?</.test(text))
+            fail(`must be a valid Android XML resource: ${iconPath}`);
+    } else {
+        fail(`must be a .png or .xml path inside the application directory`);
+    }
+}
+
 /**
  * Load the optional `android.json` beside an application. Missing file means development
- * defaults; invalid content is reported as `android/invalid-config`.
+ * defaults; invalid content (including a missing or malformed icon) is reported as
+ * `android/invalid-config`.
  */
 export function loadAndroidAppConfig(appFile: string): ResolvedAndroidApp {
     const path = join(dirname(appFile), 'android.json');
@@ -329,6 +380,7 @@ export function loadAndroidAppConfig(appFile: string): ResolvedAndroidApp {
             result.problems[0]?.code ?? 'android/invalid-config',
             `${path}: ${result.problems.map((problem) => problem.message).join('; ')}`,
         );
+    if (result.value.icon !== undefined) validateAndroidIconFile(appFile, result.value.icon);
     return result.value;
 }
 

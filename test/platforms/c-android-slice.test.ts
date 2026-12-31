@@ -242,7 +242,7 @@ describe('c-android Gradle template fixture (toolchain-free)', () => {
                 module: 'host',
                 androidLibraries: ['sdl2'],
                 abiTarget: 'aarch64-linux-android',
-                templateVersion: 1,
+                templateVersion: 2,
             });
             if (emitted.recipe.profile === 'c-android') {
                 expect(emitted.recipe.sources).toContain('host/android/main.c');

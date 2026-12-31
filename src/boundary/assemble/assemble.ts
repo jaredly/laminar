@@ -584,7 +584,7 @@ function assembleInternal(
         const android = driver.artifactAndroid?.(emitted, kindContext);
         const state: ArtifactState = mode === 'build' ? 'built' : 'emitted';
         const execution: ArtifactExecution | undefined =
-            mode === 'build' && !browserProduct && kind !== 'android-apk'
+            mode === 'build' && !browserProduct && kind !== 'android-apk' && kind !== 'android-aab'
                 ? { command: emitted.recipe.executable, args: [], cwd: '.' }
                 : undefined;
         const requirements: ArtifactRequirements = {

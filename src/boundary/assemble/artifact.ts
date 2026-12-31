@@ -16,9 +16,18 @@ export type ArtifactKind =
     | 'node-script'
     | 'library-source'
     | 'browser-module'
-    | 'android-apk';
+    | 'android-apk'
+    | 'android-aab';
 
-/** Android package identity recorded with an `android-apk` artifact. */
+/** Per-ABI target identity recorded for an Android package. */
+export type ArtifactAndroidTarget = {
+    readonly abi: string;
+    readonly triple: string;
+    readonly targetKey: string;
+    readonly abiFingerprint: string;
+};
+
+/** Android package identity recorded with an `android-apk` or `android-aab` artifact. */
 export type ArtifactAndroidPackage = {
     readonly applicationId: string;
     readonly label: string;
@@ -26,6 +35,8 @@ export type ArtifactAndroidPackage = {
     readonly versionCode: number;
     readonly abi: string;
     readonly abis: readonly string[];
+    readonly artifact: 'apk' | 'aab';
+    readonly abiTargets: readonly ArtifactAndroidTarget[];
     readonly minSdk: number;
     readonly compileSdk: number;
     readonly targetSdk: number;
@@ -203,12 +214,13 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
         kind !== 'node-script' &&
         kind !== 'library-source' &&
         kind !== 'browser-module' &&
-        kind !== 'android-apk'
+        kind !== 'android-apk' &&
+        kind !== 'android-aab'
     )
         diagnostics.push(
             diag(
                 'assembly/artifact-invalid',
-                'Field "kind" must be "native-executable", "node-script", "browser-module", "android-apk" or "library-source"',
+                'Field "kind" must be "native-executable", "node-script", "browser-module", "android-apk", "android-aab" or "library-source"',
                 ['kind'],
             ),
         );
@@ -331,7 +343,8 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                 (file.path.startsWith('dist/') ||
                     (profile === 'wasm-direct-node' && file.path.startsWith('host/')))
             ) &&
-            !(kind === 'android-apk' && /^[^/]+\.apk$/.test(file.path))
+            !(kind === 'android-apk' && /^[^/]+\.apk$/.test(file.path)) &&
+            !(kind === 'android-aab' && /^[^/]+\.aab$/.test(file.path))
         )
             diagnostics.push(
                 diag(
@@ -406,6 +419,8 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                 'versionCode',
                 'abi',
                 'abis',
+                'artifact',
+                'abiTargets',
                 'minSdk',
                 'compileSdk',
                 'targetSdk',
@@ -420,6 +435,7 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                 'label',
                 'versionName',
                 'abi',
+                'artifact',
                 'orientation',
                 'sdl2Version',
             ] as const) {
@@ -427,6 +443,18 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                 const field = stringField(raw, key, 'android', ['android'], diagnostics);
                 if (field !== undefined) strings[key] = field;
             }
+            if (
+                strings.artifact !== undefined &&
+                strings.artifact !== 'apk' &&
+                strings.artifact !== 'aab'
+            )
+                diagnostics.push(
+                    diag(
+                        'assembly/artifact-invalid',
+                        'Field "artifact" in android must be "apk" or "aab"',
+                        ['android', 'artifact'],
+                    ),
+                );
             const integers: Record<string, number> = {};
             for (const key of [
                 'versionCode',
@@ -456,12 +484,73 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                     ),
                 );
             else abis.push(...(raw.abis as string[]));
+            const abiTargets: ArtifactAndroidTarget[] = [];
+            let abiTargetsValid = Array.isArray(raw.abiTargets);
+            if (!Array.isArray(raw.abiTargets)) {
+                diagnostics.push(
+                    diag(
+                        'assembly/artifact-invalid',
+                        'Field "abiTargets" in android must be an array of objects',
+                        ['android', 'abiTargets'],
+                    ),
+                );
+            } else {
+                raw.abiTargets.forEach((entry, index) => {
+                    if (!isRecord(entry)) {
+                        abiTargetsValid = false;
+                        diagnostics.push(
+                            diag(
+                                'assembly/artifact-invalid',
+                                `android.abiTargets[${index}] must be an object`,
+                                ['android', 'abiTargets', String(index)],
+                            ),
+                        );
+                        return;
+                    }
+                    diagnostics.push(
+                        ...unknownKeys(
+                            entry,
+                            ['abi', 'triple', 'targetKey', 'abiFingerprint'],
+                            `android.abiTargets[${index}]`,
+                            ['android', 'abiTargets', String(index)],
+                        ),
+                    );
+                    const fields: Record<string, string> = {};
+                    for (const key of ['abi', 'triple', 'targetKey', 'abiFingerprint'] as const) {
+                        const field = stringField(
+                            entry,
+                            key,
+                            `android.abiTargets[${index}]`,
+                            ['android', 'abiTargets', String(index)],
+                            diagnostics,
+                        );
+                        if (field !== undefined) fields[key] = field;
+                    }
+                    if (
+                        fields.abi !== undefined &&
+                        fields.triple !== undefined &&
+                        fields.targetKey !== undefined &&
+                        fields.abiFingerprint !== undefined
+                    ) {
+                        abiTargets.push({
+                            abi: fields.abi,
+                            triple: fields.triple,
+                            targetKey: fields.targetKey,
+                            abiFingerprint: fields.abiFingerprint,
+                        });
+                    } else {
+                        abiTargetsValid = false;
+                    }
+                });
+            }
             if (
-                ['applicationId', 'label', 'versionName', 'abi', 'orientation'].every(
+                ['applicationId', 'label', 'versionName', 'abi', 'artifact', 'orientation'].every(
                     (key) => strings[key] !== undefined,
                 ) &&
                 Object.keys(integers).length === 5 &&
-                Array.isArray(raw.abis)
+                Array.isArray(raw.abis) &&
+                abiTargetsValid &&
+                (strings.artifact === 'apk' || strings.artifact === 'aab')
             )
                 android = {
                     applicationId: strings.applicationId!,
@@ -469,6 +558,8 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                     versionName: strings.versionName!,
                     abi: strings.abi!,
                     abis,
+                    artifact: strings.artifact,
+                    abiTargets,
                     orientation: strings.orientation!,
                     ...(strings.sdl2Version !== undefined
                         ? { sdl2Version: strings.sdl2Version }
@@ -574,27 +665,31 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                 ['execution'],
             ),
         );
-    if (kind === 'android-apk' && execution !== undefined)
+    if ((kind === 'android-apk' || kind === 'android-aab') && execution !== undefined)
         diagnostics.push(
             diag(
                 'assembly/artifact-invalid',
-                'An android-apk artifact is installed with adb and must not carry an execution descriptor',
+                `An ${kind} artifact is installed or uploaded with Android tools and must not carry an execution descriptor`,
                 ['execution'],
             ),
         );
-    if (kind === 'android-apk' && state === 'built' && android === undefined)
+    if (
+        (kind === 'android-apk' || kind === 'android-aab') &&
+        state === 'built' &&
+        android === undefined
+    )
         diagnostics.push(
             diag(
                 'assembly/artifact-invalid',
-                'A built android-apk artifact requires an "android" package description',
+                `A built ${kind} artifact requires an "android" package description`,
                 ['android'],
             ),
         );
-    if (kind !== 'android-apk' && android !== undefined)
+    if (kind !== 'android-apk' && kind !== 'android-aab' && android !== undefined)
         diagnostics.push(
             diag(
                 'assembly/artifact-invalid',
-                'Only an android-apk artifact may carry an "android" package description',
+                'Only an android-apk or android-aab artifact may carry an "android" package description',
                 ['android'],
             ),
         );
@@ -623,7 +718,10 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
             ),
         );
     if (
-        (kind === 'native-executable' || kind === 'node-script' || kind === 'android-apk') &&
+        (kind === 'native-executable' ||
+            kind === 'node-script' ||
+            kind === 'android-apk' ||
+            kind === 'android-aab') &&
         state === 'built'
     ) {
         const executables = files.filter((file) => file.role === 'executable');

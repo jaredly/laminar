@@ -11,6 +11,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     realpathSync,
     rmSync,
     statSync,
@@ -28,7 +29,20 @@ import {
 } from '@/src/backends/c/android-config.ts';
 import { ANDROID_SDL2_VERSION, androidSdl2CacheRoot } from '@/src/backends/c/android-baseline.ts';
 import { resolveAndroidToolchain } from '@/src/backends/c/android-assembly.ts';
-import { resolveAndroidAdb, selectAndroidDevice } from '@/src/backends/c/android-run.ts';
+import {
+    checkAabWithBundletool,
+    checkApkWithApkanalyzer,
+    checkAndroidPackageLayout,
+    checkNativePageAlignment,
+    findAapt2,
+    findKeytool,
+    readAndroidZip,
+} from '@/src/backends/c/android-package.ts';
+import {
+    resolveAndroidAdb,
+    runAndroidArtifact,
+    selectAndroidDevice,
+} from '@/src/backends/c/android-run.ts';
 import { ANDROID_TEMPLATE_FILES, androidTemplateInfo } from '@/src/backends/c/android-template.ts';
 import {
     buildArtifact,
@@ -125,11 +139,33 @@ describe('android.json metadata and defaults (toolchain-free)', () => {
             expect(valid.value).toMatchObject({
                 abi: 'x86_64',
                 triple: 'x86_64-linux-android',
+                abis: ['x86_64'],
                 label: 'Demo Game',
                 versionCode: 23,
                 orientation: 'sensorPortrait',
                 icon: 'res/icon.png',
             });
+        }
+        const multi = resolveAndroidAppConfig('multi', {
+            applicationId: 'dev.laminar.multi',
+            abis: ['arm64-v8a', 'x86_64'],
+            artifact: 'aab',
+        });
+        expect(multi.ok).toBe(true);
+        if (multi.ok) {
+            expect(multi.value.abi).toBe('arm64-v8a');
+            expect(multi.value.triple).toBe('aarch64-linux-android');
+            expect(multi.value.abis).toEqual(['arm64-v8a', 'x86_64']);
+            expect(androidRecipeMetadata(multi.value)).toMatchObject({
+                abis: ['arm64-v8a', 'x86_64'],
+                artifact: 'aab',
+            });
+        }
+        const reversed = resolveAndroidAppConfig('multi', { abis: ['x86_64', 'arm64-v8a'] });
+        expect(reversed.ok).toBe(true);
+        if (reversed.ok) {
+            expect(reversed.value.abi).toBe('x86_64');
+            expect(reversed.value.abis).toEqual(['x86_64', 'arm64-v8a']);
         }
         const bad = (raw: unknown) => {
             const result = resolveAndroidAppConfig('demo', raw);
@@ -138,16 +174,77 @@ describe('android.json metadata and defaults (toolchain-free)', () => {
         };
         expect(bad({ applicationId: 'not a package' })).toContain('applicationId');
         expect(bad({ versionCode: 0 })).toContain('versionCode');
+        expect(bad({ minSdk: 20 })).toContain('minSdk');
         expect(bad({ minSdk: 40, compileSdk: 35 })).toContain('compileSdk');
         expect(bad({ targetSdk: 40, compileSdk: 35 })).toContain('targetSdk');
+        expect(bad({ targetSdk: 23, minSdk: 24 })).toContain('targetSdk');
+        expect(bad({ abis: 'arm64-v8a' })).toContain('array');
+        expect(bad({ abis: [] })).toContain('at least one ABI');
         expect(bad({ abis: ['armeabi-v7a'] })).toContain('unsupported ABI');
-        expect(bad({ abis: ['arm64-v8a', 'x86_64'] })).toContain('exactly one ABI');
+        expect(bad({ abis: ['arm64-v8a', 'armeabi-v7a'] })).toContain('unsupported ABI');
+        expect(bad({ abis: ['arm64-v8a', 'arm64-v8a'] })).toContain('more than once');
         expect(bad({ orientation: 'sideways' })).toContain('orientation');
         expect(bad({ icon: '../escape.png' })).toContain('icon');
         expect(bad({ artifact: 'zip' })).toContain('artifact');
         expect(bad({ artifact: 'aab' })).toContain('applicationId');
         expect(bad({ mystery: true })).toContain('Unknown field');
         expect(parseAndroidJson('app.lm', '{ not json').ok).toBe(false);
+    });
+
+    it('validates icon assets at load time and reports missing or malformed icons', () => {
+        const w = workspace({ icon: 'res/icon.png' });
+        expect(() => prepareAndroid(w.app)).toThrow(/android\.json field "icon" does not exist/);
+        mkdirSync(join(w.platform, 'apps/res'), { recursive: true });
+        writeFileSync(join(w.platform, 'apps/res/icon.png'), 'not a png');
+        expect(() => prepareAndroid(w.app)).toThrow(/bad signature/);
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+        writeFileSync(join(w.platform, 'apps/res/icon.png'), png);
+        expect(prepareAndroid(w.app).androidApp?.icon).toBe('res/icon.png');
+        const xmlWorkspace = workspace({ icon: 'res/icon.xml' });
+        mkdirSync(join(xmlWorkspace.platform, 'apps/res'), { recursive: true });
+        writeFileSync(
+            join(xmlWorkspace.platform, 'apps/res/icon.xml'),
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android" />',
+        );
+        expect(prepareAndroid(xmlWorkspace.app).androidApp?.icon).toBe('res/icon.xml');
+    });
+
+    it('emits each ABI target separately with its own generated fingerprint and recipe target', () => {
+        const w = workspace({
+            applicationId: 'dev.laminar.multi',
+            abis: ['arm64-v8a', 'x86_64'],
+        });
+        const emitted = emitProject(prepareAndroid(w.app));
+        if (emitted.recipe.profile !== 'c-android') throw Error('expected c-android recipe');
+        const targets = emitted.recipe.abiTargets ?? [];
+        expect(targets).toHaveLength(2);
+        const arm = targets[0]!;
+        const x86 = targets[1]!;
+        expect(arm).toMatchObject({
+            abi: 'arm64-v8a',
+            triple: 'aarch64-linux-android',
+            generatedDirectory: 'host/android/laminar_generated/arm64-v8a',
+        });
+        expect(x86).toMatchObject({
+            abi: 'x86_64',
+            triple: 'x86_64-linux-android',
+            generatedDirectory: 'host/android/laminar_generated/x86_64',
+        });
+        expect(arm.targetKey).not.toBe(x86.targetKey);
+        expect(arm.abiFingerprint).not.toBe(x86.abiFingerprint);
+        expect(emitted.recipe.abiTarget).toBe('aarch64-linux-android');
+        expect(emitted.recipe.executable).toBe('main.apk');
+        expect(emitted.targetKey).toBe(arm.targetKey);
+        expect(emitted.abiFingerprint).toBe(arm.abiFingerprint);
+        const text = (path: string) => emitted.files.find((file) => file.path === path)?.text ?? '';
+        const armHeader = text('host/android/laminar_generated/arm64-v8a/bindings.h');
+        const x86Header = text('host/android/laminar_generated/x86_64/bindings.h');
+        expect(armHeader).toContain(`#define LM_ABI_FINGERPRINT "${arm.abiFingerprint}"`);
+        expect(armHeader).not.toContain(x86.abiFingerprint);
+        expect(x86Header).toContain(`#define LM_ABI_FINGERPRINT "${x86.abiFingerprint}"`);
+        expect(x86Header).not.toContain(arm.abiFingerprint);
+        expect(x86.sources).toContain('host/android/laminar_generated/x86_64/program.c');
+        expect(arm.sources).toContain('host/android/laminar_generated/arm64-v8a/program.c');
     });
 
     it('places resolved metadata in the recipe while leaving generated C unchanged', () => {
@@ -298,7 +395,7 @@ import { join } from 'node:path';
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('Gradle 8.11.1\\n\\nKotlin: 2.0.21'); process.exit(0); }
 const cwd = process.cwd();
-appendFileSync(${JSON.stringify(logs.gradle)}, cwd + '\\n');
+appendFileSync(${JSON.stringify(logs.gradle)}, cwd + ' ' + args.join(' ') + '\\n');
 const gradleText = readFileSync(join(cwd, 'app/build.gradle.kts'), 'utf8');
 const manifest = readFileSync(join(cwd, 'app/src/main/AndroidManifest.xml'), 'utf8');
 const strings = readFileSync(join(cwd, 'app/src/main/res/values/strings.xml'), 'utf8');
@@ -314,16 +411,33 @@ const walk = (dir, base) => {
 };
 const jniRoot = join(cwd, 'app/src/main/jniLibs');
 const jni = walk(jniRoot, jniRoot);
-const target = join(cwd, 'app/build/outputs/apk/debug/app-debug.apk');
-mkdirSync(join(cwd, 'app/build/outputs/apk/debug'), { recursive: true });
+const abiListMatch = gradleText.match(/abiFilters \\+= listOf\\(([^)]*)\\)/);
+const abiFilters = abiListMatch ? [...abiListMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+const isAab = args.includes('bundleRelease');
+const target = isAab
+  ? join(cwd, 'app/build/outputs/bundle/release/app-release.aab')
+  : join(cwd, 'app/build/outputs/apk/debug/app-debug.apk');
+mkdirSync(join(target, '..'), { recursive: true });
+const iconFiles = walk(join(cwd, 'app/src/main/res/drawable'), join(cwd, 'app/src/main/res/drawable'));
 writeFileSync(target, JSON.stringify({
+  task: args.join(' '),
   appId: find(/applicationId\\s*=\\s*"([^"]+)"/),
   versionName: find(/versionName\\s*=\\s*"([^"]+)"/),
+  versionCode: find(/versionCode\\s*=\\s*(\\d+)/),
   label: (strings.match(/<string name="app_name">([^<]+)<\\/string>/) || [])[1] || '',
   manifestActivity: manifest.includes('android:name=".MainActivity"'),
   orientation: (manifest.match(/screenOrientation="([^"]+)"/) || [])[1] || '',
-  abi: find(/abiFilters \\+= listOf\\("([^"]+)"\\)/),
+  abi: abiFilters[0] || '',
+  abiFilters,
   jni,
+  icons: iconFiles,
+  signing: {
+    keystore: process.env.ANDROID_KEYSTORE || '',
+    storePassword: process.env.ANDROID_KEYSTORE_PASSWORD || '',
+    alias: process.env.ANDROID_KEY_ALIAS || '',
+    keyPassword: process.env.ANDROID_KEY_PASSWORD || '',
+  },
+  hasReleaseSigningConfig: gradleText.includes('releaseSigningConfigured'),
 }, null, 2) + '\\n');
 `,
     );
@@ -343,9 +457,12 @@ if (args[0] === 'devices') { process.stdout.write(readFileSync(${JSON.stringify(
 console.log('Success');
 `,
     );
+    const gradleUserHome = join(root, 'gradle-home');
+    mkdirSync(gradleUserHome, { recursive: true });
     const env: NodeJS.ProcessEnv = {
         PATH: process.env.PATH ?? '',
         HOME: process.env.HOME ?? process.env.USERPROFILE ?? '',
+        GRADLE_USER_HOME: gradleUserHome,
         ANDROID_SDK_ROOT: sdkRoot,
         ANDROID_NDK_HOME: ndkRoot,
         ANDROID_NDK_CLANG: clang,
@@ -488,12 +605,18 @@ describe('c-android assembly driver with fake tools (toolchain-free)', () => {
             versionCode: 1,
             abi: 'arm64-v8a',
             abis: ['arm64-v8a'],
+            artifact: 'apk',
             minSdk: 24,
             compileSdk: 35,
             targetSdk: 35,
             orientation: 'sensorLandscape',
-            templateVersion: 1,
+            templateVersion: 2,
             sdl2Version: ANDROID_SDL2_VERSION,
+        });
+        expect(artifact.description.android?.abiTargets).toHaveLength(1);
+        expect(artifact.description.android?.abiTargets[0]).toMatchObject({
+            abi: 'arm64-v8a',
+            triple: 'aarch64-linux-android',
         });
         expect(artifact.cacheStatus).toBe('miss');
         const paths = artifact.files.map((file) => file.path);
@@ -603,19 +726,300 @@ describe('c-android assembly driver with fake tools (toolchain-free)', () => {
         });
     });
 
-    it('rejects release AAB packaging in the debug phase and surfaces missing-tool diagnostics', () => {
+    it('builds a multi-ABI universal APK with per-ABI libmain.so and a staged icon', () => {
         const fake = fakeToolchain();
         const w = workspace({
-            applicationId: 'dev.laminar.release',
-            artifact: 'aab',
+            applicationId: 'dev.laminar.multi',
+            label: 'Multi',
+            abis: ['arm64-v8a', 'x86_64'],
+            icon: 'res/icon.png',
         });
+        mkdirSync(join(w.platform, 'apps/res'), { recursive: true });
+        writeFileSync(
+            join(w.platform, 'apps/res/icon.png'),
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
+        );
+        const destination = join(w.root, 'artifact');
+        const artifact = buildArtifact(prepareAndroid(w.app), {
+            destination,
+            cache: { mode: 'enabled', directory: join(w.root, 'cache') },
+            environment: fake.env,
+        });
+        expect(artifact.description.kind).toBe('android-apk');
+        expect(artifact.description.android).toMatchObject({
+            applicationId: 'dev.laminar.multi',
+            label: 'Multi',
+            abis: ['arm64-v8a', 'x86_64'],
+            abi: 'arm64-v8a',
+            artifact: 'apk',
+        });
+        const targets = artifact.description.android?.abiTargets ?? [];
+        expect(targets).toHaveLength(2);
+        expect(targets[0]!.targetKey).not.toBe(targets[1]!.targetKey);
+        expect(targets[0]!.abiFingerprint).not.toBe(targets[1]!.abiFingerprint);
+        const paths = artifact.files.map((file) => file.path);
+        expect(paths).toContain('main.apk');
+        expect(paths).toContain('android-metadata/icon.png');
+        expect(paths).toContain('android/app/src/main/res/drawable/ic_launcher.png');
+        expect(paths).not.toContain('android/app/src/main/res/drawable/ic_launcher.xml');
+        for (const abi of ['arm64-v8a', 'x86_64']) {
+            expect(paths).toContain(`android/app/src/main/jniLibs/${abi}/libmain.so`);
+            expect(paths).toContain(`android/app/src/main/jniLibs/${abi}/libSDL2.so`);
+            expect(paths).toContain(`host/android/laminar_generated/${abi}/bindings.h`);
+        }
+        const armHeader = readFileSync(
+            join(destination, 'host/android/laminar_generated/arm64-v8a/bindings.h'),
+            'utf8',
+        );
+        const x86Header = readFileSync(
+            join(destination, 'host/android/laminar_generated/x86_64/bindings.h'),
+            'utf8',
+        );
+        expect(armHeader).toContain(`LM_ABI_FINGERPRINT "${targets[0]!.abiFingerprint}"`);
+        expect(x86Header).toContain(`LM_ABI_FINGERPRINT "${targets[1]!.abiFingerprint}"`);
+        expect(armHeader).not.toContain(targets[1]!.abiFingerprint);
+        expect(x86Header).not.toContain(targets[0]!.abiFingerprint);
+        const apk = JSON.parse(readFileSync(join(destination, 'main.apk'), 'utf8'));
+        expect(apk).toMatchObject({
+            appId: 'dev.laminar.multi',
+            label: 'Multi',
+            abi: 'arm64-v8a',
+            abiFilters: ['arm64-v8a', 'x86_64'],
+            manifestActivity: true,
+        });
+        expect(apk.jni).toEqual([
+            'arm64-v8a/libSDL2.so',
+            'arm64-v8a/libmain.so',
+            'x86_64/libSDL2.so',
+            'x86_64/libmain.so',
+        ]);
+        const armLib = readFileSync(
+            join(destination, 'android/app/src/main/jniLibs/arm64-v8a/libmain.so'),
+            'utf8',
+        );
+        const x86Lib = readFileSync(
+            join(destination, 'android/app/src/main/jniLibs/x86_64/libmain.so'),
+            'utf8',
+        );
+        expect(armLib).toContain('--target=aarch64-linux-android24');
+        expect(x86Lib).toContain('--target=x86_64-linux-android24');
+        const compileLog = readFileSync(fake.logs.compile, 'utf8')
+            .trim()
+            .split(/\r?\n/)
+            .map((line) => line.replaceAll('\\', '/'));
+        expect(compileLog).toHaveLength(2);
+        expect(
+            compileLog.find((line) => line.includes('--target=aarch64-linux-android24')),
+        ).toContain('/laminar_generated/arm64-v8a/program.c');
+        expect(
+            compileLog.find((line) => line.includes('--target=x86_64-linux-android24')),
+        ).toContain('/laminar_generated/x86_64/program.c');
+        expect(readFileSync(fake.logs.gradle, 'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+    });
+
+    it('caches each ABI target separately when adding an ABI and rebuilds unchanged artifacts', () => {
+        const fake = fakeToolchain();
+        const w = workspace({ applicationId: 'dev.laminar.cache' });
+        const cache = { mode: 'enabled' as const, directory: join(w.root, 'cache') };
+        const single = buildArtifact(prepareAndroid(w.app), {
+            destination: join(w.root, 'single'),
+            cache,
+            environment: fake.env,
+        });
+        expect(single.cacheStatus).toBe('miss');
+        expect(readFileSync(fake.logs.compile, 'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+        expect(readFileSync(fake.logs.gradle, 'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+
+        writeFileSync(
+            join(w.platform, 'apps/android.json'),
+            JSON.stringify({
+                applicationId: 'dev.laminar.cache',
+                abis: ['arm64-v8a', 'x86_64'],
+            }),
+        );
+        const multi = buildArtifact(prepareAndroid(w.app), {
+            destination: join(w.root, 'multi'),
+            cache,
+            environment: fake.env,
+        });
+        expect(multi.cacheStatus).toBe('miss');
+        const compileLines = readFileSync(fake.logs.compile, 'utf8')
+            .trim()
+            .split(/\r?\n/)
+            .map((line) => line.replaceAll('\\', '/'));
+        expect(compileLines).toHaveLength(2);
+        expect(compileLines.filter((line) => line.includes('--target=aarch64'))).toHaveLength(1);
+        expect(compileLines.filter((line) => line.includes('--target=x86_64'))).toHaveLength(1);
+        expect(readFileSync(fake.logs.gradle, 'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+        expect(readdirSync(join(w.root, 'cache', 'android-c'))).toHaveLength(2);
+
+        const unchanged = buildArtifact(prepareAndroid(w.app), {
+            destination: join(w.root, 'multi-again'),
+            cache,
+            environment: fake.env,
+        });
+        expect(unchanged.cacheStatus).toBe('hit');
+        expect(readFileSync(fake.logs.compile, 'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+        expect(readFileSync(fake.logs.gradle, 'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+
+        writeFileSync(
+            join(w.platform, 'apps/android.json'),
+            JSON.stringify({
+                applicationId: 'dev.laminar.cache',
+                label: 'Repackaged Multi',
+                versionName: '2.0',
+                abis: ['arm64-v8a', 'x86_64'],
+            }),
+        );
+        const repackaged = buildArtifact(prepareAndroid(w.app), {
+            destination: join(w.root, 'multi-repackaged'),
+            cache,
+            environment: fake.env,
+        });
+        expect(repackaged.cacheStatus).toBe('miss');
+        expect(readFileSync(fake.logs.compile, 'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+        expect(readFileSync(fake.logs.gradle, 'utf8').trim().split(/\r?\n/)).toHaveLength(3);
+        expect(JSON.parse(readFileSync(join(repackaged.root, 'main.apk'), 'utf8'))).toMatchObject({
+            appId: 'dev.laminar.cache',
+            label: 'Repackaged Multi',
+        });
+    });
+
+    it('builds a signed release AAB with signing env vars and rejects missing keys clearly', () => {
+        const fake = fakeToolchain();
+        const keystore = join(fake.root, 'release-test.keystore');
+        writeFileSync(keystore, 'FAKE KEYSTORE\n');
+        const metadata = {
+            applicationId: 'dev.laminar.release',
+            label: 'Release',
+            versionName: '2.1',
+            versionCode: 21,
+            abis: ['arm64-v8a', 'x86_64'],
+            artifact: 'aab',
+        };
+        const missing = workspace(metadata);
         expect(() =>
-            buildArtifact(prepareAndroid(w.app), {
-                destination: join(w.root, 'aab'),
+            buildArtifact(prepareAndroid(missing.app), {
+                destination: join(missing.root, 'missing-signing'),
                 cache: { mode: 'disabled' },
                 environment: fake.env,
             }),
-        ).toThrow(/unsupported-artifact/);
+        ).toThrow(/release-signing[\s\S]*ANDROID_KEYSTORE/);
+        expect(existsSync(fake.logs.compile)).toBe(false);
+        expect(existsSync(fake.logs.gradle)).toBe(false);
+
+        const incomplete = {
+            ...fake.env,
+            ANDROID_KEYSTORE: keystore,
+            ANDROID_KEYSTORE_PASSWORD: 'storepass',
+            ANDROID_KEY_PASSWORD: 'keypass',
+        };
+        expect(() =>
+            buildArtifact(prepareAndroid(missing.app), {
+                destination: join(missing.root, 'incomplete-signing'),
+                cache: { mode: 'disabled' },
+                environment: incomplete,
+            }),
+        ).toThrow(/ANDROID_KEY_ALIAS/);
+        const badPath = {
+            ...fake.env,
+            ANDROID_KEYSTORE: join(fake.root, 'does-not-exist.keystore'),
+            ANDROID_KEYSTORE_PASSWORD: 'storepass',
+            ANDROID_KEY_ALIAS: 'testkey',
+            ANDROID_KEY_PASSWORD: 'keypass',
+        };
+        expect(() =>
+            buildArtifact(prepareAndroid(missing.app), {
+                destination: join(missing.root, 'bad-keystore'),
+                cache: { mode: 'disabled' },
+                environment: badPath,
+            }),
+        ).toThrow(/release keystore does not exist/);
+
+        const w = workspace(metadata);
+        const signingEnv = {
+            ...fake.env,
+            ANDROID_KEYSTORE: keystore,
+            ANDROID_KEYSTORE_PASSWORD: 'storepass',
+            ANDROID_KEY_ALIAS: 'testkey',
+            ANDROID_KEY_PASSWORD: 'keypass',
+        };
+        const artifact = buildArtifact(prepareAndroid(w.app), {
+            destination: join(w.root, 'aab'),
+            cache: { mode: 'enabled', directory: join(w.root, 'cache') },
+            environment: signingEnv,
+        });
+        expect(artifact.description.kind).toBe('android-aab');
+        expect(artifact.description.execution).toBeUndefined();
+        expect(artifact.description.android).toMatchObject({
+            applicationId: 'dev.laminar.release',
+            label: 'Release',
+            versionName: '2.1',
+            versionCode: 21,
+            abis: ['arm64-v8a', 'x86_64'],
+            artifact: 'aab',
+            templateVersion: 2,
+        });
+        const paths = artifact.files.map((file) => file.path);
+        expect(paths).toContain('main.aab');
+        expect(paths).not.toContain('main.apk');
+        expect(paths.some((path) => path.includes('release-test.keystore'))).toBe(false);
+        const bundle = JSON.parse(readFileSync(join(artifact.root, 'main.aab'), 'utf8'));
+        expect(bundle).toMatchObject({
+            task: '--no-daemon bundleRelease',
+            appId: 'dev.laminar.release',
+            versionName: '2.1',
+            versionCode: '21',
+            label: 'Release',
+            abiFilters: ['arm64-v8a', 'x86_64'],
+            hasReleaseSigningConfig: true,
+            signing: {
+                keystore,
+                storePassword: 'storepass',
+                alias: 'testkey',
+                keyPassword: 'keypass',
+            },
+        });
+        expect(bundle.jni).toEqual([
+            'arm64-v8a/libSDL2.so',
+            'arm64-v8a/libmain.so',
+            'x86_64/libSDL2.so',
+            'x86_64/libmain.so',
+        ]);
+        expect(() => runAndroidArtifact(artifact)).toThrow(/android-aab[\s\S]*debug/i);
+
+        // Gradle properties in the user Gradle home work as an alternative to environment vars.
+        const gradleHome = join(fake.root, 'gradle-home');
+        mkdirSync(gradleHome, { recursive: true });
+        writeFileSync(
+            join(gradleHome, 'gradle.properties'),
+            [
+                `laminar.android.keystore=${keystore.replaceAll('\\', '/')}`,
+                'laminar.android.keystorePassword=storepass',
+                'laminar.android.keyAlias=testkey',
+                'laminar.android.keyPassword=keypass',
+            ].join('\n') + '\n',
+        );
+        const propsWorkspace = workspace(metadata);
+        const artifactsFromProps = buildArtifact(prepareAndroid(propsWorkspace.app), {
+            destination: join(propsWorkspace.root, 'aab-props'),
+            cache: { mode: 'disabled' },
+            environment: { ...fake.env, GRADLE_USER_HOME: gradleHome },
+        });
+        expect(artifactsFromProps.description.kind).toBe('android-aab');
+        const propsBundle = JSON.parse(
+            readFileSync(join(artifactsFromProps.root, 'main.aab'), 'utf8'),
+        );
+        expect(propsBundle.signing).toMatchObject({
+            keystore: keystore.replaceAll('\\', '/'),
+            storePassword: 'storepass',
+            alias: 'testkey',
+            keyPassword: 'keypass',
+        });
+    });
+
+    it('surfaces missing-tool and missing-SDL2 diagnostics', () => {
+        const fake = fakeToolchain();
         const plain = workspace();
         const missingSdk = { ...fake.env };
         delete missingSdk.ANDROID_SDK_ROOT;
@@ -722,6 +1126,7 @@ const realAdb =
         ? join(realSdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb')
         : which('adb'));
 const realSdlRoot = process.env.ANDROID_SDL2_ROOT ?? '';
+const realKeytool = findKeytool(realJava ?? undefined, process.env);
 const realMissing: string[] = [];
 if (!(realSdk && existsSync(realSdk))) realMissing.push('ANDROID_SDK_ROOT/ANDROID_HOME');
 if (!(realNdkClang && existsSync(realNdkClang))) realMissing.push('NDK clang');
@@ -744,30 +1149,8 @@ if (!realAvailable)
     );
 const realSuite = realAvailable ? describe : describe.skip;
 const realSuiteName = realAvailable
-    ? 'c-android real debug APK packaging (opt-in)'
-    : `c-android real debug APK packaging (opt-in) [UNAVAILABLE: missing ${realMissing.join(', ')}]`;
-
-function inspectZipEntries(apkPath: string): { name: string; method: number; offset: number }[] {
-    const bytes = readFileSync(apkPath);
-    const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-    if (eocd < 0) throw Error('APK has no zip end-of-central-directory');
-    const count = bytes.readUInt16LE(eocd + 10);
-    const centralOffset = bytes.readUInt32LE(eocd + 16);
-    const entries: { name: string; method: number; offset: number }[] = [];
-    let offset = centralOffset;
-    for (let index = 0; index < count; index++) {
-        if (bytes.readUInt32LE(offset) !== 0x02014b50) throw Error('invalid zip central directory');
-        const method = bytes.readUInt16LE(offset + 10);
-        const nameLength = bytes.readUInt16LE(offset + 28);
-        const extraLength = bytes.readUInt16LE(offset + 30);
-        const commentLength = bytes.readUInt16LE(offset + 32);
-        const localOffset = bytes.readUInt32LE(offset + 42);
-        const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
-        entries.push({ name, method, offset: localOffset });
-        offset += 46 + nameLength + extraLength + commentLength;
-    }
-    return entries;
-}
+    ? 'c-android real debug APK and release AAB packaging (opt-in)'
+    : `c-android real debug APK and release AAB packaging (opt-in) [UNAVAILABLE: missing ${realMissing.join(', ')}]`;
 
 realSuite(realSuiteName, () => {
     it('builds a debug APK with expected manifest/activity/ABI libs and 16 KB alignment', () => {
@@ -813,29 +1196,30 @@ realSuite(realSuiteName, () => {
         const apkPath = (artifactRoot: string) => join(artifactRoot, 'main.apk');
         const apk = apkPath(artifact.root);
         expect(statSync(apk).isFile()).toBe(true);
-        const entries = inspectZipEntries(apk);
+        const entries = readAndroidZip(apk);
         const names = entries.map((entry) => entry.name);
         expect(names).toContain('AndroidManifest.xml');
         expect(names).toContain('classes.dex');
         expect(names).toContain('lib/arm64-v8a/libmain.so');
         expect(names).toContain('lib/arm64-v8a/libSDL2.so');
-        const bytes = readFileSync(apk);
-        for (const name of ['lib/arm64-v8a/libmain.so', 'lib/arm64-v8a/libSDL2.so']) {
-            const entry = entries.find((one) => one.name === name)!;
-            const localOffset = entry.offset;
-            const nameLength = bytes.readUInt16LE(localOffset + 26);
-            const extraLength = bytes.readUInt16LE(localOffset + 28);
-            const dataOffset = localOffset + 30 + nameLength + extraLength;
-            expect(entry.method).toBe(0);
-            expect(dataOffset % 16384).toBe(0);
-        }
-        const aapt2 = join(
+        expect(checkNativePageAlignment(apk)).toEqual([]);
+        expect(checkAndroidPackageLayout(apk, 'apk', ['arm64-v8a'])).toEqual([]);
+        const apkanalyzer = checkApkWithApkanalyzer(
+            apk,
+            {
+                applicationId: 'dev.laminar.realcheck',
+                versionName: '1.0',
+                versionCode: 1,
+                minSdk: 24,
+                targetSdk: 35,
+                abis: ['arm64-v8a'],
+            },
             realSdk,
-            'build-tools',
-            '35.0.0',
-            process.platform === 'win32' ? 'aapt2.exe' : 'aapt2',
+            env,
         );
-        if (existsSync(aapt2)) {
+        if (apkanalyzer.available) expect(apkanalyzer.problems).toEqual([]);
+        const aapt2 = findAapt2(realSdk, env);
+        if (aapt2) {
             const badging = spawnSync(aapt2, ['dump', 'badging', apk], { encoding: 'utf8' });
             expect(badging.status).toBe(0);
             expect(badging.stdout).toContain("package: name='dev.laminar.realcheck'");
@@ -869,5 +1253,125 @@ realSuite(realSuiteName, () => {
             expect(badgingAgain.stdout).toContain('Real Repackaged');
             expect(badgingAgain.stdout).toContain("versionName='2.0'");
         }
+    });
+
+    it('builds a multi-ABI release AAB with a temporary keystore and checks bundle layout', () => {
+        if (!realKeytool) {
+            console.warn(
+                '[c-android-package] UNAVAILABLE keytool: missing keytool from the JDK. The real AAB release-signing case did not run.',
+            );
+            return;
+        }
+        if (!existsSync(join(realSdlRoot, 'lib', 'x86_64', 'libSDL2.so'))) {
+            console.warn(
+                '[c-android-package] UNAVAILABLE SDL2 libSDL2.so x86_64: the real multi-ABI AAB case did not run.',
+            );
+            return;
+        }
+        const env: NodeJS.ProcessEnv = {
+            ...process.env,
+            ANDROID_SDK_ROOT: realSdk,
+            ANDROID_HOME: realSdk,
+            ANDROID_NDK_HOME: realNdk,
+            ANDROID_GRADLE: realGradle,
+            ANDROID_JAVA: realJava,
+            ANDROID_ADB: realAdb,
+            ANDROID_SDL2_ROOT: realSdlRoot,
+        };
+        const tempRoot = temp('laminar-android-aab-');
+        const keystore = join(tempRoot, 'test-release.keystore');
+        const generatedKey = spawnSync(
+            realKeytool,
+            [
+                '-genkeypair',
+                '-noprompt',
+                '-keystore',
+                keystore,
+                '-storepass',
+                'laminar-test-pass',
+                '-keypass',
+                'laminar-test-pass',
+                '-alias',
+                'laminar-test',
+                '-keyalg',
+                'RSA',
+                '-keysize',
+                '2048',
+                '-validity',
+                '10000',
+                '-dname',
+                'CN=Laminar Test',
+            ],
+            { encoding: 'utf8' },
+        );
+        expect(generatedKey.status).toBe(0);
+        const metadata = {
+            applicationId: 'dev.laminar.realaab',
+            label: 'Real AAB',
+            versionName: '1.2',
+            versionCode: 12,
+            minSdk: 24,
+            compileSdk: 35,
+            targetSdk: 35,
+            abis: ['arm64-v8a', 'x86_64'],
+            artifact: 'aab',
+        };
+        const w = workspace(metadata);
+        const prepare = () =>
+            prepareProject({
+                file: w.app,
+                text: readFileSync(w.app, 'utf8'),
+                sourceId: w.app,
+                target: 'android',
+                typeErrors: 'strict',
+                writeGeneratedSources: false,
+                resolveTarget: () => androidTarget('real', { triple: 'aarch64-linux-android' }),
+            });
+        const signingEnv = {
+            ...env,
+            ANDROID_KEYSTORE: keystore,
+            ANDROID_KEYSTORE_PASSWORD: 'laminar-test-pass',
+            ANDROID_KEY_ALIAS: 'laminar-test',
+            ANDROID_KEY_PASSWORD: 'laminar-test-pass',
+        };
+        const artifact = buildArtifact(prepare(), {
+            destination: join(w.root, 'artifact'),
+            cache: { mode: 'enabled', directory: join(w.root, 'cache') },
+            environment: signingEnv,
+        });
+        expect(artifact.description.kind).toBe('android-aab');
+        expect(artifact.description.android).toMatchObject({
+            applicationId: 'dev.laminar.realaab',
+            versionName: '1.2',
+            versionCode: 12,
+            abis: ['arm64-v8a', 'x86_64'],
+            artifact: 'aab',
+        });
+        const aab = join(artifact.root, 'main.aab');
+        expect(statSync(aab).isFile()).toBe(true);
+        expect(checkAndroidPackageLayout(aab, 'aab', ['arm64-v8a', 'x86_64'])).toEqual([]);
+        expect(checkNativePageAlignment(aab)).toEqual([]);
+        const names = readAndroidZip(aab).map((entry) => entry.name);
+        expect(names).toContain('base/manifest/AndroidManifest.xml');
+        expect(names).toContain('base/dex/classes.dex');
+        expect(names).toContain('base/lib/arm64-v8a/libmain.so');
+        expect(names).toContain('base/lib/x86_64/libmain.so');
+        expect(names).toContain('base/lib/arm64-v8a/libSDL2.so');
+        expect(names).toContain('base/lib/x86_64/libSDL2.so');
+        const bundletool = checkAabWithBundletool(
+            aab,
+            {
+                applicationId: 'dev.laminar.realaab',
+                versionName: '1.2',
+                versionCode: 12,
+                abis: ['arm64-v8a', 'x86_64'],
+            },
+            env,
+        );
+        if (bundletool.available) expect(bundletool.problems).toEqual([]);
+        else
+            console.warn(
+                '[c-android-package] bundletool not available; AAB manifest identity used zip fallback checks only.',
+            );
     });
 });
