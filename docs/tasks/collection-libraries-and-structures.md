@@ -88,5 +88,5 @@ complexity and ownership behavior and no unnecessary compiler special cases.
   helpers, and in-place sorting/walkers.
 - [Ordering and comparators](ordering-and-comparators.md) for sorting, priority queues and
   ordered collections.
-- [Map and Set plan](../plans/map-and-set.md) for hash collections and, if implemented, their
+- [Map and Set plan](../done/map-and-set.md) for hash collections and, if implemented, their
   [iteration](map-set-iteration.md) support for collection combinators.

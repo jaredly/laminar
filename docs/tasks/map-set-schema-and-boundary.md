@@ -1,6 +1,6 @@
 # Map and Set in schemas, JSON, and platform boundaries
 
-Status: open. Follow-up to the [Map and Set plan](../plans/map-and-set.md).
+Status: open. Follow-up to the [Map and Set plan](../done/map-and-set.md).
 
 ## Problem
 
@@ -68,6 +68,6 @@ host boundary, with clear rules for keys, duplicate entries, iteration order and
 ## Depends on
 
 - The Map and Set builtin types and layouts from
-  [`docs/plans/map-and-set.md`](../plans/map-and-set.md).
+  [`docs/done/map-and-set.md`](../done/map-and-set.md).
 - Existing schema boundary support for lists, records and unions; see the
   [platform unions tasks](README.md#platform-unions-and-the-tea-ui-performance-work).

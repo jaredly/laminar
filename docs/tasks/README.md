@@ -76,7 +76,7 @@ It splits into six tasks:
 
 ## Text, ordering, and collection follow-ups
 
-Beyond the [Map and Set plan](../plans/map-and-set.md) and
+Beyond the [Map and Set plan](../done/map-and-set.md) and
 [growable vectors plan](../plans/growable-vectors.md):
 
 - [String builders and a Bytes type](string-builder-and-bytes.md): efficient mutable string
