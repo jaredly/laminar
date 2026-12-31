@@ -27,7 +27,7 @@ import {
     type ValueType,
 } from '../syntax.ts';
 import { add, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
-import { Builder, each, eachCons } from './builder.ts';
+import { Builder, each, eachCons, vectorHeader } from './builder.ts';
 import {
     type BridgeHelpers,
     type WasmLowering,
@@ -715,7 +715,7 @@ function readBytes(low: WasmLowering, b: Builder, wire: WasmWireValue): void {
     if (plan?.kind === 'scalar' && plan.fields[0]?.kind === 'u8' && plan.stride === 1) {
         const data = b.save(call('allocate', count));
         b.emit(ins('memory.copy', [data, bridgeCursor(), count]));
-        const packed = b.words([data, count]);
+        const packed = vectorHeader(b, data, count);
         b.emit(bridgeAdvance(count));
         b.emit(packed);
         return;
@@ -727,7 +727,7 @@ function readBytes(low: WasmLowering, b: Builder, wire: WasmWireValue): void {
         b.emit(store(add(data, op('i32.mul', k, i32(4))), box));
     });
     // As for a string, the result is built before the advance.
-    const packed = b.words([data, count]);
+    const packed = vectorHeader(b, data, count);
     b.emit(bridgeAdvance(count));
     b.emit(packed);
 }
@@ -827,7 +827,7 @@ function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void
                 d,
             ),
         );
-        b.emit(b.words([data, count]));
+        b.emit(vectorHeader(b, data, count));
         return;
     }
     const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
@@ -835,7 +835,7 @@ function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void
         const item = bridgeReadOf(low, b, wire.element, d);
         b.emit(store(add(data, op('i32.mul', k, i32(4))), item));
     });
-    b.emit(b.words([data, count]));
+    b.emit(vectorHeader(b, data, count));
 }
 
 function readRecord(low: WasmLowering, b: Builder, wire: WasmWireRecord, d: I): void {

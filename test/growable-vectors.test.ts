@@ -9,6 +9,8 @@ import {
     checkSource,
     compileLinear,
     compileProgram,
+    compileWasmProgram,
+    compileWasmSource,
     CompileError,
 } from './backend/checked-source.ts';
 import { canonical, executionEnabled } from './backend/backends.ts';
@@ -16,6 +18,7 @@ import { checkedEntry, returned, successfulValue } from './backend/checked-entry
 import { typedProgram } from './backend/typed-program.ts';
 import { resourceMetrics } from './backend/resource-metrics.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
 import { compileLinearProgram, compileTs, prepareProgram } from '../src/compiler.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
@@ -57,6 +60,16 @@ const linear = (source: string, environment?: Map<string, Scheme>): unknown =>
                 ? compileLinearProgram(typedProgram(checkedEntry(source), { environment }), 'test')
                 : compileLinear(checkedEntry(source)),
         ),
+    );
+
+const wasm = (source: string, environment?: Map<string, Scheme>): unknown =>
+    successfulValue(
+        runWasm(
+            environment
+                ? compileWasmProgram(typedProgram(checkedEntry(source), { environment }), source)
+                      .bytes
+                : compileWasmSource(checkedEntry(source)).bytes,
+        ).results[0],
     );
 
 const pushCases = [
@@ -337,6 +350,26 @@ const firstClassPush = '{let mut f = Vector.push\n let mut v = [:1:]\n f(~v, 2)\
 /** A push chosen by a join reaches the native value's record entry instead of an in-place call. */
 const joinedPush =
     '{let mut f = match true { true -> Vector.push; false -> Vector.push }\n let mut v = [:1:]\n f(~v, 2)\n v}';
+
+describe('growable vectors on Wasm', () => {
+    for (const [name, source, expected] of pushCases) {
+        it(`pushes to ${name} in direct Wasm`, () => {
+            expect(canonical(wasm(source))).toEqual(expected);
+        });
+    }
+
+    it('moves, takes and pushes through a lens in direct Wasm', () => {
+        expect(canonical(wasm(librarySource, libraryEnvironment()))).toEqual(libraryExpected);
+    });
+
+    it('pushes through a first-class Vector.push in direct Wasm', () => {
+        expect(canonical(wasm(firstClassPush))).toEqual([1, 2]);
+    });
+
+    it('pushes through a joined Vector.push in direct Wasm', () => {
+        expect(canonical(wasm(joinedPush))).toEqual([1, 2]);
+    });
+});
 
 describe('growable vectors on C and Go', () => {
     for (const backend of ['native', 'go'] as const) {

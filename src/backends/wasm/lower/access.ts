@@ -451,6 +451,60 @@ export function directSwapElementsCall(
     return scalarKind(low, elem) !== undefined || planForElement(low, elem) !== undefined;
 }
 
+/** Whether a call is `vectorPush(~v, x)` over a direct vector lens. */
+export function directVectorPushCall(
+    low: WasmLowering,
+    i: CallInstruction,
+    layoutOf: LayoutLookup,
+): { vector: string; element: string } | undefined {
+    if (nativeCallName(low, i) !== 'vectorPush' || i.args.length !== 2) return undefined;
+    const out = layoutOf(i.out.id),
+        lens = layoutOf(i.args[0]!),
+        value = layoutOf(i.args[1]!);
+    if (!out || !lens || !value || layout(low, out).kind !== 'unit') return undefined;
+    const vector = lensVector(low, lens);
+    if (!vector) return undefined;
+    const elementLayout = element(low, vector);
+    if (!sameLayout(low, elementLayout, value)) return undefined;
+    return { vector, element: elementLayout };
+}
+
+/** Whether a call is `vectorTakeLast(~v)` over a direct vector lens. */
+export function directVectorTakeLastCall(
+    low: WasmLowering,
+    i: CallInstruction,
+    layoutOf: LayoutLookup,
+): { vector: string; element: string } | undefined {
+    if (nativeCallName(low, i) !== 'vectorTakeLast' || i.args.length !== 1) return undefined;
+    const out = layoutOf(i.out.id),
+        lens = layoutOf(i.args[0]!);
+    if (!out || !lens) return undefined;
+    const vector = lensVector(low, lens);
+    if (!vector) return undefined;
+    const elementLayout = element(low, vector);
+    if (!sameLayout(low, out, elementLayout)) return undefined;
+    return { vector, element: elementLayout };
+}
+
+/** Whether a call is `vectorMove(~v, from, to)` over a direct vector lens. */
+export function directVectorMoveCall(
+    low: WasmLowering,
+    i: CallInstruction,
+    layoutOf: LayoutLookup,
+): { vector: string; element: string } | undefined {
+    if (nativeCallName(low, i) !== 'vectorMove' || i.args.length !== 3) return undefined;
+    const out = layoutOf(i.out.id),
+        lens = layoutOf(i.args[0]!),
+        from = layoutOf(i.args[1]!),
+        to = layoutOf(i.args[2]!);
+    if (!out || !lens || !from || !to) return undefined;
+    if (layout(low, out).kind !== 'unit') return undefined;
+    if (layout(low, from).kind !== 'i64' || layout(low, to).kind !== 'i64') return undefined;
+    const vector = lensVector(low, lens);
+    if (!vector) return undefined;
+    return { vector, element: element(low, vector) };
+}
+
 export function directIndexCall(
     low: WasmLowering,
     i: CallInstruction,
@@ -1018,14 +1072,22 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
         const prov = data.lensProvenance.get(id);
         if (prov) escaped.add(prov.place);
     };
-    const directCallCache = new Map<string, 'size' | 'swap' | 'index' | 'none'>();
-    const directKind = (i: CallInstruction): 'size' | 'swap' | 'index' | 'none' => {
+    const directCallCache = new Map<
+        string,
+        'size' | 'swap' | 'index' | 'push' | 'take' | 'move' | 'none'
+    >();
+    const directKind = (
+        i: CallInstruction,
+    ): 'size' | 'swap' | 'index' | 'push' | 'take' | 'move' | 'none' => {
         const cached = directCallCache.get(i.out.id);
         if (cached) return cached;
-        let kind: 'size' | 'swap' | 'index' | 'none' = 'none';
+        let kind: 'size' | 'swap' | 'index' | 'push' | 'take' | 'move' | 'none' = 'none';
         if (!data.deferredCalls.has(i.out.id)) {
             if (directSizeCall(low, i, layoutOf)) kind = 'size';
             else if (directSwapElementsCall(low, i, layoutOf)) kind = 'swap';
+            else if (directVectorPushCall(low, i, layoutOf)) kind = 'push';
+            else if (directVectorTakeLastCall(low, i, layoutOf)) kind = 'take';
+            else if (directVectorMoveCall(low, i, layoutOf)) kind = 'move';
         }
         directCallCache.set(i.out.id, kind);
         return kind;
@@ -1046,6 +1108,8 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
                     !use.deferred &&
                     ((kind === 'size' && use.index === 0) ||
                         (kind === 'swap' && use.index === 2) ||
+                        ((kind === 'push' || kind === 'take' || kind === 'move') &&
+                            use.index === 0) ||
                         indexed ||
                         scalarReaderCall(low, use.instr, use.index, layoutOf) !== undefined ||
                         (vectorFieldReaderCall(low, use.instr, layoutOf) !== undefined &&
@@ -1214,6 +1278,8 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
                 const kind = directKind(call);
                 if (kind === 'size' && use.index === 0) continue;
                 if (kind === 'swap' && use.index === 2) continue;
+                if ((kind === 'push' || kind === 'take' || kind === 'move') && use.index === 0)
+                    continue;
                 if (directIndex.has(call.out.id) && use.index === 1) continue;
                 if (lensArgAliasSafe(call, use.index)) continue;
             }
@@ -1232,7 +1298,7 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
         const kind = directKind(call);
         const reader = scalarReaderCall(low, call, 0, layoutOf);
         const fieldReader = vectorFieldReaderCall(low, call, layoutOf);
-        if (kind !== 'size' && kind !== 'swap' && !reader && !fieldReader) continue;
+        if (kind === 'none' && !reader && !fieldReader) continue;
         if (call.op !== 'invoke') continue;
         const calleeId = call.callee;
         const def = data.definitions.get(calleeId);

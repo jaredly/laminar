@@ -818,6 +818,9 @@ const tsImports = new Set([
 const wasmImports = new Set([
     '[:reverse:]',
     '[:pop:]',
+    'vectorPush',
+    'vectorTakeLast',
+    'vectorMove',
     'getInput',
     '+',
     '-',

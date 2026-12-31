@@ -186,16 +186,17 @@ for (const entry of runtimeImports) {
                     { unit: p.units.at(-1)!.id, arguments: [] },
                 ]);
             };
-            if (entry.backends.includes('wasm'))
-                expect(
-                    runWasm(
-                        emitWasm(
-                            compile(source, wasmTarget({ stdin: entry.capability === 'stdin' })),
-                        ),
-                    ).results[0],
-                ).toMatchObject({
+            if (entry.backends.includes('wasm')) {
+                const p = program(source);
+                const wasm = compileConcreteProgram(
+                    p,
+                    wasmTarget({ stdin: entry.capability === 'stdin' }),
+                    [{ unit: p.units.at(-1)!.id, arguments: [] }],
+                );
+                expect(runWasm(emitWasm(wasm)).results[0]).toMatchObject({
                     name: returned(null).name,
                 });
+            }
             if (entry.backends.includes('reference'))
                 expect(referenceRun(program(source), 'line\n').result).toMatchObject({
                     name: returned(null).name,

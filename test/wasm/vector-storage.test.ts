@@ -7,11 +7,21 @@
  * independent copies, and show that an unsupported element-lens use declines the plan.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { compileWasmSource } from '../backend/checked-source.ts';
+import { compileWasmProgram, compileWasmSource } from '../backend/checked-source.ts';
+import { checkedEntry, successfulValue } from '../backend/checked-entry.ts';
+import { typedProgram } from '../backend/typed-program.ts';
+import { builtinTypes } from '@/src/frontend/builtins.ts';
+import { encodeWasm } from '@/src/backends/wasm/encode.ts';
+import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import { runWasmValue, type WasmValue } from '@/src/backends/wasm/run.ts';
 import { checkOptions, startModule } from '@/src/backends/wasm/lower/module.ts';
 import { selectStoragePlans } from '@/src/backends/wasm/lower/access.ts';
-import { WORKLOAD_CASES, measureSmall, measureWorkload } from './measure-costs.ts';
+import {
+    WORKLOAD_CASES,
+    instrumentModule,
+    measureSmall,
+    measureWorkload,
+} from './measure-costs.ts';
 
 setDefaultTimeout(300_000);
 
@@ -261,5 +271,178 @@ fn setKey(i, v, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
             ],
         ]);
         expect(selectedPlans(source)).toHaveLength(0);
+    });
+
+    it('grows planned scalar vectors from literals, empty vectors and arrays', () => {
+        const source = `{ try {
+  let mut literal = [:1, 2:]
+  literal.push(3)
+  literal.push(4)
+  literal.push(5)
+  literal.push(6)
+  literal.push(7)
+  let mut empty = [::]
+  empty.push(10)
+  empty.push(11)
+  let mut array = Vector.array(0, 7)
+  array.push(12)
+  (literal, empty, array)
+} catch { mut ResourceLimit(_) -> ([:0:], [:0:], [:0:]) } }`;
+        expect(selectedPlans(source).map((plan) => plan.stride)).toEqual([8]);
+        expect(bothOptimizations(source)).toEqual([
+            [1n, 2n, 3n, 4n, 5n, 6n, 7n],
+            [10n, 11n],
+            [12n],
+        ]);
+    });
+
+    it('keeps planned records and direct access correct across growth', () => {
+        const source = `{ try {
+  let mut v = [:(1, 10), (2, 20):]
+  v.push((3, 30))
+  v.push((4, 40))
+  v.push((5, 50))
+  Vector.swapElements(~v, 0, 4)
+  v[2] = (9, 90)
+  let (k0, p0) = dup(~v[0])
+  let (k2, p2) = dup(~v[2])
+  let mut copy = dup(~v)
+  copy.push((6, 60))
+  let different = dup(~v) == dup(~copy)
+  let mut cloned = dup(~v)
+  let same = cloned == dup(~v)
+  let sliceSize = { let s = ~Vector.slice(~v, 1, 4)
+    Vector.size(~s) }
+  let sliceFirst = { let s = ~Vector.slice(~v, 1, 4)
+    let (sk, sp) = dup(~s[0])
+    sk * 1000 + sp }
+  (k0, p0, k2, p2, Vector.size(~v), Vector.size(~copy),
+   different, same, sliceSize, sliceFirst)
+} catch { mut IndexOutOfBounds(_) -> (0, 0, 0, 0, 0, 0, false, false, 0, 0)
+  mut InvalidSlice(_) -> (0, 0, 0, 0, 0, 0, false, false, 0, 0) } }`;
+        expect(selectedPlans(source).map((plan) => plan.stride)).toEqual([16]);
+        expect(bothOptimizations(source)).toEqual([
+            5n,
+            50n,
+            9n,
+            90n,
+            5n,
+            6n,
+            false,
+            true,
+            3n,
+            2020n,
+        ]);
+    });
+
+    it('grows U8 vectors in byte storage', () => {
+        const source = `{ try {
+  let mut v = [:U8.fromInteger(1), U8.fromInteger(255):]
+  v.push(U8.fromInteger(2))
+  v.push(U8.fromInteger(3))
+  v.push(U8.fromInteger(4))
+  v.push(U8.fromInteger(5))
+  v.push(U8.fromInteger(300))
+  (Int.fromInteger(dup(~v[0])), Int.fromInteger(dup(~v[1])),
+   Int.fromInteger(dup(~v[4])), Int.fromInteger(dup(~v[6])), Vector.size(~v))
+} catch { mut IndexOutOfBounds(_) -> (0, 0, 0, 0, 0) } }`;
+        expect(selectedPlans(source).map((plan) => plan.stride)).toEqual([1]);
+        expect(bothOptimizations(source)).toEqual([1n, 255n, 4n, 44n, 7n]);
+    });
+
+    it('grows generic owning-handle vectors with slice, clone and equality intact', () => {
+        const source = `{ try {
+  let mut v = [:"a":]
+  v.push("b")
+  v.push("c")
+  v.push("d")
+  v.push("e")
+  let mut copy = dup(~v)
+  copy.push("f")
+  let different = dup(~v) == dup(~copy)
+  let same = dup(~v) == dup(~v)
+  let sliceSize = { let s = ~Vector.slice(~v, 1, 4)
+    Vector.size(~s) }
+  let second = { let s = ~Vector.slice(~v, 1, 4)
+    dup(~s[0]) }
+  (v, copy, different, same, sliceSize, second)
+} catch { mut IndexOutOfBounds(_) -> ([::], [::], false, false, 0, "")
+  mut InvalidSlice(_) -> ([::], [::], false, false, 0, "") } }`;
+        expect(selectedPlans(source)).toHaveLength(0);
+        expect(bothOptimizations(source)).toEqual([
+            ['a', 'b', 'c', 'd', 'e'],
+            ['a', 'b', 'c', 'd', 'e', 'f'],
+            false,
+            true,
+            3n,
+            'b',
+        ]);
+    });
+});
+
+describe('phase 5 growable vectors in Wasm', () => {
+    const queueLoopSource = (iterations: number) => `fn fill(n, mut ~q: mut ~Vector(Int)) {
+    if n > 0 {
+        vectorPush(~q, n)
+        fill(n - 1, ~q)
+    } else { () }
+}
+fn spin(n, mut ~q: mut ~Vector(Int), acc) {
+    if n == 0 { acc } else {
+        vectorPush(~q, 1)
+        let sz = size(~q)
+        vectorMove(~q, 0, sz - 1)
+        let first = vectorTakeLast(~q)
+        spin(n - 1, ~q, acc + first)
+    }
+}
+{
+    let mut q = [::]
+    fill(64, ~q)
+    spin(${iterations}, ~q, 0)
+}`;
+
+    /** Compile the library-native queue loop and report its instrumented peak heap. */
+    const measureQueueLoop = (iterations: number) => {
+        const source = queueLoopSource(iterations);
+        const program = typedProgram(checkedEntry(source), {
+            environment: new Map(builtinTypes()),
+        });
+        const compiled = compileWasmProgram(program, source, {
+            singleValue: true,
+            maxMemoryPages: 4096,
+            optimization: { optimize: true },
+            poisonReclaimed: true,
+        });
+        const module = lowerWasm(compiled.concrete(), {
+            singleValue: true,
+            maxMemoryPages: 4096,
+            poisonReclaimed: true,
+        });
+        const ordinary = runWasmValue(compiled.bytes);
+        const counted = runWasmValue(encodeWasm(instrumentModule(module)));
+        const exports = counted.instance.exports as Record<string, unknown>;
+        const peak = Number((exports.cost_peak_heap as WebAssembly.Global).value);
+        const start = module.globals.find((global) => global.name === 'heap')!.value;
+        const pages = (exports.memory as WebAssembly.Memory).buffer.byteLength / 65536;
+        return {
+            value: successfulValue(counted.value),
+            ordinaryValue: successfulValue(ordinary.value),
+            highWater: peak - start,
+            pages,
+        };
+    };
+
+    it('keeps a long push/shift loop heap bounded', () => {
+        const small = measureQueueLoop(100);
+        const large = measureQueueLoop(100_000);
+        // 64 initial elements are shifted out, then each remaining spin shifts a new 1.
+        expect(small.value).toBe(2116n);
+        expect(large.value).toBe(102016n);
+        expect(small.ordinaryValue).toBe(small.value);
+        expect(large.ordinaryValue).toBe(large.value);
+        expect(large.highWater).toBe(small.highWater);
+        expect(large.highWater).toBeLessThan(65536);
+        expect(large.pages).toBe(1);
     });
 });

@@ -4,7 +4,7 @@ import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import { constructorArity, layoutTypeName } from '@/src/concrete-ir/layout-definitions.ts';
 import { call, func, get, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import { add, drop, load, op, ret, store, trap } from '../runtime.ts';
-import { Builder, blockLoop, each } from './builder.ts';
+import { Builder, blockLoop, each, vectorHeader } from './builder.ts';
 import {
     children,
     element,
@@ -491,7 +491,7 @@ export function clone(low: WasmLowering, id: string): string {
                 data = b.save(call('allocate', size));
             // Plain scalar fields may be copied as bytes: the destination is fresh and ordered.
             b.emit(ins('memory.copy', [data, load(p), size]));
-            b.emit(b.words([data, length]));
+            b.emit(vectorHeader(b, data, length));
         } else {
             const length = b.save(load(p, 4)),
                 data = b.save(call('allocate', op('i32.mul', length, i32(4))));
@@ -506,7 +506,7 @@ export function clone(low: WasmLowering, id: string): string {
                     ),
                 ),
             );
-            b.emit(b.words([data, length]));
+            b.emit(vectorHeader(b, data, length));
         }
     } else b.emit(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
     return name;

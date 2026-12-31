@@ -12,21 +12,18 @@ export function wasmLayout(layout: ConcreteLayout): {
     offsets: number[];
 } {
     const lens = layout.origin.kind === 'lens';
-    const words = lens ? 6 : layout.kind === 'record' ? layout.fields.length : 2;
+    const vector = layout.kind === 'vector';
+    const words = lens ? 6 : layout.kind === 'record' ? layout.fields.length : vector ? 3 : 2;
+    const offsetCount = lens
+        ? 6
+        : layout.kind === 'union' || layout.kind === 'string'
+          ? 2
+          : vector
+            ? 3
+            : layout.fields.length;
     return {
         size: wasmRecordSize(words),
         alignment: 8,
-        offsets: Array.from(
-            {
-                length: lens
-                    ? 6
-                    : layout.kind === 'union' ||
-                        layout.kind === 'vector' ||
-                        layout.kind === 'string'
-                      ? 2
-                      : layout.fields.length,
-            },
-            (_, n) => n * 4,
-        ),
+        offsets: Array.from({ length: offsetCount }, (_, n) => n * 4),
     };
 }

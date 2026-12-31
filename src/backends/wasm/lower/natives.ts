@@ -21,9 +21,10 @@ import {
     type ValueType,
 } from '../syntax.ts';
 import { add, at, drop, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
-import { Builder, blockLoop, each, eachCons } from './builder.ts';
+import { Builder, blockLoop, each, eachCons, vectorHeader } from './builder.ts';
 import { endpoint } from './patterns.ts';
 import {
+    elementBytes,
     loadStorageField,
     maxPlanLength,
     storeStorageField,
@@ -533,22 +534,68 @@ function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan
     return record;
 }
 
-/** `[:push:]`: a new vector one element longer, with the element at the end. */
+/**
+ * Appends one element to the vector header, doubling the element buffer when it is full. The
+ * header is updated in place, so every holder of it sees the new data, length and capacity.
+ */
+export function appendVectorElement(
+    b: Builder,
+    header: I,
+    plan: StoragePlan | undefined,
+    storeElement: (address: I) => void,
+): void {
+    const stride = plan?.stride ?? 4,
+        limit = maxPlanLength(stride);
+    const old = b.save(load(header, 4));
+    b.emit(iff(op('i32.ge_u', old, i32(limit)), trap(1)));
+    const capacity = b.save(load(header, 8));
+    const data = b.local();
+    b.emit(
+        iff(
+            op('i32.lt_u', old, capacity),
+            [set(data, load(header))],
+            b.into(() => {
+                const next = b.local();
+                b.emit(set(next, i32(Math.min(4, limit))));
+                b.emit(
+                    iff(capacity, [
+                        set(next, op('i32.mul', capacity, i32(2))),
+                        iff(op('i32.gt_u', capacity, i32(Math.floor(limit / 2))), [
+                            set(next, i32(limit)),
+                        ]),
+                    ]),
+                );
+                const grown = b.save(call('allocate', elementBytes(get(next), stride)));
+                b.emit(ins('memory.copy', [grown, load(header), elementBytes(old, stride)]));
+                b.emit(store(header, grown, 0));
+                b.emit(store(header, get(next), 8));
+                b.emit(set(data, grown));
+            }),
+        ),
+    );
+    storeElement(add(get(data), elementBytes(old, stride)));
+    b.emit(store(header, add(old, i32(1)), 4));
+}
+
+/** `[:push:]`: consumes a vector and appends one element, growing by doubling when full. */
 function push({ low, b, a, c, result }: NativeCall): I {
-    const old = b.save(load(a, 4)),
-        n = b.save(add(old, i32(1)));
-    const plan = vectorPlan(low, result),
-        stride = plan?.stride ?? 4;
-    if (plan) {
-        b.emit(iff(op('i32.ge_u', old, i32(maxPlanLength(stride))), trap(1)));
-    }
-    const data = b.save(call('allocate', stride === 1 ? n : op('i32.mul', n, i32(stride))));
-    const bytes = stride === 1 ? old : op('i32.mul', old, i32(stride));
-    b.emit(ins('memory.copy', [data, load(a), bytes]));
-    const at = add(data, stride === 1 ? old : op('i32.mul', old, i32(stride)));
-    if (plan) storePlanElement(low, b, plan, at, c);
-    else b.emit(store(at, c));
-    return b.words([data, n]);
+    const plan = vectorPlan(low, result);
+    appendVectorElement(b, a, plan, (at) => {
+        if (plan) storePlanElement(low, b, plan, at, c);
+        else b.emit(store(at, c));
+    });
+    return a;
+}
+
+/** `vectorPush`: appends through a replaceable lens, updating the vector header in place. */
+function pushLens({ low, b, a, c, argLayouts }: NativeCall): I {
+    const vector = b.save(call('lens_get', a));
+    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!));
+    appendVectorElement(b, vector, plan, (at) => {
+        if (plan) storePlanElement(low, b, plan, at, c);
+        else b.emit(store(at, c));
+    });
+    return unit;
 }
 
 /** `[:reverse:]`: turns a vector that its caller gives up round, where it is. */
@@ -572,7 +619,7 @@ function reverse({ low, b, a, result }: NativeCall): I {
     return a;
 }
 
-/** `[:pop:]`: takes the last element out of the vector that a lens is of, which has one. */
+/** `[:pop:]` and `vectorTakeLast`: takes the last element out of the focused vector. */
 function pop({ low, b, a, argLayouts }: NativeCall): I {
     const vector = b.save(call('lens_get', a));
     const plan = vectorPlan(low, endpoint(low, argLayouts[0]!));
@@ -581,6 +628,66 @@ function pop({ low, b, a, argLayouts }: NativeCall): I {
         add(load(vector), op('i32.mul', load(vector, 4), i32(plan?.stride ?? 4))),
     );
     return plan ? materializePlanElement(low, b, plan, address) : load(address);
+}
+
+/** Moves one element of a vector at `from` to `to`, shifting those between by one. */
+export function moveVectorElements(
+    low: WasmLowering,
+    b: Builder,
+    header: I,
+    from: I,
+    to: I,
+    stride: number,
+): void {
+    const data = b.save(load(header));
+    const i = b.save(op('i32.wrap_i64', from)),
+        j = b.save(op('i32.wrap_i64', to));
+    low.moveScratchBytes = Math.max(low.moveScratchBytes, stride);
+    const scratch = global('vector_move_scratch');
+    const at = (index: I) => add(data, elementBytes(index, stride));
+    b.emit(
+        iff(
+            op('i32.ne', i, j),
+            b.into(() => {
+                b.emit(ins('memory.copy', [scratch, at(i), i32(stride)]));
+                b.emit(
+                    iff(
+                        op('i32.lt_u', i, j),
+                        b.into(() => {
+                            b.emit(
+                                ins('memory.copy', [
+                                    at(i),
+                                    at(add(i, i32(1))),
+                                    elementBytes(op('i32.sub', j, i), stride),
+                                ]),
+                            );
+                        }),
+                        b.into(() => {
+                            b.emit(
+                                ins('memory.copy', [
+                                    at(add(j, i32(1))),
+                                    at(j),
+                                    elementBytes(op('i32.sub', i, j), stride),
+                                ]),
+                            );
+                        }),
+                    ),
+                );
+                b.emit(ins('memory.copy', [at(j), scratch, i32(stride)]));
+            }),
+        ),
+    );
+}
+
+/** `vectorMove`: moves the element at `from` to `to`, shifting those between by one. */
+function moveLens({ low, b, a, args, argLayouts }: NativeCall): I {
+    const from = scalarRead(low, argLayouts[1]!, args[1]!),
+        to = scalarRead(low, argLayouts[2]!, args[2]!);
+    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!)),
+        stride = plan?.stride ?? 4;
+    const vector = b.save(call('lens_get', a));
+    moveVectorElements(low, b, vector, from, to, stride);
+    return unit;
 }
 
 /** Exchanges the elements at two addresses. */
@@ -632,7 +739,7 @@ function array({ low, b, a, x, c, argLayouts, result, checked }: NativeCall): I 
         each(b, n, (k) =>
             b.emit(store(add(data, op('i32.mul', k, i32(4))), call(clone(low, argLayouts[1]), c))),
         );
-    return b.words([data, n]);
+    return vectorHeader(b, data, n);
 }
 
 function size({ box, a }: NativeCall): I {
@@ -704,8 +811,9 @@ function slice(n: NativeCall): I {
     });
     const plan = vectorPlan(low, endpoint(low, argLayouts[0]!)),
         stride = plan?.stride ?? 4;
+    const viewLength = b.save(op('i32.wrap_i64', op('i64.sub', y, x)));
     const at = op('i32.mul', op('i32.wrap_i64', x), i32(stride));
-    return b.own(b.words([add(load(vector), at), op('i32.wrap_i64', op('i64.sub', y, x))]));
+    return b.own(vectorHeader(b, add(load(vector), at), viewLength));
 }
 
 function dup({ low, result, a }: NativeCall): I {
@@ -1138,10 +1246,13 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['stringSplit', boxed(stringSplit)],
     ['stringJoin', boxed(stringJoin)],
     ['stringStripPrefix', boxed(stringStripPrefix)],
-    ['[::]', boxed(({ b }) => b.words([i32(0), i32(0)]))],
+    ['[::]', boxed(({ b }) => b.words([i32(0), i32(0), i32(0)]))],
     ['[:push:]', boxed(push)],
     ['[:reverse:]', boxed(reverse)],
     ['[:pop:]', boxed(pop)],
+    ['vectorPush', boxed(pushLens)],
+    ['vectorTakeLast', boxed(pop)],
+    ['vectorMove', boxed(moveLens)],
     ['array', boxed(array)],
     ['size', boxed(size)],
     ['[]', boxed(index)],

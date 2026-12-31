@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: phases 1–4 complete; later phases not started.
+Status: phases 1–5 complete; later phases not started.
 
 ## Goal
 
@@ -148,7 +148,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Cover native values too (`let f = Vector.push`), in `native-wrappers.ts`.
 - Tests: the phase 3 tests on C and Go, with leak counters for string and linear elements.
 
-### Phase 5: direct Wasm (complex)
+### Phase 5: direct Wasm (complex) — complete
 
 - Change the header to `{data, length, capacity}`: construction, `array`, `slice` (capacity equals
   length), clone, the wire bridge, `loader.ts` and `boundary.ts`.

@@ -127,6 +127,11 @@ export class Builder {
     }
 }
 
+/** A vector value: pointer to the element buffer, length and capacity. */
+export function vectorHeader(b: Builder, data: I, length: I, capacity: I = length): I {
+    return b.words([data, length, capacity]);
+}
+
 /** `block end { loop label { body } }`: `br end` leaves the loop, and `br label` runs it again. */
 export function blockLoop(b: Builder, end: string, label: string, body: I[]): void {
     b.emit({

@@ -50,12 +50,19 @@ function addConstantReaders(low: WasmLowering): void {
  * constants, which are made before any run.
  */
 function addArena(low: WasmLowering): I {
-    const arenaStart = Math.ceil(low.dataEnd / 8) * 8;
+    const scratchStart = Math.ceil(low.dataEnd / 8) * 8;
+    const arenaStart = scratchStart + low.moveScratchBytes;
     if (arenaStart >= low.maxPages * 65536)
         throw new BackendDiagnostic(
             'wasm-static-data-too-large',
             'Static data exceeds the memory limit',
         );
+    if (low.moveScratchBytes)
+        low.module.globals.push({
+            name: 'vector_move_scratch',
+            value: scratchStart,
+            mutable: false,
+        });
     low.module.memory.min = Math.max(1, Math.ceil(arenaStart / 65536));
     low.module.globals.find((g) => g.name === 'heap')!.value = arenaStart;
     if (!low.constants.length) return i32(arenaStart);

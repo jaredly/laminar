@@ -104,6 +104,8 @@ export type WasmLowering = {
     readonly constants: { reader: string; build: string; pool: string }[];
     /** Private inline element storage plans, selected per whole program before lowering. */
     storagePlans: Map<string, StoragePlan>;
+    /** Bytes reserved in static memory for `vectorMove`'s held element copy. */
+    moveScratchBytes: number;
 };
 
 /** The helpers for one wire type. A missing name is made the first time the helper is needed. */
@@ -408,6 +410,7 @@ export function startModule(
         bridges: new Map(),
         constants: [],
         storagePlans: new Map(),
+        moveScratchBytes: 0,
     };
 }
 

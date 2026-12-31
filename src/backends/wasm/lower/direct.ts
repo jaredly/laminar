@@ -5,6 +5,9 @@ import {
     directIndexCall,
     directSizeCall,
     directSwapElementsCall,
+    directVectorMoveCall,
+    directVectorPushCall,
+    directVectorTakeLastCall,
     nativeCallName,
     scalarReaderCall,
     sameLayout,
@@ -31,6 +34,7 @@ import {
     type ScalarValue,
 } from './state.ts';
 import {
+    elementBytes,
     loadStorageField,
     planFieldPath,
     storeStorageField,
@@ -38,6 +42,7 @@ import {
     type StorageField,
     type StoragePlan,
 } from './storage.ts';
+import { appendVectorElement, moveVectorElements } from './natives.ts';
 import { disposer } from './values.ts';
 
 type CallInstruction = Extract<ConcreteInstruction, { op: 'native' | 'invoke' }>;
@@ -173,6 +178,12 @@ export function lowerDirectCall(f: FunctionState, i: CallInstruction): LoweredVa
     if (name === 'size' && directSizeCall(f.low, i, layoutOf)) return lowerDirectSize(f, i);
     if (name === 'swapElements' && directSwapElementsCall(f.low, i, layoutOf))
         return lowerDirectSwapElements(f, i);
+    if (name === 'vectorPush' && directVectorPushCall(f.low, i, layoutOf))
+        return lowerDirectVectorPush(f, i);
+    if (name === 'vectorTakeLast' && directVectorTakeLastCall(f.low, i, layoutOf))
+        return lowerDirectVectorTakeLast(f, i);
+    if (name === 'vectorMove' && directVectorMoveCall(f.low, i, layoutOf))
+        return lowerDirectVectorMove(f, i);
     return undefined;
 }
 
@@ -313,6 +324,69 @@ function lowerVectorFieldReader(
     const result = b.save(readField(), field.type);
     finishAll(f, adapters);
     return scalarValue(i.out.layout, field.type, result);
+}
+
+function lowerDirectVectorPush(f: FunctionState, i: CallInstruction): LoweredValue {
+    const { low, b } = f;
+    const check = directVectorPushCall(low, i, layoutsOf(f));
+    if (!check) return unsupported('Invalid direct vectorPush plan');
+    const lens = lensOf(value(f, i.args[0]!), 'vectorPush lens');
+    const header = b.save(call('lens_get', lens.pointer));
+    const plan = vectorPlan(low, check.vector);
+    const input = value(f, i.args[1]!);
+    appendVectorElement(b, header, plan, (at) => {
+        if (plan) writeInlineElement(f, plan, at, input);
+        else b.emit(store(at, pointerWord(f, input, 'vector push value')));
+    });
+    finishAll(f, adaptersOf(f, i));
+    return unitValue();
+}
+
+function lowerDirectVectorTakeLast(f: FunctionState, i: CallInstruction): LoweredValue {
+    const { low, b } = f;
+    const check = directVectorTakeLastCall(low, i, layoutsOf(f));
+    if (!check) return unsupported('Invalid direct vectorTakeLast plan');
+    const lens = lensOf(value(f, i.args[0]!), 'vectorTakeLast lens');
+    const header = b.save(call('lens_get', lens.pointer));
+    const plan = vectorPlan(low, check.vector);
+    const stride = plan?.stride ?? 4;
+    const length = b.save(op('i32.sub', load(header, 4), i32(1)));
+    b.emit(store(header, length, 4));
+    const address = b.save(add(load(header), elementBytes(length, stride)));
+    const adapters = adaptersOf(f, i);
+    if (!plan) {
+        const pointer = b.save(load(address));
+        finishAll(f, adapters);
+        return boxedValue(i.out.layout, pointer);
+    }
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        const raw = b.save(loadStorageField(field, address), field.type);
+        finishAll(f, adapters);
+        return scalarValue(i.out.layout, field.type, raw);
+    }
+    if (f.inlineValues.has(i.out.id)) {
+        const fields = inlineFieldsFrom(f, plan, address);
+        finishAll(f, adapters);
+        return inlineValue(i.out.layout, plan, fields);
+    }
+    const pointer = b.save(materializeInline(f, plan, address));
+    finishAll(f, adapters);
+    return boxedValue(i.out.layout, pointer);
+}
+
+function lowerDirectVectorMove(f: FunctionState, i: CallInstruction): LoweredValue {
+    const { low, b } = f;
+    const check = directVectorMoveCall(low, i, layoutsOf(f));
+    if (!check) return unsupported('Invalid direct vectorMove plan');
+    const from = b.save(readScalar(f, value(f, i.args[1]!), 'vector move from'), 'i64');
+    const to = b.save(readScalar(f, value(f, i.args[2]!), 'vector move to'), 'i64');
+    const lens = lensOf(value(f, i.args[0]!), 'vectorMove lens');
+    const header = b.save(call('lens_get', lens.pointer));
+    const plan = vectorPlan(low, check.vector);
+    moveVectorElements(low, b, header, from, to, plan?.stride ?? 4);
+    finishAll(f, adaptersOf(f, i));
+    return unitValue();
 }
 
 function lowerDirectSize(f: FunctionState, i: CallInstruction): LoweredValue {
