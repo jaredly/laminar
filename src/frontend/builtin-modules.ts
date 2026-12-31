@@ -8,6 +8,8 @@ import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
 import { nativeDefinition } from '../definition-names.ts';
 import { listMemberSpellings } from './list-library.ts';
+import { mapMemberSpellings } from './map-library.ts';
+import { setMemberSpellings } from './set-library.ts';
 import { charMemberSpellings } from './char-library.ts';
 import { numberMemberSpellings } from './number-library.ts';
 import { walkerMemberSpellings } from './walker-library.ts';
@@ -113,6 +115,8 @@ let sourceNames: ReadonlySet<string> | undefined;
  */
 export function builtinSourceNames(): ReadonlySet<string> {
     sourceNames ??= new Set([
+        ...mapMemberSpellings,
+        ...setMemberSpellings,
         ...listMemberSpellings,
         ...charMemberSpellings,
         ...numberMemberSpellings,

@@ -175,7 +175,7 @@ Status: complete.
   rejection of non-Hashable keys and invalid copies/drops. Verify `bun run laminar check` and
   reference runs for qualified calls.
 
-### Phase 3: Bundled collection members and method ergonomics (simple)
+### Phase 3: Bundled collection members and method ergonomics (simple) — complete
 
 - Add `src/frontend/map-library.ts` and `src/frontend/set-library.ts` beside
   `list-library.ts`, with stable module identities `laminar:map` and `laminar:set`. Implement

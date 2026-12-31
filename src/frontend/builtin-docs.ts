@@ -100,6 +100,14 @@ const descriptions: Readonly<Record<string, string>> = {
     toU32: 'The `U32` equal to a whole number modulo its width.',
     toU64: 'The `U64` equal to a whole number modulo its width.',
     not: 'Boolean negation.',
+    'Map.isEmpty': 'Whether the map contains no entries.',
+    'Map.getOr': 'Copies the value for the key, or returns the supplied default when absent.',
+    'Map.fromList': 'Builds a map from pairs, keeping the last value for each key.',
+    'Set.isEmpty': 'Whether the set contains no keys.',
+    'Set.fromList': 'Builds a set from a list, ignoring duplicate keys.',
+    'Set.union': 'Builds a set containing keys from either input.',
+    'Set.intersection': 'Builds a set containing keys present in both inputs.',
+    'Set.difference': 'Builds a set containing keys in the first input and absent from the second.',
     ...Object.fromEntries(
         walkerMemberSpellings.map((name) => {
             const [owner, member] = name.split('.');
