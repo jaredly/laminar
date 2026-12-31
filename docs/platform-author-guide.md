@@ -2258,8 +2258,8 @@ session, including that a `display` or `fps` edit keeps the game's `State`.
 ## A 2D game platform (C first)
 
 [`examples/platforms/game-2d`](../examples/platforms/game-2d/Readme.md) (`local:game-2d`) is a
-small game platform: one fixed window, hosted shape draw calls, per-frame mouse and keyboard
-input, and a host-owned frame loop whose state is mutated in place through a lens. Its first
+small game platform: one fixed window, hosted shape draw calls, per-frame mouse, keyboard and
+touch input, and a host-owned frame loop whose state is mutated in place through a lens. Its first
 adapter is `c-native`, backed by SDL2, which is declared as a pkg-config module; the contract is
 library-neutral, so Go and browser adapters can follow without changing applications. The plan is
 [2D game platform](done/2d-game-platform.md).
@@ -2281,8 +2281,26 @@ requires {
 exposes [Draw, Input, Driver]
 ```
 
-`touch` is one of `Input.TouchMode.Off`, `Input.TouchMode.Keys(List(String))` (the keys the
-platform-drawn touch UI should show) or `Input.TouchMode.Native`.
+`touch` is a required value requirement and one of three modes:
+
+- `Input.TouchMode.Off` ignores touches (`apps/empty.lm`).
+- `Input.TouchMode.Keys(List(String))` has the browser host draw one accessible `<button>` per
+  listed key below the canvas. The list names only the keys the touch UI should show, not every
+  key the game understands. A button press feeds the ordinary key lists, so the app's `step` does
+  not change; physical and virtual keys are separate sources whose held keys are unioned, so
+  releasing one never releases the other. The bar appears on coarse-pointer devices or after the
+  first touch/pen contact, wraps on narrow screens, gives each button an accessible name and at
+  least a 44 CSS-pixel target, captures its pointer, and releases on pointer up, cancel, lost
+  capture, blur, a new operation or unmount. Two fingers on one button are tracked separately
+  (`apps/pong.lm` uses `Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])`).
+- `Input.TouchMode.Native` sends raw touch contacts to the app and suppresses browser gestures
+  and compatibility mouse events on the `touch-action: none` canvas. Only touch and pen pointers
+  enter this path; the mouse keeps its existing fields. Each pointer is captured on down so a
+  drag continues outside the canvas with logical-pixel coordinates, which may therefore be
+  outside `0..width` or `0..height`. Pointer up releases that contact; pointer cancel, lost
+  pointer capture, window blur, visibility loss and operation reset release every active contact
+  so the next frame still reports the release in `touchesReleased` (`apps/asteroids.lm` uses this
+  for a left-side steering drag and **THRUST** / **FIRE** regions).
 
 - **Repeatable entries, host-owned loop.** The platform exports three wrappers:
   `platformConfig(): Driver.Config`, `platformStart(): (State, Bool)` and
@@ -2321,13 +2339,24 @@ platform-drawn touch UI should show) or `Input.TouchMode.Native`.
   quads and triangles as geometry or three outline lines.
 - **Input is one nominal record per frame.** Fields are `dt`, `time`, `width`, `height`, `mouseX`,
   `mouseY`, `mouseDown`, `mousePressed`, `mouseReleased`, `keysDown`, `keysPressed`,
-  `keysReleased`, `wheel` and `quit`. Held state is `*Down`; `*Pressed`/`*Released` are the events
-  received since the previous frame in arrival order (auto-repeat is a separate press). Key names
-  follow browser `KeyboardEvent.key` spellings (named keys and the typed character, including
-  `" "`); mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears held keys and
-  buttons. `Input` exposes list predicates `held`, `pressed`, `released`, `mouseHeld`,
-  `buttonPressed` and `buttonReleased` (the mouse event helpers avoid the `mousePressed` and
-  `mouseReleased` field names). An application reads a field as `input.dt`, or takes several with
+  `keysReleased`, `touchesDown`, `touchesPressed`, `touchesReleased`, `wheel` and `quit`. Held
+  state is `*Down`; `*Pressed`/`*Released` are the events received since the previous frame in
+  arrival order (auto-repeat is a separate press). Key names follow browser `KeyboardEvent.key`
+  spellings (named keys and the typed character, including `" "`); mouse buttons are `"left"`,
+  `"right"` and `"middle"`. Focus loss clears held keys, buttons and touches. `Input` exposes list
+  predicates `held`, `pressed`, `released`, `mouseHeld`, `buttonPressed` and `buttonReleased` (the
+  mouse event helpers avoid the `mousePressed` and `mouseReleased` field names). Touch contacts
+  are `Input.Touch = {id: Int, x: Float, y: Float}`: `id` is the host's pointer id and stays the
+  same for one contact, while `x`/`y` are logical canvas pixels like the mouse coordinates and
+  may lie outside `0..width` / `0..height` during a captured drag. `touchesDown` holds active
+  contacts at their current positions; `touchesPressed` and `touchesReleased` hold the contacts
+  whose press or release arrived since the previous frame. A released touch carries its last
+  position, and a tap that starts and ends between two frames appears in both `touchesPressed`
+  and `touchesReleased` while absent from `touchesDown`. The order of `touchesDown` is
+  unspecified; find contacts by id with `Input.findTouch(touches, id)`,
+  `Input.touchDown(input, id)`, `Input.touchPressed(input, id)` or
+  `Input.touchReleased(input, id)`, which return `Option(Touch)`. Hosts without touch supply
+  empty lists. An application reads a field as `input.dt`, or takes several with
   `let {dt, mouseY} = input`. `dt` is measured and 0 on frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.
 - **Declared native libraries ride on `pkgConfig`.** The adapter's assembly table includes
   `"pkgConfig": ["sdl2"]`; the assembler resolves module versions, cflags and libs through
@@ -2342,7 +2371,9 @@ platform-drawn touch UI should show) or `Input.TouchMode.Native`.
   alpha omitted), and the host prints one line per presented frame: `frame <n> done=<0|1> |
   <entries>` with entries joined by `"; "`. The script has one whitespace-separated token line per
   frame after frame 0 (a blank line means no events): `keydown:<name>`, `keyup:<name>`,
-  `mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`, `quit`. The same
+  `mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`,
+  `touchdown:<id>,<x>,<y>`, `touchmove:<id>,<x>,<y>`, `touchup:<id>`, `touchcancel:<id>`,
+  `quit`. The same
   input-transition functions and draw helpers serve window and scripted modes, so both exercise
   the same hosted-operation path.
 
@@ -2353,8 +2384,11 @@ lens across frames (keys and mouse), draw-call order and the skip rule (includin
 values), `done` and scripted `quit` exiting 0 on the rendered frame, a fatal trap application
 exiting 70, and a window-mode smoke when a display exists. The build/run cases skip with a visible
 `UNAVAILABLE` report when clang, pkg-config or SDL2 is missing; the contract diagnostics always
-run. `apps/pong.lm` is the example game (arrow keys or a/d/w/s for the left paddle, the mouse for
-the right, first to 5).
+run. `test/platforms/game-2d-input.test.ts` and `test/platforms/game-2d-pointer.test.ts` are the
+pure virtual-key and touch-pointer tests, and `test/platforms/game-2d-browser.test.ts` checks the
+touch-emulated browser view and layout. `apps/pong.lm` is the virtual-key example (arrow keys or
+a/d/w/s for the left paddle, the mouse for the right, first to 5) and uses
+`Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])`; `apps/asteroids.lm` uses `Input.TouchMode.Native`.
 
 ## Browser playground support
 

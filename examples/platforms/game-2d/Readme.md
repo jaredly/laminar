@@ -8,6 +8,7 @@ in a canvas preview on the Reference interpreter, TypeScript, and Direct Wasm ba
 
 - Plan: [A 2D game platform (C first)](../../../docs/done/2d-game-platform.md)
 - Plan: [game-2d on direct Wasm in the web editor](../../../docs/done/game-2d-wasm-playground.md)
+- Plan: [Touch controls for game-2d in the web playground](../../../docs/done/game-2d-touch-controls.md)
 - Author guide: [A 2D game platform (C first)](../../../docs/platform-author-guide.md#a-2d-game-platform-c-first)
 
 ## Contract
@@ -115,6 +116,35 @@ example picker, and press **Run** with the TypeScript, Reference interpreter, or
 backend. The **2D game** pane displays the canvas. Click it or use **Focus game** to send it
 keyboard input. **Close game** delivers `quit` to the application, which draws its final frame
 before exiting. At `fps = 0`, the browser advances the game on each available animation frame.
+On narrow or short screens the canvas fits the pane above the status strip and touch controls,
+shrinking in both width and height while keeping its 3:2 aspect ratio.
+
+### Touch controls
+
+Every app declares its required `touch :: Input.TouchMode` value, choosing one of three modes:
+
+- `Input.TouchMode.Off` ignores touches. `apps/empty.lm` uses it.
+- `Input.TouchMode.Keys(List(String))` shows one accessible `<button>` per listed key in a bar
+  directly below the canvas. The listed keys are the ones the touch UI should show, not every key
+  the game understands. Pressing a button feeds the normal `keysDown`/`keysPressed`/`keysReleased`
+  input, so the app's `step` is unchanged. `apps/pong.lm` uses
+  `Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])`. The bar appears on coarse-pointer devices or
+  after the first touch/pen contact and wraps on narrow screens. Buttons are at least 44 CSS
+  pixels, prevent the default pointer action, capture each pointer, and release held keys on
+  pointer up, cancel, lost capture, blur, a new operation or unmount. Two fingers on one button
+  are tracked by pointer id; physical and virtual keys are separate sources whose held keys are
+  unioned, so releasing one does not release the other.
+- `Input.TouchMode.Native` delivers raw touch contacts to the app and suppresses the browser's
+  touch gestures and compatibility mouse events on the `touch-action: none` canvas.
+  `apps/asteroids.lm` uses it for a left-side vertical steering drag and **THRUST** / **FIRE**
+  regions on the right.
+
+In `Native` mode only touch and pen pointers enter the touch path; the mouse stays on the mouse
+fields. The browser captures each pointer on down, so a drag keeps reporting logical-pixel
+coordinates even outside the canvas (values may therefore be outside `0..width` or `0..height`).
+Pointer up releases that contact. Pointer cancel, lost pointer capture, window blur, visibility
+loss and operation reset release every active contact, so the next frame still reports the
+missing contact in `touchesReleased` even when the browser never delivers pointer up.
 
 On Direct Wasm the application runs through the `wasm-direct-browser` adapter, which calls
 `platformPlayStart` and `platformPlayFrame` once per frame and keeps `State` as data between
@@ -149,10 +179,14 @@ the host without extra flags.
 ## Apps and controls
 
 - `apps/pong.lm`: two paddles, a ball scoring points, and `done` when a player reaches 5. The left
-  paddle moves with **ArrowUp/ArrowDown**, **a/d**, or **w/s**; the right paddle follows the mouse
+  paddle moves with **ArrowUp/ArrowDown**, **a/d**, or **w/s**, or the platform-drawn touch buttons
+  from `Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])`; the right paddle follows the mouse
   Y position. The two scores are drawn with `Draw.text` and measured with `Draw.textWidth`.
   Closing the window or setting `quit` renders that frame and exits 0.
-- `apps/asteroids.lm`: asteroids with flocking space-boids, and a stress test. **ArrowLeft/ArrowRight**
+- `apps/asteroids.lm`: asteroids with flocking space-boids, and a stress test. On touch devices it
+  uses `Input.TouchMode.Native`: drag vertically on the left side to steer, hold **THRUST** on the
+  upper right or **FIRE** on the lower right (three fingers can steer, thrust and fire together),
+  and tap to restart after game over. With a keyboard or mouse, **ArrowLeft/ArrowRight**
   (or **a/d**) turn, **ArrowUp** (or **w**) thrusts, **space** or the left mouse button fires,
   **Enter** restarts after the game ends and **Escape** quits. Shooting asteroids scores; each one
   destroyed gives birth to a clump of boids, which flock and steer around the asteroids, and
@@ -170,15 +204,29 @@ the host without extra flags.
 ## Input
 
 `Input` is one nominal record per frame: `dt`, `time`, `width`, `height`, `mouseX`, `mouseY`,
-`mouseDown`, `mousePressed`, `mouseReleased`, `keysDown`, `keysPressed`, `keysReleased`, `wheel`,
-`quit`. `*Down` lists are held state; `*Pressed` and `*Released` are the events received since the
-previous frame in arrival order (auto-repeat is a separate press). Key names follow browser
-`KeyboardEvent.key`: named keys (`ArrowUp`, `Escape`, `Enter`, `Tab`, ...) and the typed character
-otherwise, including `" "`. Mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears
-held keys and buttons so nothing sticks. The `Input` predicates are `Input.held(input, key)`,
-`Input.pressed`, `Input.released`, `Input.mouseHeld`, `Input.buttonPressed` and
-`Input.buttonReleased` (the mouse event helpers are named `button*` to avoid colliding with the
-record's `mousePressed`/`mouseReleased` fields). `wheel` accumulates this frame's vertical deltas.
+`mouseDown`, `mousePressed`, `mouseReleased`, `keysDown`, `keysPressed`, `keysReleased`,
+`touchesDown`, `touchesPressed`, `touchesReleased`, `wheel`, `quit`. `*Down` lists are held state;
+`*Pressed` and `*Released` are the events received since the previous frame in arrival order
+(auto-repeat is a separate press). Key names follow browser `KeyboardEvent.key`: named keys
+(`ArrowUp`, `Escape`, `Enter`, `Tab`, ...) and the typed character otherwise, including `" "`.
+Mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears held keys and buttons so
+nothing sticks. The `Input` predicates are `Input.held(input, key)`, `Input.pressed`,
+`Input.released`, `Input.mouseHeld`, `Input.buttonPressed` and `Input.buttonReleased` (the mouse
+event helpers are named `button*` to avoid colliding with the record's
+`mousePressed`/`mouseReleased` fields). `wheel` accumulates this frame's vertical deltas.
+
+Each touch contact is `Input.Touch = {id: Int, x: Float, y: Float}`: `id` is the host's pointer id
+and stays the same for one contact, and `x`/`y` are logical canvas pixels like the mouse
+coordinates, possibly outside the canvas while a captured drag continues past its edge.
+`touchesDown` holds every active contact at its current position; `touchesPressed` and
+`touchesReleased` are the contacts whose press or release arrived since the previous frame. A
+released touch carries its last position, and a tap that starts and ends between two frames
+appears in both `touchesPressed` and `touchesReleased` while absent from `touchesDown`. The order
+of `touchesDown` is unspecified, so look contacts up by id with `Input.findTouch(touches, id)`,
+`Input.touchDown(input, id)`, `Input.touchPressed(input, id)` or
+`Input.touchReleased(input, id)` (each returns `Option(Touch)`). Hosts without touch supply empty
+lists; the C host does, and its headless script accepts `touchdown:<id>,<x>,<y>`,
+`touchmove:<id>,<x>,<y>`, `touchup:<id>` and `touchcancel:<id>`.
 
 ## Draw semantics
 
@@ -223,7 +271,9 @@ bun run laminar run examples/platforms/game-2d/apps/pong.lm -- --headless --scri
 
 The script has one line per frame after frame 0 (a blank line means no events; EOF acts as a blank
 line). Tokens are whitespace-separated and applied in order: `keydown:<name>`, `keyup:<name>`,
-`mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`, `quit`. Headless mode
+`mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`,
+`touchdown:<id>,<x>,<y>`, `touchmove:<id>,<x>,<y>`, `touchup:<id>`, `touchcancel:<id>`, `quit`.
+Headless mode
 pins `dt = 1/fps` and `time = frame/fps` for determinism; frame 0 has no `Input`, since it only draws what `init` gives.
 
 Frame line: `frame <n> done=<0|1> | <entries>`, where entries are joined by `"; "` in call order
@@ -256,11 +306,11 @@ host init, usage or script error.
 | --- | --- |
 | `platform/platform.lm` | The contract: `State`, value requirements, `init`, `step`, `draw`, `done`. |
 | `platform/Draw.lm` | `Draw` effect, `Color`, six hosted operations, `textWidth` and pure color helpers. |
-| `platform/Input.lm` | The `Input` record and list predicates. |
+| `platform/Input.lm` | The `Input` record, `TouchMode`, `Touch`, list predicates and touch lookups. |
 | `platform/Driver.lm` | `Config`, and `start` and `step`, which draw a frame and say whether it is the last. |
 | `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep`, the by-value `platformPlayStart`/`platformPlayFrame` wrappers, and `platformPlayBrowser`. |
 | `platform/platform.json` | Inventory, entries, `linkImports`, and two adapters: `c-native` (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`) and `wasm-direct-browser` (repeatable, by-value entries, `maxMemoryPages: 8192`). |
-| `platform/host/browser/` | Web editor host, canvas rendering, input, and the Direct Wasm frame driver. |
+| `platform/host/browser/` | Web editor host, canvas rendering, keyboard/mouse/virtual-key input, touch pointer tracking, and the Direct Wasm frame driver. |
 | `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
 | `apps/pong.lm` | The example game. |
 | `apps/empty.lm` | Minimal smoke app. |

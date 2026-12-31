@@ -1,6 +1,6 @@
 # Touch controls for game-2d in the web playground
 
-Status: proposed (2026-12-30). Written against main `4fa6e6b2`.
+Status: complete (2026-12-30). Written against main `4fa6e6b2`.
 
 ## Outcome
 
@@ -223,6 +223,8 @@ Status: complete.
   `Input.Native`.
 
 ### 6. Presentation, docs and final checks (simple)
+
+Status: complete.
 
 - Fit the game canvas and the virtual button bar inside the platform pane on narrow and short
   screens: the canvas should shrink to the available width *and* height while keeping 3:2, so

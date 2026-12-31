@@ -100,6 +100,40 @@
     white-space: pre;
     overflow-wrap: normal;
 }
+/* The game canvas keeps its natural size on desktop and centers when narrower than the pane. */
+.platform-console.game-view .game-canvas-frame {
+    display: flex;
+    justify-content: center;
+    flex: none;
+    min-height: 0;
+    max-width: 100%;
+}
+.platform-console.game-view .game-canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    flex: none;
+}
+.platform-console.game-view .game-canvas-touch {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+/* Narrow or short screens give the canvas the space above the status and touch controls, so it
+   shrinks to fit both width and height while keeping its intrinsic aspect ratio. */
+@media (max-width: 900px), (max-height: 640px) {
+    .platform-console.game-view .game-canvas-frame {
+        flex: 1 1 0;
+        align-items: center;
+        width: 100%;
+        min-height: 0;
+        overflow: hidden;
+    }
+    .platform-console.game-view .game-canvas {
+        width: auto;
+        max-height: 100%;
+    }
+}
 /* Platform-drawn virtual keys sit directly below the game canvas. */
 .platform-console .game-touch-controls {
     display: flex;

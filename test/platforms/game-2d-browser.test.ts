@@ -1,4 +1,4 @@
-// Phases 2 and 4 of docs/plans/game-2d-touch-controls.md, in a real touch-emulated browser:
+// Touch controls (docs/done/game-2d-touch-controls.md) in a real touch-emulated browser:
 // Pong's platform-drawn virtual keys render as accessible buttons below the canvas, holding ▲
 // moves the left paddle, releasing it stops the paddle, and touching the controls or the
 // Keys-mode canvas produces no mouse button events. A Native-mode app receives canvas touches

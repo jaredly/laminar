@@ -266,7 +266,7 @@ function GameView({
 
     return (
         <div
-            className="platform-console"
+            className="platform-console game-view"
             onPointerDownCapture={revealFromPointer}
             onPointerMoveCapture={revealFromPointer}
         >
@@ -293,59 +293,53 @@ function GameView({
                 )}
             </ConsoleStatus>
             {config && (
-                <canvas
-                    ref={canvas}
-                    width={config.width}
-                    height={config.height}
-                    style={{
-                        display: 'block',
-                        alignSelf: 'center',
-                        maxWidth: '100%',
-                        height: 'auto',
-                        flexShrink: 0,
-                        touchAction: keysMode || nativeMode ? 'none' : undefined,
-                        userSelect: keysMode || nativeMode ? 'none' : undefined,
-                    }}
-                    tabIndex={0}
-                    aria-label={config.title ? `${config.title} game screen` : 'Game screen'}
-                    data-platform-focus=""
-                    onBlur={clearHeld}
-                    onContextMenu={(event) => {
-                        if (active) event.preventDefault();
-                    }}
-                    onMouseMove={(event) => {
-                        if (active && !touchGeneratedMouse(event)) updateMouse(event);
-                    }}
-                    onMouseUp={(event) => {
-                        if (active && !touchGeneratedMouse(event)) updateMouse(event);
-                    }}
-                    onMouseDown={(event) => {
-                        if (!active || touchGeneratedMouse(event)) return;
-                        event.currentTarget.focus({ preventScroll: true });
-                        updateMouse(event);
-                        const button = mouseButtonFor(event.button);
-                        if (!button) return;
-                        input.current.mouseDown(button);
-                    }}
-                    onKeyDown={(event) => {
-                        if (
-                            !active ||
-                            event.nativeEvent.isComposing ||
-                            event.metaKey ||
-                            event.ctrlKey
-                        )
-                            return;
-                        if (suppressDefault(event.key)) event.preventDefault();
-                        event.stopPropagation();
-                        input.current.keyDown(event.code || event.key, event.key);
-                    }}
-                    onKeyUp={(event) => {
-                        if (!active || event.nativeEvent.isComposing) return;
-                        if (suppressDefault(event.key)) event.preventDefault();
-                        event.stopPropagation();
-                        input.current.keyUp(event.code || event.key);
-                    }}
-                />
+                <div className="game-canvas-frame">
+                    <canvas
+                        ref={canvas}
+                        className={`game-canvas${keysMode || nativeMode ? ' game-canvas-touch' : ''}`}
+                        width={config.width}
+                        height={config.height}
+                        tabIndex={0}
+                        aria-label={config.title ? `${config.title} game screen` : 'Game screen'}
+                        data-platform-focus=""
+                        onBlur={clearHeld}
+                        onContextMenu={(event) => {
+                            if (active) event.preventDefault();
+                        }}
+                        onMouseMove={(event) => {
+                            if (active && !touchGeneratedMouse(event)) updateMouse(event);
+                        }}
+                        onMouseUp={(event) => {
+                            if (active && !touchGeneratedMouse(event)) updateMouse(event);
+                        }}
+                        onMouseDown={(event) => {
+                            if (!active || touchGeneratedMouse(event)) return;
+                            event.currentTarget.focus({ preventScroll: true });
+                            updateMouse(event);
+                            const button = mouseButtonFor(event.button);
+                            if (!button) return;
+                            input.current.mouseDown(button);
+                        }}
+                        onKeyDown={(event) => {
+                            if (
+                                !active ||
+                                event.nativeEvent.isComposing ||
+                                event.metaKey ||
+                                event.ctrlKey
+                            )
+                                return;
+                            if (suppressDefault(event.key)) event.preventDefault();
+                            event.stopPropagation();
+                            input.current.keyDown(event.code || event.key, event.key);
+                        }}
+                        onKeyUp={(event) => {
+                            if (!active || event.nativeEvent.isComposing) return;
+                            if (suppressDefault(event.key)) event.preventDefault();
+                            event.stopPropagation();
+                            input.current.keyUp(event.code || event.key);
+                        }}
+                    />
+                </div>
             )}
             {config && showTouchControls && touchKeys && (
                 <div className="game-touch-controls" role="group" aria-label="Touch controls">
