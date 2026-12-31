@@ -188,7 +188,7 @@ other C platforms can adopt `c-android` later.
 - Add the game-2d `c-android` adapter declaration to `platform.json` (initially pointing at a
   host that does not build until phase 3), keeping the existing desktop/browser adapters intact.
 
-### 2. Extract the shared SDL host core (simple)
+### 2. Extract the shared SDL host core (simple) - complete
 
 - Split `examples/platforms/game-2d/platform/host/c/main.c` into a platform-neutral C core and
   a desktop shell. The shared files (for example `platform/host/common/game_host.h` and

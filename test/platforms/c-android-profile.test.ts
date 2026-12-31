@@ -351,7 +351,7 @@ describe('c-android project check and emission', () => {
     });
 });
 
-it('declares game-2d c-android without removing the existing adapters', () => {
+it('declares game-2d c-android and the shared C host core without removing existing adapters', () => {
     const manifest = JSON.parse(
         readFileSync(join(repoRoot, 'examples/platforms/game-2d/platform/platform.json'), 'utf8'),
     );
@@ -359,11 +359,48 @@ it('declares game-2d c-android without removing the existing adapters', () => {
         abiVersion: 3,
         entryPolicy: 'repeatable',
         assembly: {
-            sources: ['host/android/main.c'],
-            sourceRoots: ['host/common'],
+            sources: ['host/android/main.c', 'host/common/game_host.c'],
+            sourceRoots: ['host/android', 'host/common'],
             androidLibraries: ['sdl2'],
         },
     });
-    expect(manifest.adapters['c-native']).toBeDefined();
+    expect(manifest.adapters['c-native']).toEqual({
+        abiVersion: 3,
+        entryPolicy: 'repeatable',
+        assembly: {
+            sources: ['host/c/main.c', 'host/common/game_host.c'],
+            sourceRoots: ['host/c', 'host/common'],
+            pkgConfig: ['sdl2'],
+        },
+    });
     expect(manifest.adapters['wasm-direct-browser']).toBeDefined();
+});
+
+it('stages the shared game-2d host core in c-native assembly', () => {
+    const app = join(repoRoot, 'examples/platforms/game-2d/apps/empty.lm');
+    const project = prepareProject({
+        file: app,
+        text: readFileSync(app, 'utf8'),
+        sourceId: app,
+        target: 'native',
+        typeErrors: 'strict',
+        writeGeneratedSources: false,
+        resolveTarget: () => contractCheckTarget('c-native'),
+    });
+    const paths = project.files.map((file) => file.path);
+    expect(paths).toContain('host/c/main.c');
+    expect(paths).toContain('host/common/game_host.c');
+    expect(paths).toContain('host/common/game_host.h');
+    const emitted = emitProject(project);
+    expect(emitted.recipe.profile).toBe('c-native');
+    if (emitted.recipe.profile === 'c-native') {
+        expect(emitted.recipe.module).toBe('host');
+        expect(emitted.recipe.sources).toContain('host/common/game_host.c');
+        expect(emitted.recipe.sourceRoots).toEqual([
+            'host/laminar_generated',
+            'host/c',
+            'host/common',
+        ]);
+        expect(emitted.recipe.includeRoots).toEqual(['host/laminar_generated']);
+    }
 });

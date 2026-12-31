@@ -8,14 +8,18 @@
         "c-native": {
             "abiVersion": 3,
             "entryPolicy": "repeatable",
-            "assembly": { "pkgConfig": ["sdl2"] }
+            "assembly": {
+                "sources": ["host/c/main.c", "host/common/game_host.c"],
+                "sourceRoots": ["host/c", "host/common"],
+                "pkgConfig": ["sdl2"]
+            }
         },
         "c-android": {
             "abiVersion": 3,
             "entryPolicy": "repeatable",
             "assembly": {
-                "sources": ["host/android/main.c"],
-                "sourceRoots": ["host/common"],
+                "sources": ["host/android/main.c", "host/common/game_host.c"],
+                "sourceRoots": ["host/android", "host/common"],
                 "androidLibraries": ["sdl2"]
             }
         },
