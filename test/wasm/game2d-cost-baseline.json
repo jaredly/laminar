@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "gates": {
     "maxMemoryPages": 8192,
-    "startMaxPages": 6,
-    "stressMaxPages": 160,
-    "steadyMaxPages": 160
+    "startMaxPages": 4,
+    "stressMaxPages": 139,
+    "steadyMaxPages": 139
   },
   "baseline": {
     "application": "examples/platforms/game-2d/apps/asteroids.lm",
@@ -31,14 +31,14 @@
     },
     "total": {
       "allocations": {
-        "entries": 717680,
-        "requestedBytes": 11836898,
-        "alignedBytes": 17710272,
+        "entries": 642600,
+        "requestedBytes": 9849810,
+        "alignedBytes": 15122544,
         "byCategory": {
           "scalarBox": {
-            "entries": 259281,
-            "requestedBytes": 2074248,
-            "alignedBytes": 4148496
+            "entries": 255281,
+            "requestedBytes": 2042248,
+            "alignedBytes": 4084496
           },
           "placeCell": {
             "entries": 5514,
@@ -46,29 +46,29 @@
             "alignedBytes": 88224
           },
           "lensDescriptor": {
-            "entries": 61633,
-            "requestedBytes": 1479192,
-            "alignedBytes": 1972256
+            "entries": 49633,
+            "requestedBytes": 1191192,
+            "alignedBytes": 1588256
           },
           "tuple": {
-            "entries": 140150,
-            "requestedBytes": 1121336,
-            "alignedBytes": 2242536
+            "entries": 112610,
+            "requestedBytes": 901016,
+            "alignedBytes": 1801896
           },
           "vectorData": {
-            "entries": 33,
-            "requestedBytes": 145088,
-            "alignedBytes": 145352
+            "entries": 12,
+            "requestedBytes": 171488,
+            "alignedBytes": 171584
           },
           "restorationEnvironment": {
-            "entries": 4002,
-            "requestedBytes": 384160,
-            "alignedBytes": 416176
+            "entries": 2,
+            "requestedBytes": 160,
+            "alignedBytes": 176
           },
           "unclassified": {
-            "entries": 213790,
-            "requestedBytes": 5840579,
-            "alignedBytes": 7682752
+            "entries": 186271,
+            "requestedBytes": 4751411,
+            "alignedBytes": 6373432
           }
         },
         "external": {
@@ -79,23 +79,23 @@
       },
       "heap": {
         "startOffset": 696,
-        "peakOffset": 10460456,
-        "highWaterBytes": 10459760,
-        "cumulativeBytes": 17710272,
-        "growthEvents": 154,
-        "growthPages": 159,
-        "growthBytes": 10420224,
-        "finalMemoryBytes": 10485760,
-        "finalMemoryPages": 160
+        "peakOffset": 9094912,
+        "highWaterBytes": 9094216,
+        "cumulativeBytes": 15122544,
+        "growthEvents": 131,
+        "growthPages": 138,
+        "growthBytes": 9043968,
+        "finalMemoryBytes": 9109504,
+        "finalMemoryPages": 139
       },
       "lensOps": {
-        "get": 150722,
+        "get": 138722,
         "set": 40854,
-        "finish": 29777
+        "finish": 17777
       },
       "dynamicCalls": {
         "wrapper": 39,
-        "restoration": 4002,
+        "restoration": 2,
         "disposer": 6521
       },
       "overflow": false,
@@ -114,18 +114,6 @@
           "alignedBytes": 1794128
         },
         {
-          "origin": "copy1",
-          "entries": 38906,
-          "requestedBytes": 1244992,
-          "alignedBytes": 1556240
-        },
-        {
-          "origin": "make_union",
-          "entries": 73972,
-          "requestedBytes": 591776,
-          "alignedBytes": 1183552
-        },
-        {
           "origin": "asteroids.lm:between",
           "entries": 52320,
           "requestedBytes": 627840,
@@ -138,10 +126,10 @@
           "alignedBytes": 817568
         },
         {
-          "origin": "asteroids.lm:advance#direct",
-          "entries": 16090,
-          "requestedBytes": 609760,
-          "alignedBytes": 738480
+          "origin": "make_union",
+          "entries": 46432,
+          "requestedBytes": 371456,
+          "alignedBytes": 742912
         },
         {
           "origin": "lens_get",
@@ -150,10 +138,10 @@
           "alignedBytes": 566656
         },
         {
-          "origin": "asteroids.lm:addAsteroid",
-          "entries": 28056,
-          "requestedBytes": 320640,
-          "alignedBytes": 545088
+          "origin": "copy14",
+          "entries": 33250,
+          "requestedBytes": 266000,
+          "alignedBytes": 532000
         },
         {
           "origin": "asteroids.lm:addFarAsteroid",
@@ -174,22 +162,16 @@
           "alignedBytes": 482560
         },
         {
+          "origin": "asteroids.lm:addAsteroid",
+          "entries": 26052,
+          "requestedBytes": 208416,
+          "alignedBytes": 416832
+        },
+        {
           "origin": "lens_place",
           "entries": 10570,
           "requestedBytes": 253680,
           "alignedBytes": 338240
-        },
-        {
-          "origin": "copy10",
-          "entries": 5024,
-          "requestedBytes": 281344,
-          "alignedBytes": 321536
-        },
-        {
-          "origin": "bridge_read_8",
-          "entries": 4512,
-          "requestedBytes": 252672,
-          "alignedBytes": 288768
         },
         {
           "origin": "asteroids.lm:addClump",
@@ -204,6 +186,18 @@
           "alignedBytes": 256024
         },
         {
+          "origin": "bridge_read_7",
+          "entries": 4,
+          "requestedBytes": 252688,
+          "alignedBytes": 252720
+        },
+        {
+          "origin": "wrapper:native:native/array#55f0548418268de0015ca50e3aec257dca2cc98280cf9a69874ceaf4f0f27342",
+          "entries": 4,
+          "requestedBytes": 252688,
+          "alignedBytes": 252720
+        },
+        {
           "origin": "asteroids.lm:drawBoid#direct",
           "entries": 13200,
           "requestedBytes": 124800,
@@ -216,28 +210,28 @@
           "alignedBytes": 163200
         },
         {
-          "origin": "copy8",
-          "entries": 3264,
-          "requestedBytes": 130560,
-          "alignedBytes": 156672
+          "origin": "bridge_read_8",
+          "entries": 4,
+          "requestedBytes": 115216,
+          "alignedBytes": 115248
         },
         {
-          "origin": "bridge_read_10",
-          "entries": 3600,
-          "requestedBytes": 115200,
-          "alignedBytes": 144000
+          "origin": "wrapper:native:native/array#b6411bf08a6f9b572c221c10a8225dbc049e4fa43317c661550bd680261f78f8",
+          "entries": 4,
+          "requestedBytes": 115216,
+          "alignedBytes": 115248
         },
         {
-          "origin": "wrapper:native:native/[]#d1a91b1f21ae3037b65ae9ae0cfac3beec6c213b5be7bce6c2271bee982b4acc",
-          "entries": 4000,
-          "requestedBytes": 96000,
-          "alignedBytes": 128000
+          "origin": "bridge_read_11",
+          "entries": 4,
+          "requestedBytes": 102416,
+          "alignedBytes": 102448
         },
         {
-          "origin": "bridge_read_16",
-          "entries": 2560,
-          "requestedBytes": 102400,
-          "alignedBytes": 122880
+          "origin": "wrapper:native:native/array#f9f69dd1d2fa6b8c51a21c54dc319cb906cbb3b527c05555ab7be57555832971",
+          "entries": 4,
+          "requestedBytes": 102416,
+          "alignedBytes": 102448
         },
         {
           "origin": "Draw.lm:Draw.rgb#direct",
@@ -264,52 +258,34 @@
           "alignedBytes": 41696
         },
         {
-          "origin": "asteroids.lm:addBoid",
-          "entries": 1200,
-          "requestedBytes": 24000,
-          "alignedBytes": 33600
-        },
-        {
           "origin": "asteroids.lm:lookAround#direct",
           "entries": 1200,
           "requestedBytes": 19200,
           "alignedBytes": 28800
         },
         {
-          "origin": "bridge_read_7",
-          "entries": 4,
-          "requestedBytes": 18064,
-          "alignedBytes": 18096
+          "origin": "copy7",
+          "entries": 2,
+          "requestedBytes": 28680,
+          "alignedBytes": 28696
         },
         {
-          "origin": "wrapper:native:native/array#55f0548418268de0015ca50e3aec257dca2cc98280cf9a69874ceaf4f0f27342",
+          "origin": "copy9",
           "entries": 4,
-          "requestedBytes": 18064,
-          "alignedBytes": 18096
+          "requestedBytes": 23056,
+          "alignedBytes": 23088
         },
         {
-          "origin": "bridge_read_9",
+          "origin": "copy8",
           "entries": 4,
-          "requestedBytes": 14416,
-          "alignedBytes": 14448
+          "requestedBytes": 21264,
+          "alignedBytes": 21296
         },
         {
-          "origin": "wrapper:native:native/array#b6411bf08a6f9b572c221c10a8225dbc049e4fa43317c661550bd680261f78f8",
-          "entries": 4,
-          "requestedBytes": 14416,
-          "alignedBytes": 14448
-        },
-        {
-          "origin": "bridge_read_15",
-          "entries": 4,
-          "requestedBytes": 10256,
-          "alignedBytes": 10288
-        },
-        {
-          "origin": "wrapper:native:native/array#f9f69dd1d2fa6b8c51a21c54dc319cb906cbb3b527c05555ab7be57555832971",
-          "entries": 4,
-          "requestedBytes": 10256,
-          "alignedBytes": 10288
+          "origin": "asteroids.lm:addBoid",
+          "entries": 600,
+          "requestedBytes": 4800,
+          "alignedBytes": 9600
         },
         {
           "origin": "wrapper:native:native/array#7dc4afa20b6137c91a10bf3b1820f6df40f5fb02592e7aa8cf84d3780f193e81",
@@ -318,22 +294,22 @@
           "alignedBytes": 8640
         },
         {
-          "origin": "bridge_read_14",
-          "entries": 192,
-          "requestedBytes": 6144,
-          "alignedBytes": 7680
-        },
-        {
           "origin": "asteroids.lm:addStressClumps",
           "entries": 391,
           "requestedBytes": 3136,
           "alignedBytes": 6264
         },
         {
-          "origin": "bridge_read_12",
-          "entries": 128,
-          "requestedBytes": 5120,
-          "alignedBytes": 6144
+          "origin": "bridge_read_10",
+          "entries": 4,
+          "requestedBytes": 6160,
+          "alignedBytes": 6192
+        },
+        {
+          "origin": "wrapper:native:native/array#ba8226ebf383d12131429796e330f0a5dbc49152dfc7279ddc85057319b6ceac",
+          "entries": 4,
+          "requestedBytes": 6160,
+          "alignedBytes": 6192
         },
         {
           "origin": "asteroids.lm:reset#direct",
@@ -342,13 +318,25 @@
           "alignedBytes": 5616
         },
         {
+          "origin": "bridge_read_9",
+          "entries": 4,
+          "requestedBytes": 5136,
+          "alignedBytes": 5168
+        },
+        {
+          "origin": "wrapper:native:native/array#3ef7648c93b40262048e92f575003d9ae150a79a5ebba078bf9baf45637bf54e",
+          "entries": 4,
+          "requestedBytes": 5136,
+          "alignedBytes": 5168
+        },
+        {
           "origin": "Input.lm:contains#direct",
           "entries": 188,
           "requestedBytes": 3008,
           "alignedBytes": 4512
         },
         {
-          "origin": "copy4",
+          "origin": "copy2",
           "entries": 36,
           "requestedBytes": 3168,
           "alignedBytes": 3456
@@ -366,28 +354,16 @@
           "alignedBytes": 2560
         },
         {
-          "origin": "copy14",
-          "entries": 2,
-          "requestedBytes": 2408,
-          "alignedBytes": 2424
+          "origin": "asteroids.lm:advance#direct",
+          "entries": 90,
+          "requestedBytes": 1760,
+          "alignedBytes": 2480
         },
         {
           "origin": "asteroids.lm:step#291",
           "entries": 98,
           "requestedBytes": 1456,
           "alignedBytes": 2240
-        },
-        {
-          "origin": "copy13",
-          "entries": 2,
-          "requestedBytes": 2056,
-          "alignedBytes": 2072
-        },
-        {
-          "origin": "copy19",
-          "entries": 2,
-          "requestedBytes": 2056,
-          "alignedBytes": 2072
         },
         {
           "origin": "asteroids.lm:drawText#direct",
@@ -414,18 +390,6 @@
           "alignedBytes": 960
         },
         {
-          "origin": "bridge_read_13",
-          "entries": 4,
-          "requestedBytes": 784,
-          "alignedBytes": 816
-        },
-        {
-          "origin": "wrapper:native:native/array#ba8226ebf383d12131429796e330f0a5dbc49152dfc7279ddc85057319b6ceac",
-          "entries": 4,
-          "requestedBytes": 784,
-          "alignedBytes": 816
-        },
-        {
           "origin": "asteroids.lm:flock#direct",
           "entries": 46,
           "requestedBytes": 416,
@@ -442,18 +406,6 @@
           "entries": 28,
           "requestedBytes": 448,
           "alignedBytes": 672
-        },
-        {
-          "origin": "bridge_read_11",
-          "entries": 4,
-          "requestedBytes": 528,
-          "alignedBytes": 560
-        },
-        {
-          "origin": "wrapper:native:native/array#3ef7648c93b40262048e92f575003d9ae150a79a5ebba078bf9baf45637bf54e",
-          "entries": 4,
-          "requestedBytes": 528,
-          "alignedBytes": 560
         },
         {
           "origin": "asteroids.lm:platformStep#direct",
@@ -492,7 +444,7 @@
           "alignedBytes": 320
         },
         {
-          "origin": "copy6",
+          "origin": "copy4",
           "entries": 18,
           "requestedBytes": 144,
           "alignedBytes": 288
@@ -504,25 +456,13 @@
           "alignedBytes": 280
         },
         {
-          "origin": "copy15",
-          "entries": 2,
-          "requestedBytes": 264,
-          "alignedBytes": 280
-        },
-        {
-          "origin": "copy17",
-          "entries": 2,
-          "requestedBytes": 264,
-          "alignedBytes": 280
-        },
-        {
           "origin": "asteroids.lm:platformStart#direct",
           "entries": 12,
           "requestedBytes": 168,
           "alignedBytes": 264
         },
         {
-          "origin": "copy12",
+          "origin": "copy6",
           "entries": 1,
           "requestedBytes": 224,
           "alignedBytes": 232
@@ -534,7 +474,7 @@
           "alignedBytes": 224
         },
         {
-          "origin": "bridge_read_18",
+          "origin": "bridge_read_13",
           "entries": 13,
           "requestedBytes": 104,
           "alignedBytes": 208
@@ -546,7 +486,7 @@
           "alignedBytes": 192
         },
         {
-          "origin": "bridge_read_17",
+          "origin": "bridge_read_12",
           "entries": 2,
           "requestedBytes": 176,
           "alignedBytes": 192
@@ -642,9 +582,9 @@
         "name": "start",
         "counters": {
           "allocations": {
-            "entries": 8038,
-            "requestedBytes": 275082,
-            "alignedBytes": 339568,
+            "entries": 1022,
+            "requestedBytes": 231914,
+            "alignedBytes": 240272,
             "byCategory": {
               "scalarBox": {
                 "entries": 322,
@@ -662,14 +602,14 @@
                 "alignedBytes": 5312
               },
               "tuple": {
-                "entries": 3688,
-                "requestedBytes": 29528,
-                "alignedBytes": 59032
+                "entries": 180,
+                "requestedBytes": 1464,
+                "alignedBytes": 2904
               },
               "vectorData": {
-                "entries": 10,
-                "requestedBytes": 14016,
-                "alignedBytes": 14096
+                "entries": 2,
+                "requestedBytes": 21248,
+                "alignedBytes": 21264
               },
               "restorationEnvironment": {
                 "entries": 0,
@@ -677,9 +617,9 @@
                 "alignedBytes": 0
               },
               "unclassified": {
-                "entries": 3787,
-                "requestedBytes": 224494,
-                "alignedBytes": 254944
+                "entries": 287,
+                "requestedBytes": 202158,
+                "alignedBytes": 204608
               }
             },
             "external": {
@@ -690,14 +630,14 @@
           },
           "heap": {
             "startOffset": 696,
-            "peakOffset": 340264,
-            "highWaterBytes": 339568,
-            "cumulativeBytes": 339568,
-            "growthEvents": 5,
-            "growthPages": 5,
-            "growthBytes": 327680,
-            "finalMemoryBytes": 393216,
-            "finalMemoryPages": 6
+            "peakOffset": 240968,
+            "highWaterBytes": 240272,
+            "cumulativeBytes": 240272,
+            "growthEvents": 3,
+            "growthPages": 3,
+            "growthBytes": 196608,
+            "finalMemoryBytes": 262144,
+            "finalMemoryPages": 4
           },
           "lensOps": {
             "get": 237,
@@ -719,28 +659,40 @@
               "alignedBytes": 73168
             },
             {
-              "origin": "copy10",
-              "entries": 1024,
-              "requestedBytes": 57344,
-              "alignedBytes": 65536
+              "origin": "copy7",
+              "entries": 2,
+              "requestedBytes": 28680,
+              "alignedBytes": 28696
             },
             {
-              "origin": "make_union",
-              "entries": 3570,
-              "requestedBytes": 28560,
-              "alignedBytes": 57120
+              "origin": "wrapper:native:native/array#55f0548418268de0015ca50e3aec257dca2cc98280cf9a69874ceaf4f0f27342",
+              "entries": 2,
+              "requestedBytes": 28680,
+              "alignedBytes": 28696
+            },
+            {
+              "origin": "copy9",
+              "entries": 4,
+              "requestedBytes": 23056,
+              "alignedBytes": 23088
             },
             {
               "origin": "copy8",
-              "entries": 1152,
-              "requestedBytes": 46080,
-              "alignedBytes": 55296
+              "entries": 4,
+              "requestedBytes": 21264,
+              "alignedBytes": 21296
             },
             {
-              "origin": "copy1",
-              "entries": 1364,
-              "requestedBytes": 43648,
-              "alignedBytes": 54560
+              "origin": "wrapper:native:native/array#f9f69dd1d2fa6b8c51a21c54dc319cb906cbb3b527c05555ab7be57555832971",
+              "entries": 2,
+              "requestedBytes": 20488,
+              "alignedBytes": 20504
+            },
+            {
+              "origin": "wrapper:native:native/array#b6411bf08a6f9b572c221c10a8225dbc049e4fa43317c661550bd680261f78f8",
+              "entries": 2,
+              "requestedBytes": 19208,
+              "alignedBytes": 19224
             },
             {
               "origin": "asteroids.lm:drawAsteroid#direct",
@@ -755,37 +707,13 @@
               "alignedBytes": 2640
             },
             {
-              "origin": "copy14",
+              "origin": "wrapper:native:native/array#3ef7648c93b40262048e92f575003d9ae150a79a5ebba078bf9baf45637bf54e",
               "entries": 2,
-              "requestedBytes": 2408,
-              "alignedBytes": 2424
+              "requestedBytes": 2568,
+              "alignedBytes": 2584
             },
             {
-              "origin": "wrapper:native:native/array#b6411bf08a6f9b572c221c10a8225dbc049e4fa43317c661550bd680261f78f8",
-              "entries": 2,
-              "requestedBytes": 2408,
-              "alignedBytes": 2424
-            },
-            {
-              "origin": "copy13",
-              "entries": 2,
-              "requestedBytes": 2056,
-              "alignedBytes": 2072
-            },
-            {
-              "origin": "copy19",
-              "entries": 2,
-              "requestedBytes": 2056,
-              "alignedBytes": 2072
-            },
-            {
-              "origin": "wrapper:native:native/array#55f0548418268de0015ca50e3aec257dca2cc98280cf9a69874ceaf4f0f27342",
-              "entries": 2,
-              "requestedBytes": 2056,
-              "alignedBytes": 2072
-            },
-            {
-              "origin": "wrapper:native:native/array#f9f69dd1d2fa6b8c51a21c54dc319cb906cbb3b527c05555ab7be57555832971",
+              "origin": "wrapper:native:native/array#ba8226ebf383d12131429796e330f0a5dbc49152dfc7279ddc85057319b6ceac",
               "entries": 2,
               "requestedBytes": 2056,
               "alignedBytes": 2072
@@ -809,22 +737,28 @@
               "alignedBytes": 1536
             },
             {
-              "origin": "asteroids.lm:addAsteroid",
-              "entries": 56,
-              "requestedBytes": 640,
-              "alignedBytes": 1088
-            },
-            {
               "origin": "asteroids.lm:addFarAsteroid",
               "entries": 60,
               "requestedBytes": 544,
               "alignedBytes": 1024
             },
             {
+              "origin": "make_union",
+              "entries": 62,
+              "requestedBytes": 496,
+              "alignedBytes": 992
+            },
+            {
               "origin": "lens_get",
               "entries": 60,
               "requestedBytes": 480,
               "alignedBytes": 960
+            },
+            {
+              "origin": "asteroids.lm:addAsteroid",
+              "entries": 52,
+              "requestedBytes": 416,
+              "alignedBytes": 832
             },
             {
               "origin": "asteroids.lm:drawText#direct",
@@ -843,6 +777,12 @@
               "entries": 21,
               "requestedBytes": 416,
               "alignedBytes": 584
+            },
+            {
+              "origin": "copy14",
+              "entries": 36,
+              "requestedBytes": 288,
+              "alignedBytes": 576
             },
             {
               "origin": "asteroids.lm:init",
@@ -869,37 +809,13 @@
               "alignedBytes": 280
             },
             {
-              "origin": "copy15",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
-            },
-            {
-              "origin": "copy17",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
-            },
-            {
-              "origin": "wrapper:native:native/array#3ef7648c93b40262048e92f575003d9ae150a79a5ebba078bf9baf45637bf54e",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
-            },
-            {
-              "origin": "wrapper:native:native/array#ba8226ebf383d12131429796e330f0a5dbc49152dfc7279ddc85057319b6ceac",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
-            },
-            {
               "origin": "asteroids.lm:platformStart#direct",
               "entries": 12,
               "requestedBytes": 168,
               "alignedBytes": 264
             },
             {
-              "origin": "copy12",
+              "origin": "copy6",
               "entries": 1,
               "requestedBytes": 224,
               "alignedBytes": 232
@@ -983,14 +899,14 @@
         "name": "stress",
         "counters": {
           "allocations": {
-            "entries": 461784,
-            "requestedBytes": 6699607,
-            "alignedBytes": 10459760,
+            "entries": 423400,
+            "requestedBytes": 5641135,
+            "alignedBytes": 9094216,
             "byCategory": {
               "scalarBox": {
-                "entries": 172688,
-                "requestedBytes": 1381504,
-                "alignedBytes": 2763008
+                "entries": 170688,
+                "requestedBytes": 1365504,
+                "alignedBytes": 2731008
               },
               "placeCell": {
                 "entries": 2762,
@@ -998,29 +914,29 @@
                 "alignedBytes": 44192
               },
               "lensDescriptor": {
-                "entries": 39636,
-                "requestedBytes": 951264,
-                "alignedBytes": 1268352
+                "entries": 33636,
+                "requestedBytes": 807264,
+                "alignedBytes": 1076352
               },
               "tuple": {
-                "entries": 86826,
-                "requestedBytes": 694664,
-                "alignedBytes": 1389272
+                "entries": 72634,
+                "requestedBytes": 581128,
+                "alignedBytes": 1162200
               },
               "vectorData": {
-                "entries": 14,
-                "requestedBytes": 69040,
-                "alignedBytes": 69152
+                "entries": 6,
+                "requestedBytes": 125168,
+                "alignedBytes": 125216
               },
               "restorationEnvironment": {
-                "entries": 2001,
-                "requestedBytes": 192080,
-                "alignedBytes": 208088
+                "entries": 1,
+                "requestedBytes": 80,
+                "alignedBytes": 88
               },
               "unclassified": {
-                "entries": 141241,
-                "requestedBytes": 3182835,
-                "alignedBytes": 4378616
+                "entries": 127057,
+                "requestedBytes": 2533771,
+                "alignedBytes": 3616080
               }
             },
             "external": {
@@ -1031,23 +947,23 @@
           },
           "heap": {
             "startOffset": 696,
-            "peakOffset": 10460456,
-            "highWaterBytes": 10459760,
-            "cumulativeBytes": 10459760,
-            "growthEvents": 149,
-            "growthPages": 154,
-            "growthBytes": 10092544,
-            "finalMemoryBytes": 10485760,
-            "finalMemoryPages": 160
+            "peakOffset": 9094912,
+            "highWaterBytes": 9094216,
+            "cumulativeBytes": 9094216,
+            "growthEvents": 128,
+            "growthPages": 135,
+            "growthBytes": 8847360,
+            "finalMemoryBytes": 9109504,
+            "finalMemoryPages": 139
           },
           "lensOps": {
-            "get": 115800,
+            "get": 109800,
             "set": 38053,
-            "finish": 23707
+            "finish": 17707
           },
           "dynamicCalls": {
             "wrapper": 18,
-            "restoration": 2001,
+            "restoration": 1,
             "disposer": 3252
           },
           "overflow": false,
@@ -1072,28 +988,10 @@
               "alignedBytes": 896168
             },
             {
-              "origin": "copy1",
-              "entries": 20335,
-              "requestedBytes": 650720,
-              "alignedBytes": 813400
-            },
-            {
-              "origin": "make_union",
-              "entries": 37405,
-              "requestedBytes": 299240,
-              "alignedBytes": 598480
-            },
-            {
               "origin": "lens_get",
               "entries": 35344,
               "requestedBytes": 282752,
               "alignedBytes": 565504
-            },
-            {
-              "origin": "asteroids.lm:addAsteroid",
-              "entries": 28000,
-              "requestedBytes": 320000,
-              "alignedBytes": 544000
             },
             {
               "origin": "asteroids.lm:addFarAsteroid",
@@ -1108,16 +1006,22 @@
               "alignedBytes": 481920
             },
             {
+              "origin": "asteroids.lm:addAsteroid",
+              "entries": 26000,
+              "requestedBytes": 208000,
+              "alignedBytes": 416000
+            },
+            {
               "origin": "entry:platformPlayFrame",
               "entries": 1,
               "requestedBytes": 408773,
               "alignedBytes": 408784
             },
             {
-              "origin": "asteroids.lm:advance#direct",
-              "entries": 8045,
-              "requestedBytes": 304880,
-              "alignedBytes": 369240
+              "origin": "make_union",
+              "entries": 23213,
+              "requestedBytes": 185704,
+              "alignedBytes": 371408
             },
             {
               "origin": "asteroids.lm:addClump",
@@ -1126,22 +1030,28 @@
               "alignedBytes": 269520
             },
             {
+              "origin": "copy14",
+              "entries": 16607,
+              "requestedBytes": 132856,
+              "alignedBytes": 265712
+            },
+            {
               "origin": "asteroids.lm:addStressAsteroids",
               "entries": 14001,
               "requestedBytes": 144016,
               "alignedBytes": 256024
             },
             {
-              "origin": "copy10",
-              "entries": 4000,
-              "requestedBytes": 224000,
-              "alignedBytes": 256000
-            },
-            {
               "origin": "asteroids.lm:draw",
               "entries": 7809,
               "requestedBytes": 187328,
               "alignedBytes": 249800
+            },
+            {
+              "origin": "wrapper:native:native/array#55f0548418268de0015ca50e3aec257dca2cc98280cf9a69874ceaf4f0f27342",
+              "entries": 2,
+              "requestedBytes": 224008,
+              "alignedBytes": 224024
             },
             {
               "origin": "lens_place",
@@ -1156,22 +1066,22 @@
               "alignedBytes": 115200
             },
             {
-              "origin": "copy8",
-              "entries": 2112,
-              "requestedBytes": 84480,
-              "alignedBytes": 101376
+              "origin": "wrapper:native:native/array#b6411bf08a6f9b572c221c10a8225dbc049e4fa43317c661550bd680261f78f8",
+              "entries": 2,
+              "requestedBytes": 96008,
+              "alignedBytes": 96024
+            },
+            {
+              "origin": "wrapper:native:native/array#f9f69dd1d2fa6b8c51a21c54dc319cb906cbb3b527c05555ab7be57555832971",
+              "entries": 2,
+              "requestedBytes": 81928,
+              "alignedBytes": 81944
             },
             {
               "origin": "asteroids.lm:steerBoid#direct",
               "entries": 1800,
               "requestedBytes": 67200,
               "alignedBytes": 81600
-            },
-            {
-              "origin": "wrapper:native:native/[]#d1a91b1f21ae3037b65ae9ae0cfac3beec6c213b5be7bce6c2271bee982b4acc",
-              "entries": 2000,
-              "requestedBytes": 48000,
-              "alignedBytes": 64000
             },
             {
               "origin": "Draw.lm:Draw.rgb#direct",
@@ -1186,28 +1096,10 @@
               "alignedBytes": 38400
             },
             {
-              "origin": "asteroids.lm:addBoid",
-              "entries": 1200,
-              "requestedBytes": 24000,
-              "alignedBytes": 33600
-            },
-            {
-              "origin": "bridge_read_8",
-              "entries": 512,
-              "requestedBytes": 28672,
-              "alignedBytes": 32768
-            },
-            {
-              "origin": "bridge_read_16",
-              "entries": 512,
-              "requestedBytes": 20480,
-              "alignedBytes": 24576
-            },
-            {
-              "origin": "bridge_read_10",
-              "entries": 600,
-              "requestedBytes": 19200,
-              "alignedBytes": 24000
+              "origin": "bridge_read_7",
+              "entries": 2,
+              "requestedBytes": 28680,
+              "alignedBytes": 28696
             },
             {
               "origin": "wrapper:native:native/array#2b1a788de4e95b2f46c0169ddf66d9b80b4c63b7ded6743c2ee79e0b73afcf8f",
@@ -1216,10 +1108,16 @@
               "alignedBytes": 20848
             },
             {
-              "origin": "wrapper:native:native/array#55f0548418268de0015ca50e3aec257dca2cc98280cf9a69874ceaf4f0f27342",
+              "origin": "bridge_read_11",
               "entries": 2,
-              "requestedBytes": 16008,
-              "alignedBytes": 16024
+              "requestedBytes": 20488,
+              "alignedBytes": 20504
+            },
+            {
+              "origin": "bridge_read_8",
+              "entries": 2,
+              "requestedBytes": 19208,
+              "alignedBytes": 19224
             },
             {
               "origin": "asteroids.lm:lookAround#direct",
@@ -1228,16 +1126,10 @@
               "alignedBytes": 14400
             },
             {
-              "origin": "wrapper:native:native/array#b6411bf08a6f9b572c221c10a8225dbc049e4fa43317c661550bd680261f78f8",
-              "entries": 2,
-              "requestedBytes": 12008,
-              "alignedBytes": 12024
-            },
-            {
-              "origin": "wrapper:native:native/array#f9f69dd1d2fa6b8c51a21c54dc319cb906cbb3b527c05555ab7be57555832971",
-              "entries": 2,
-              "requestedBytes": 8200,
-              "alignedBytes": 8216
+              "origin": "asteroids.lm:addBoid",
+              "entries": 600,
+              "requestedBytes": 4800,
+              "alignedBytes": 9600
             },
             {
               "origin": "asteroids.lm:addStressClumps",
@@ -1252,10 +1144,10 @@
               "alignedBytes": 4320
             },
             {
-              "origin": "bridge_read_12",
-              "entries": 64,
-              "requestedBytes": 2560,
-              "alignedBytes": 3072
+              "origin": "wrapper:native:native/array#ba8226ebf383d12131429796e330f0a5dbc49152dfc7279ddc85057319b6ceac",
+              "entries": 2,
+              "requestedBytes": 4104,
+              "alignedBytes": 4120
             },
             {
               "origin": "Input.lm:contains#direct",
@@ -1270,31 +1162,25 @@
               "alignedBytes": 2976
             },
             {
-              "origin": "bridge_read_14",
-              "entries": 64,
-              "requestedBytes": 2048,
-              "alignedBytes": 2560
-            },
-            {
               "origin": "bridge_read_9",
               "entries": 2,
-              "requestedBytes": 2408,
-              "alignedBytes": 2424
+              "requestedBytes": 2568,
+              "alignedBytes": 2584
             },
             {
-              "origin": "bridge_read_15",
+              "origin": "wrapper:native:native/array#3ef7648c93b40262048e92f575003d9ae150a79a5ebba078bf9baf45637bf54e",
+              "entries": 2,
+              "requestedBytes": 2568,
+              "alignedBytes": 2584
+            },
+            {
+              "origin": "bridge_read_10",
               "entries": 2,
               "requestedBytes": 2056,
               "alignedBytes": 2072
             },
             {
-              "origin": "bridge_read_7",
-              "entries": 2,
-              "requestedBytes": 2056,
-              "alignedBytes": 2072
-            },
-            {
-              "origin": "copy4",
+              "origin": "copy2",
               "entries": 18,
               "requestedBytes": 1584,
               "alignedBytes": 1728
@@ -1310,6 +1196,12 @@
               "entries": 56,
               "requestedBytes": 832,
               "alignedBytes": 1280
+            },
+            {
+              "origin": "asteroids.lm:advance#direct",
+              "entries": 45,
+              "requestedBytes": 880,
+              "alignedBytes": 1240
             },
             {
               "origin": "asteroids.lm:step#291",
@@ -1328,12 +1220,6 @@
               "entries": 37,
               "requestedBytes": 376,
               "alignedBytes": 672
-            },
-            {
-              "origin": "wrapper:native:native/array#ba8226ebf383d12131429796e330f0a5dbc49152dfc7279ddc85057319b6ceac",
-              "entries": 2,
-              "requestedBytes": 520,
-              "alignedBytes": 536
             },
             {
               "origin": "asteroids.lm:drawShip#direct",
@@ -1366,28 +1252,10 @@
               "alignedBytes": 336
             },
             {
-              "origin": "copy6",
+              "origin": "copy4",
               "entries": 18,
               "requestedBytes": 144,
               "alignedBytes": 288
-            },
-            {
-              "origin": "bridge_read_11",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
-            },
-            {
-              "origin": "bridge_read_13",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
-            },
-            {
-              "origin": "wrapper:native:native/array#3ef7648c93b40262048e92f575003d9ae150a79a5ebba078bf9baf45637bf54e",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
             },
             {
               "origin": "asteroids.lm:platformStep#direct",
@@ -1420,7 +1288,7 @@
               "alignedBytes": 128
             },
             {
-              "origin": "bridge_read_18",
+              "origin": "bridge_read_13",
               "entries": 7,
               "requestedBytes": 56,
               "alignedBytes": 112
@@ -1438,7 +1306,7 @@
               "alignedBytes": 96
             },
             {
-              "origin": "bridge_read_17",
+              "origin": "bridge_read_12",
               "entries": 1,
               "requestedBytes": 88,
               "alignedBytes": 96
@@ -1492,14 +1360,14 @@
         "name": "steady",
         "counters": {
           "allocations": {
-            "entries": 247858,
-            "requestedBytes": 4862209,
-            "alignedBytes": 6910944,
+            "entries": 218178,
+            "requestedBytes": 3976761,
+            "alignedBytes": 5788056,
             "byCategory": {
               "scalarBox": {
-                "entries": 86271,
-                "requestedBytes": 690168,
-                "alignedBytes": 1380336
+                "entries": 84271,
+                "requestedBytes": 674168,
+                "alignedBytes": 1348336
               },
               "placeCell": {
                 "entries": 2732,
@@ -1507,29 +1375,29 @@
                 "alignedBytes": 43712
               },
               "lensDescriptor": {
-                "entries": 21831,
-                "requestedBytes": 523944,
-                "alignedBytes": 698592
+                "entries": 15831,
+                "requestedBytes": 379944,
+                "alignedBytes": 506592
               },
               "tuple": {
-                "entries": 49636,
-                "requestedBytes": 397144,
-                "alignedBytes": 794232
+                "entries": 39796,
+                "requestedBytes": 318424,
+                "alignedBytes": 636792
               },
               "vectorData": {
-                "entries": 9,
-                "requestedBytes": 62032,
-                "alignedBytes": 62104
+                "entries": 4,
+                "requestedBytes": 25072,
+                "alignedBytes": 25104
               },
               "restorationEnvironment": {
-                "entries": 2001,
-                "requestedBytes": 192080,
-                "alignedBytes": 208088
+                "entries": 1,
+                "requestedBytes": 80,
+                "alignedBytes": 88
               },
               "unclassified": {
-                "entries": 68762,
-                "requestedBytes": 2433250,
-                "alignedBytes": 3049192
+                "entries": 58927,
+                "requestedBytes": 2015482,
+                "alignedBytes": 2552744
               }
             },
             "external": {
@@ -1540,23 +1408,23 @@
           },
           "heap": {
             "startOffset": 696,
-            "peakOffset": 10460456,
-            "highWaterBytes": 10459760,
-            "cumulativeBytes": 6910944,
+            "peakOffset": 9094912,
+            "highWaterBytes": 9094216,
+            "cumulativeBytes": 5788056,
             "growthEvents": 0,
             "growthPages": 0,
             "growthBytes": 0,
-            "finalMemoryBytes": 10485760,
-            "finalMemoryPages": 160
+            "finalMemoryBytes": 9109504,
+            "finalMemoryPages": 139
           },
           "lensOps": {
-            "get": 34685,
+            "get": 28685,
             "set": 2699,
-            "finish": 6024
+            "finish": 24
           },
           "dynamicCalls": {
             "wrapper": 18,
-            "restoration": 2001,
+            "restoration": 1,
             "disposer": 3252
           },
           "overflow": false,
@@ -1575,34 +1443,22 @@
               "alignedBytes": 896168
             },
             {
-              "origin": "copy1",
-              "entries": 17207,
-              "requestedBytes": 550624,
-              "alignedBytes": 688280
-            },
-            {
-              "origin": "make_union",
-              "entries": 32997,
-              "requestedBytes": 263976,
-              "alignedBytes": 527952
-            },
-            {
               "origin": "entry:platformPlayFrame",
               "entries": 1,
               "requestedBytes": 408773,
               "alignedBytes": 408784
             },
             {
-              "origin": "asteroids.lm:advance#direct",
-              "entries": 8045,
-              "requestedBytes": 304880,
-              "alignedBytes": 369240
+              "origin": "make_union",
+              "entries": 23157,
+              "requestedBytes": 185256,
+              "alignedBytes": 370512
             },
             {
-              "origin": "bridge_read_8",
-              "entries": 4000,
-              "requestedBytes": 224000,
-              "alignedBytes": 256000
+              "origin": "copy14",
+              "entries": 16607,
+              "requestedBytes": 132856,
+              "alignedBytes": 265712
             },
             {
               "origin": "asteroids.lm:draw",
@@ -1611,16 +1467,16 @@
               "alignedBytes": 249800
             },
             {
+              "origin": "bridge_read_7",
+              "entries": 2,
+              "requestedBytes": 224008,
+              "alignedBytes": 224024
+            },
+            {
               "origin": "lens_place",
               "entries": 5238,
               "requestedBytes": 125712,
               "alignedBytes": 167616
-            },
-            {
-              "origin": "bridge_read_10",
-              "entries": 3000,
-              "requestedBytes": 96000,
-              "alignedBytes": 120000
             },
             {
               "origin": "asteroids.lm:drawBoid#direct",
@@ -1629,22 +1485,22 @@
               "alignedBytes": 115200
             },
             {
-              "origin": "bridge_read_16",
-              "entries": 2048,
-              "requestedBytes": 81920,
-              "alignedBytes": 98304
+              "origin": "bridge_read_8",
+              "entries": 2,
+              "requestedBytes": 96008,
+              "alignedBytes": 96024
+            },
+            {
+              "origin": "bridge_read_11",
+              "entries": 2,
+              "requestedBytes": 81928,
+              "alignedBytes": 81944
             },
             {
               "origin": "asteroids.lm:steerBoid#direct",
               "entries": 1800,
               "requestedBytes": 67200,
               "alignedBytes": 81600
-            },
-            {
-              "origin": "wrapper:native:native/[]#d1a91b1f21ae3037b65ae9ae0cfac3beec6c213b5be7bce6c2271bee982b4acc",
-              "entries": 2000,
-              "requestedBytes": 48000,
-              "alignedBytes": 64000
             },
             {
               "origin": "Draw.lm:Draw.rgb#direct",
@@ -1665,34 +1521,10 @@
               "alignedBytes": 20848
             },
             {
-              "origin": "bridge_read_7",
-              "entries": 2,
-              "requestedBytes": 16008,
-              "alignedBytes": 16024
-            },
-            {
               "origin": "asteroids.lm:lookAround#direct",
               "entries": 600,
               "requestedBytes": 9600,
               "alignedBytes": 14400
-            },
-            {
-              "origin": "bridge_read_9",
-              "entries": 2,
-              "requestedBytes": 12008,
-              "alignedBytes": 12024
-            },
-            {
-              "origin": "bridge_read_15",
-              "entries": 2,
-              "requestedBytes": 8200,
-              "alignedBytes": 8216
-            },
-            {
-              "origin": "bridge_read_14",
-              "entries": 128,
-              "requestedBytes": 4096,
-              "alignedBytes": 5120
             },
             {
               "origin": "wrapper:native:native/array#7dc4afa20b6137c91a10bf3b1820f6df40f5fb02592e7aa8cf84d3780f193e81",
@@ -1701,13 +1533,19 @@
               "alignedBytes": 4320
             },
             {
-              "origin": "bridge_read_12",
-              "entries": 64,
-              "requestedBytes": 2560,
-              "alignedBytes": 3072
+              "origin": "bridge_read_10",
+              "entries": 2,
+              "requestedBytes": 4104,
+              "alignedBytes": 4120
             },
             {
-              "origin": "copy4",
+              "origin": "bridge_read_9",
+              "entries": 2,
+              "requestedBytes": 2568,
+              "alignedBytes": 2584
+            },
+            {
+              "origin": "copy2",
               "entries": 18,
               "requestedBytes": 1584,
               "alignedBytes": 1728
@@ -1731,6 +1569,12 @@
               "alignedBytes": 1280
             },
             {
+              "origin": "asteroids.lm:advance#direct",
+              "entries": 45,
+              "requestedBytes": 880,
+              "alignedBytes": 1240
+            },
+            {
               "origin": "asteroids.lm:step#291",
               "entries": 49,
               "requestedBytes": 728,
@@ -1747,12 +1591,6 @@
               "entries": 37,
               "requestedBytes": 376,
               "alignedBytes": 672
-            },
-            {
-              "origin": "bridge_read_13",
-              "entries": 2,
-              "requestedBytes": 520,
-              "alignedBytes": 536
             },
             {
               "origin": "asteroids.lm:drawShip#direct",
@@ -1783,12 +1621,6 @@
               "entries": 14,
               "requestedBytes": 224,
               "alignedBytes": 336
-            },
-            {
-              "origin": "bridge_read_11",
-              "entries": 2,
-              "requestedBytes": 264,
-              "alignedBytes": 280
             },
             {
               "origin": "asteroids.lm:platformStep#direct",
@@ -1827,7 +1659,7 @@
               "alignedBytes": 112
             },
             {
-              "origin": "bridge_read_18",
+              "origin": "bridge_read_13",
               "entries": 6,
               "requestedBytes": 48,
               "alignedBytes": 96
@@ -1839,7 +1671,7 @@
               "alignedBytes": 96
             },
             {
-              "origin": "bridge_read_17",
+              "origin": "bridge_read_12",
               "entries": 1,
               "requestedBytes": 88,
               "alignedBytes": 96

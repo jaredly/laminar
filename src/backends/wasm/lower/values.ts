@@ -143,6 +143,7 @@ const printShape = (low: WasmLowering, id: string, active = new Set<string>()): 
                     'vecplan',
                     plan.kind,
                     plan.stride,
+                    plan.body === undefined ? '' : (layout(low, plan.layout).fields[0]?.name ?? ''),
                     ...plan.fields.map((f) => child(key('field', f.kind, f.offset, f.loadOp))),
                 );
             return key('vec', child(printShape(low, element(low, id), active)));
@@ -323,12 +324,18 @@ function printPlanElement(low: WasmLowering, b: Builder, plan: StoragePlan, addr
         printScalarValue(low, b, field.layout, loadStorageField(field, address));
         return;
     }
+    if (plan.body !== undefined) {
+        const name = layout(low, plan.layout).fields[0]?.name;
+        if (name === undefined) return unsupported('Nominal record storage has no body case');
+        emitText(b, `{"kind":"variant","name":${JSON.stringify(reportingName(name))},"items":[`);
+    }
     emitText(b, '[');
     plan.fields.forEach((field, n) => {
         if (n) emitText(b, ',');
         printScalarValue(low, b, field.layout, loadStorageField(field, address));
     });
     emitText(b, ']');
+    if (plan.body !== undefined) emitText(b, ']}');
 }
 
 /** A function of one boxed value that prints it, or the layout's opaque text. */

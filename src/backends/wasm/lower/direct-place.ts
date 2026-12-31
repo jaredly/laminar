@@ -1,4 +1,4 @@
-import { loadField, storeField, type InlineField } from '../layout.ts';
+import { fieldAddress, loadField, storeField, type InlineField } from '../layout.ts';
 import { add, drop, load, op, store } from '../runtime.ts';
 import { call, get, i32, iff, set, type Instruction as I } from '../syntax.ts';
 import {
@@ -12,6 +12,7 @@ import {
     scalarRead,
     scalarType,
     tableIndex,
+    tag,
     unit,
     unsupported,
     type WasmLowering,
@@ -31,6 +32,7 @@ import {
 import {
     loadStorageField,
     planFieldPath,
+    planRecordLayout,
     storeStorageField,
     type StorageField,
     type StoragePlan,
@@ -85,6 +87,13 @@ export type DirectPlaceBase =
       }
     /** The address of a four-byte word slot holding a boxed value pointer. */
     | { readonly kind: 'word-slot'; readonly layout: string; readonly address: I }
+    /** A planned inline record element passed directly by a private call. */
+    | {
+          readonly kind: 'inline-element';
+          readonly layout: string;
+          readonly address: I;
+          readonly plan: StoragePlan;
+      }
     /** A raw scalar value held by a read-only direct scalar lens parameter. */
     | { readonly kind: 'scalar-value'; readonly layout: string; readonly value: I }
     /**
@@ -166,6 +175,19 @@ export function placeFieldSteps(
     let currentPlan = plan;
     if (currentPlan && !sameLayout(low, currentPlan.layout, current)) return undefined;
     const steps: PlaceFieldStep[] = [];
+    if (currentPlan?.body !== undefined) {
+        if (!rawPath.length) return { steps, layout: current };
+        const mapped = planFieldPath(currentPlan, rawPath);
+        if (!mapped) return undefined;
+        const field = mapped.field;
+        steps.push({
+            kind: 'inline-field',
+            fromLayout: currentPlan.layout,
+            toLayout: field.layout,
+            field,
+        });
+        return { steps, layout: field.layout };
+    }
     for (const raw of rawPath) {
         const n = Number(raw);
         if (!Number.isInteger(n) || n < 0) return undefined;
@@ -225,6 +247,10 @@ export function placeFieldSteps(
 }
 
 function endpointPlan(low: WasmLowering, place: DirectPlace): StoragePlan | undefined {
+    if (place.base.kind === 'inline-element') {
+        if (place.path.length !== 0) return undefined;
+        return sameLayout(low, place.base.plan.layout, place.layout) ? place.base.plan : undefined;
+    }
     if (place.base.kind !== 'vector' || !place.base.plan) return undefined;
     if (place.path.length !== 1) return undefined;
     const [step] = place.path;
@@ -283,6 +309,15 @@ function resolveDirectPlace(f: FunctionState, place: DirectPlace): ResolvedPlace
             layout: base.layout,
             pointer: base.pointer,
             ...(base.plan ? { plan: base.plan } : {}),
+        };
+    } else if (base.kind === 'inline-element') {
+        if (!sameLayout(low, base.plan.layout, base.layout))
+            return unsupported('Inline element direct place layout mismatch');
+        loc = {
+            kind: 'inline-element',
+            layout: base.layout,
+            address: base.address,
+            plan: base.plan,
         };
     } else if (base.kind === 'boxed') {
         if (!place.path.length)
@@ -423,7 +458,8 @@ export function materializeInline(f: FunctionState, plan: StoragePlan, address: 
             tableIndex(low, disposer(low, field.layout)),
         );
     }
-    const physical = physicalLayout(low, plan.layout);
+    const bodyLayout = planRecordLayout(plan);
+    const physical = physicalLayout(low, bodyLayout);
     const record = b.alloc(physical.size);
     plan.fields.forEach((field, n) => {
         const dest = physical.fields[n];
@@ -431,8 +467,13 @@ export function materializeInline(f: FunctionState, plan: StoragePlan, address: 
             return unsupported('Inline record storage field is not inline');
         b.emit(storeField(dest, record, loadStorageField(field, address)));
     });
-    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
-    return record;
+    b.disposerHeader(record, tableIndex(low, disposer(low, bodyLayout)));
+    if (plan.body === undefined) return record;
+    const name = layout(low, plan.layout).fields[0]?.name;
+    if (name === undefined) return unsupported('Nominal record storage has no body case');
+    const boxed = b.save(call('make_union', i32(tag(low, name)), record));
+    b.disposerHeader(boxed, tableIndex(low, disposer(low, plan.layout)));
+    return boxed;
 }
 
 /** Reads each scalar field of an inline record element into a scalar local. */
@@ -479,14 +520,18 @@ export function writeInlineElement(
         return unsupported(`Cannot store a ${input.kind} value in inline scalar storage`);
     }
     if (input.kind === 'boxed' && sameLayout(low, input.layout, plan.layout)) {
-        const sourceFields = physicalFields(low, plan.layout);
+        const sourceFields = physicalFields(low, planRecordLayout(plan));
+        const source =
+            plan.body === undefined
+                ? input.pointer
+                : b.save(loadField(physicalField(low, plan.layout, 1), input.pointer));
         plan.fields.forEach((field, n) => {
-            const source = sourceFields[n];
-            if (!source) return unsupported('Inline record source field is missing');
+            const sourceField = sourceFields[n];
+            if (!sourceField) return unsupported('Inline record source field is missing');
             const raw =
-                source.access === 'inline'
-                    ? loadField(source, input.pointer)
-                    : scalarRead(low, field.layout, loadField(source, input.pointer));
+                sourceField.access === 'inline'
+                    ? loadField(sourceField, source)
+                    : scalarRead(low, field.layout, loadField(sourceField, source));
             b.emit(storeStorageField(field, address, raw));
         });
         return;
@@ -613,6 +658,18 @@ export function readDirectPlacePointer(
     }
 }
 
+/**
+ * Materializes a generic lens descriptor for a direct token that reaches a boxed call argument.
+ * A stable word slot reads and writes its boxed reference through a kind-zero cell lens; other
+ * tokens stay inside proven direct consumers and are not converted here.
+ */
+export function genericDirectTokenLens(f: FunctionState, place: DirectPlace): I | undefined {
+    if (place.path.length) return undefined;
+    const base = place.base;
+    if (base.kind === 'word-slot') return f.b.save(f.b.lens(0, base.address));
+    return undefined;
+}
+
 /** Reads a pointer to the boxed value a direct place names, for a direct call argument. */
 export function directPointerPlace(
     f: FunctionState,
@@ -626,10 +683,14 @@ export function directPointerPlace(
         if (base.kind === 'boxed' || base.kind === 'vector') return b.save(base.pointer);
         if (base.kind === 'word-slot') return b.save(load(base.address));
         if (base.kind === 'lens') return b.save(call('lens_get', base.lens.pointer));
+        if (base.kind === 'inline-element' && base.plan.kind === 'record')
+            return b.save(base.address);
         return undefined;
     }
     const resolved = resolveDirectPlace(f, place);
     if (resolved.kind === 'word-slot') return b.save(load(resolved.address));
+    if (resolved.kind === 'inline-element' && resolved.plan.kind === 'record')
+        return b.save(resolved.address);
     return undefined;
 }
 
@@ -643,10 +704,14 @@ export function directStorageAddressPlace(
     if (!sameLayout(low, place.layout, expectedLayout)) return undefined;
     if (!place.path.length) {
         if (place.base.kind === 'word-slot') return b.save(place.base.address);
+        if (place.base.kind === 'inline-element' && place.base.plan.kind === 'record')
+            return b.save(place.base.address);
         return undefined;
     }
     const resolved = resolveDirectPlace(f, place);
     if (resolved.kind === 'word-slot') return b.save(resolved.address);
+    if (resolved.kind === 'inline-element' && resolved.plan.kind === 'record')
+        return b.save(resolved.address);
     return undefined;
 }
 
@@ -673,7 +738,10 @@ export function directScalarStoragePlace(
     }
     const resolved = resolveDirectPlace(f, place);
     if (resolved.kind === 'inline-field')
-        return { address: b.save(resolved.address), wordSlot: i32(0) };
+        return {
+            address: b.save(fieldAddress(resolved.field, resolved.address)),
+            wordSlot: i32(0),
+        };
     if (resolved.kind === 'word-slot')
         return { address: b.save(resolved.address), wordSlot: i32(1) };
     if (resolved.kind === 'scalar-dynamic')

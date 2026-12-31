@@ -13,6 +13,7 @@ import {
 } from './module.ts';
 import { resolveRawNative, type RawNativeCall } from './natives.ts';
 import { lowerDirectCall } from './direct.ts';
+import { genericDirectTokenLens } from './direct-place.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { convertDirectArguments, prepareDirectInvoke } from './direct-call.ts';
 import { emitFailure, failureEdge, finishAll } from './failure.ts';
@@ -71,7 +72,15 @@ export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
             result = value;
         } else result = f.b.save(direct.call);
     } else {
-        const args = i.args.map((v) => pointerWord(f, value(f, v), 'call argument'));
+        const args = i.args.map((v) => {
+            const held = value(f, v);
+            if (held.kind === 'unit') {
+                const token = f.directValues.get(v);
+                const lens = token ? genericDirectTokenLens(f, token) : undefined;
+                if (lens !== undefined) return lens;
+            }
+            return pointerWord(f, held, 'call argument');
+        });
         result = f.b.save(
             i.field === undefined ? callWrapper(f, i, args) : callIndirect(f, i, args),
         );

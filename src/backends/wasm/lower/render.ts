@@ -93,7 +93,23 @@ function appendElement(
                     address,
                 );
         }
-    else throw Error(`A ${plan.kind} is not stored inline`);
+    else if (plan.kind === 'union' && storage.body !== undefined && plan.cases.length === 1) {
+        for (const part of plan.cases[0]!) {
+            if (typeof part === 'string') appendLiteral(low, b, part);
+            else if (part.field === undefined)
+                appendElement(low, b, shape, part.layout, part.node, storage, address);
+            else
+                appendElement(
+                    low,
+                    b,
+                    shape,
+                    part.layout,
+                    part.node,
+                    { ...storage, fields: [storage.fields[part.field]!] },
+                    address,
+                );
+        }
+    } else throw Error(`A ${plan.kind} is not stored inline`);
 }
 
 /**

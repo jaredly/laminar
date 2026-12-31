@@ -19,7 +19,7 @@ import {
 import type { ArenaRegionPlan } from './arena.ts';
 import { Builder } from './builder.ts';
 import type { DirectAccess } from './direct-place.ts';
-import type { StoragePlan } from './storage.ts';
+import { planRecordLayout, type StoragePlan } from './storage.ts';
 import {
     children,
     headerField,
@@ -32,6 +32,7 @@ import {
     scalarRead,
     scalarType,
     tableIndex,
+    tag,
     unit,
     unsupported,
     type WasmLowering,
@@ -156,7 +157,9 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
             return boxedValue(value.layout, pointer);
         }
         case 'inline': {
-            const physical = physicalLayout(f.low, value.layout);
+            const plan = value.plan;
+            const bodyLayout = planRecordLayout(plan);
+            const physical = physicalLayout(f.low, bodyLayout);
             const pointer = f.b.alloc(physical.size);
             value.fields.forEach((field, n) => {
                 const dest = physical.fields[n];
@@ -164,8 +167,14 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
                     unsupported('Inline value field is not inline storage');
                 f.b.emit(storeField(dest, pointer, field.value));
             });
-            f.b.disposerHeader(pointer, tableIndex(f.low, disposer(f.low, value.layout)));
-            return boxedValue(value.layout, pointer);
+            f.b.disposerHeader(pointer, tableIndex(f.low, disposer(f.low, bodyLayout)));
+            if (plan.body === undefined || !sameLayout(f.low, value.layout, plan.layout))
+                return boxedValue(value.layout, pointer);
+            const name = layout(f.low, plan.layout).fields[0]?.name;
+            if (name === undefined) return unsupported('Nominal record storage has no body case');
+            const boxed = f.b.save(call('make_union', i32(tag(f.low, name)), pointer));
+            f.b.disposerHeader(boxed, tableIndex(f.low, disposer(f.low, plan.layout)));
+            return boxedValue(value.layout, boxed);
         }
         case 'lens':
             return unsupported('A lens reference is not materialized as a scalar box');
@@ -539,6 +548,10 @@ function callback(
     for (const [id, value] of f.places)
         inner.places.set(id, lensValue(slot(value.pointer), false, value.storage));
     for (const [id, value] of f.loans) inner.loans.set(id, lensValue(slot(value.pointer)));
+    // Direct tokens have no lens descriptor to finish; keep their ids so cleanup callbacks skip
+    // them just as the parent does.
+    for (const [id, token] of f.directValues) inner.directValues.set(id, token);
+    for (const [id, token] of f.directLoans) inner.directLoans.set(id, token);
     const env = f.b.words(packed);
     emit(inner);
     inner.b.emit(i32(0));

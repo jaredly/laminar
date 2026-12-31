@@ -51,6 +51,7 @@ import {
     scalarValue,
     type TailParameter,
 } from './state.ts';
+import { planForElement } from './storage.ts';
 import { selfTailCalls } from './tail-calls.ts';
 import { clone, disposer } from './values.ts';
 import { lowerHostWrapper } from './wire.ts';
@@ -352,13 +353,22 @@ function bindDirectParameter(
     if (form.kind === 'pointer') {
         if (form.lens) {
             if (!root) return unsupported('Pointer direct parameter has no lens place');
+            const plan = planForElement(low, form.valueLayout);
             f.directPlaces.set(root, {
                 layout: form.valueLayout,
-                base: {
-                    kind: 'boxed',
-                    layout: form.valueLayout,
-                    pointer: get(local),
-                },
+                base:
+                    plan?.kind === 'record'
+                        ? {
+                              kind: 'inline-element',
+                              layout: form.valueLayout,
+                              address: get(local),
+                              plan,
+                          }
+                        : {
+                              kind: 'boxed',
+                              layout: form.valueLayout,
+                              pointer: get(local),
+                          },
                 path: [],
             });
             f.placeTypes.set(root, form.valueLayout);
@@ -384,13 +394,22 @@ function bindDirectParameter(
     }
     if (form.kind === 'storage') {
         if (!root) return unsupported('Storage direct parameter has no lens place');
+        const plan = planForElement(low, form.valueLayout);
         f.directPlaces.set(root, {
             layout: form.valueLayout,
-            base: {
-                kind: 'word-slot',
-                layout: form.valueLayout,
-                address: get(local),
-            },
+            base:
+                plan?.kind === 'record'
+                    ? {
+                          kind: 'inline-element',
+                          layout: form.valueLayout,
+                          address: get(local),
+                          plan,
+                      }
+                    : {
+                          kind: 'word-slot',
+                          layout: form.valueLayout,
+                          address: get(local),
+                      },
             path: [],
         });
         f.placeTypes.set(root, form.valueLayout);

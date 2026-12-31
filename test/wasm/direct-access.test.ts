@@ -233,10 +233,12 @@ describe('phase 4 direct accesses', () => {
         );
         expect(new Set(descriptors).size).toBe(1);
         expect(descriptors[2]! - descriptors[0]!).toBe(0);
-        // No per-iteration allocation remains either: only the one-time setup allocates.
+        // No per-iteration allocation remains either: only the one-time setup allocates. The
+        // planned scalar vector is read directly through the element address, so even the
+        // recursive read calls no longer fetch element descriptors.
         const allocations = measured.map((one) => one.counters.allocations.entries);
         expect(new Set(allocations).size).toBe(1);
-        expect(measured[2]!.counters.lensOps.get - measured[1]!.counters.lensOps.get).toBe(56);
+        expect(measured[2]!.counters.lensOps.get - measured[1]!.counters.lensOps.get).toBe(0);
     });
 
     it('observes sibling updates and a replaced parent while preserving the result', () => {

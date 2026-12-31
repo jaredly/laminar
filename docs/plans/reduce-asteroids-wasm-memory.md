@@ -294,7 +294,27 @@ failed native after a mutable argument was evaluated, and negative zero and NaN.
 Exit check: the cell and drawing helpers get raw scalar results from these natives and allocate
 no boxes around them when the result is consumed directly.
 
-### Phase 6: Let planned vectors expose element addresses (complex)
+### Phase 6: Let planned vectors expose element addresses (complex) — complete
+
+Status: complete. `StoragePlan` now flattens a nominal record's one-case union body inline while
+keeping the element's nominal layout identity, so planned nominal vectors (including Asteroids'
+`Asteroid`, `Boid`, `Spark`, `Bullet`, and `Popup`) use inline storage. Direct private callees
+receive an element address or a scalar field address directly; element field reads/writes, scalar
+reads/writes through those fields, slices, swaps, and whole-record replacement preserve aliasing.
+Whole-record construction into a planned slot is evaluated field-by-field and written directly into
+destination storage, without a temporary boxed record, and old-element restoration and bounds/throw
+failures stay intact. Direct calls whose buffer is replaced by the index expression use the fresh
+buffer after the checked index, and genuinely generic or deferred element consumers still decline
+the layout. Tests in [`test/wasm/vector-storage.test.ts`](../../test/wasm/vector-storage.test.ts)
+extend the Phase 5 coverage with direct borrowed elements, field writes through element addresses,
+slices and swaps, buffer replacement, zero/odd lengths, boundary indices, old-element preservation
+and generic escapes. The refreshed Asteroids baseline in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) drops the stress
+frame from 461,784 allocations, 10,459,760 aligned bytes and 160 pages to 423,400 allocations,
+9,094,216 aligned bytes and 139 pages; the steady frame is 218,178 allocations, 5,788,056 aligned
+bytes and 139 pages. Every asteroid, boid and other app element layout is selected as an inline
+record plan; no genuine generic escape remains in the app, so no additional boxed layout cost
+remains.
 
 Once direct calls can carry addresses, an element lens passed to a known private function is no
 longer an unknown use. Make vector storage selection account for that.

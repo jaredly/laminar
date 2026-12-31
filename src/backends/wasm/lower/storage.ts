@@ -1,3 +1,4 @@
+import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
 import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import {
     inlineField,
@@ -31,6 +32,11 @@ export type StoragePlan = {
     /** The layout's physical key, which includes its target and origin. */
     readonly key: string;
     readonly kind: 'scalar' | 'record';
+    /**
+     * For a nominal record's one-case union, the concrete record layout whose scalar fields are
+     * stored inline. Its tag is implicit in the element type and its payload pointer is omitted.
+     */
+    readonly body?: string;
     /** Bytes per element in a vector buffer. */
     readonly stride: number;
     readonly align: number;
@@ -38,6 +44,51 @@ export type StoragePlan = {
     /** Plain scalar fields need no logical disposal. */
     readonly dispose: false;
 };
+
+/** The concrete record layout whose fields a record plan stores inline. */
+export const planRecordLayout = (plan: StoragePlan): string => plan.body ?? plan.layout;
+
+/** The nominal record body of a one-case union layout, when it is a plain record layout. */
+function nominalBodyLayout(low: WasmLowering, l: ConcreteLayout): string | undefined {
+    if (l.kind !== 'union' || l.origin.kind !== 'data' || l.origin.type.tag !== 'con')
+        return undefined;
+    if (l.fields.length !== 1) return undefined;
+    const only = l.fields[0];
+    if (!only || only.kind !== 'value' || only.name !== l.origin.type.name) return undefined;
+    const body = only.layout;
+    const record = low.layouts.get(body);
+    if (!record || record.kind !== 'record') return undefined;
+    if (record.origin.kind !== 'data' && record.origin.kind !== 'aggregate') return undefined;
+    if (!record.fields.length || record.fields.some((field) => field.kind !== 'value'))
+        return undefined;
+    return body;
+}
+
+function plainRecordPlan(
+    low: WasmLowering,
+    layoutId: string,
+    key: string,
+    bodyId: string,
+): StoragePlan | undefined {
+    const body = layout(low, bodyId);
+    const physical = wasmLayout(body, (child) => low.layouts.get(child));
+    if (!physical.fields.length || physical.fields.some((field) => field.access !== 'inline'))
+        return undefined;
+    const fields = physical.fields as readonly StorageField[];
+    const align = fields.reduce((most, field) => Math.max(most, field.align), 1);
+    const end = fields.reduce((last, field) => Math.max(last, field.offset + field.size), 0);
+    const stride = Math.ceil(end / align) * align;
+    return {
+        layout: layoutId,
+        key,
+        ...(bodyId === layoutId ? {} : { body: bodyId }),
+        kind: 'record',
+        stride,
+        align,
+        fields,
+        dispose: false,
+    };
+}
 
 /**
  * The inline storage plan for one element layout, if it is a plain-value family: a fixed scalar,
@@ -60,25 +111,25 @@ export function baseElementPlan(low: WasmLowering, layoutId: string): StoragePla
             dispose: false,
         };
     }
-    if (l.kind !== 'record') return undefined;
-    if (l.origin.kind !== 'data' && l.origin.kind !== 'aggregate') return undefined;
-    if (l.fields.some((field) => field.kind !== 'value')) return undefined;
-    const physical = wasmLayout(l, (child) => low.layouts.get(child));
-    if (!physical.fields.length || physical.fields.some((field) => field.access !== 'inline'))
-        return undefined;
-    const fields = physical.fields as readonly StorageField[];
-    const align = fields.reduce((most, field) => Math.max(most, field.align), 1);
-    const end = fields.reduce((last, field) => Math.max(last, field.offset + field.size), 0);
-    const stride = Math.ceil(end / align) * align;
-    return {
-        layout: layoutId,
-        key: l.key,
-        kind: 'record',
-        stride,
-        align,
-        fields,
-        dispose: false,
-    };
+    if (l.kind === 'record') {
+        if (l.origin.kind !== 'data' && l.origin.kind !== 'aggregate') return undefined;
+        if (l.fields.some((field) => field.kind !== 'value')) return undefined;
+        return plainRecordPlan(low, layoutId, l.key, layoutId);
+    }
+    const body = nominalBodyLayout(low, l);
+    return body === undefined ? undefined : plainRecordPlan(low, layoutId, l.key, body);
+}
+
+/** The selected record plan whose inline fields match a concrete record layout. */
+export function inlineRecordPlanForLayout(
+    low: WasmLowering,
+    layoutId: string,
+): StoragePlan | undefined {
+    const direct = planForElement(low, layoutId);
+    if (direct?.kind === 'record') return direct;
+    for (const plan of low.storagePlans.values())
+        if (plan.kind === 'record' && plan.body === layoutId) return plan;
+    return undefined;
 }
 
 /** Every candidate element layout that appears in a vector layout of the program. */
@@ -112,8 +163,12 @@ export function planFieldPath(
 ): { readonly field: StorageField; readonly index: number } | undefined {
     if (plan.kind === 'scalar')
         return path.length === 0 ? { field: plan.fields[0]!, index: 0 } : undefined;
-    if (path.length !== 1) return undefined;
-    const n = Number(path[0]);
+    let fields = path;
+    if (plan.body !== undefined) {
+        if (path.length !== 2 || Number(path[0]) !== 0) return undefined;
+        fields = path.slice(1);
+    } else if (path.length !== 1) return undefined;
+    const n = Number(fields[0]);
     if (!Number.isInteger(n) || n < 0 || n >= plan.fields.length) return undefined;
     return { field: plan.fields[n]!, index: n };
 }

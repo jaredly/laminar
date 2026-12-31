@@ -31,6 +31,7 @@ import { eligibleScalarPlaces } from './places.ts';
 import type { DirectIndexPlan } from './state.ts';
 import {
     baseElementPlans,
+    inlineRecordPlanForLayout,
     planForElement,
     vectorPlan,
     type StorageField,
@@ -1087,6 +1088,7 @@ const borrowPlanSafe = (
     layoutOf: LayoutLookup,
     instr: BorrowInstruction,
     elementLayout: string,
+    extra?: (use: Extract<ValueUse, { kind: 'callArg' }>, call: CallInstruction) => boolean,
 ): boolean => {
     const plan = planForElement(low, elementLayout);
     const loan = low.loans.get(instr.loan);
@@ -1114,7 +1116,7 @@ const borrowPlanSafe = (
                     ? { layout: elementLayout, steps: [] }
                     : placeFieldSteps(low, elementLayout, positions(acquire.slot.path), plan);
             if (!shape || !canSwapLayout(low, shape.layout)) return false;
-            if (!acquireValueUsesSafe(low, data, layoutOf, acquire.out.id, shape.layout))
+            if (!acquireValueUsesSafe(low, data, layoutOf, acquire.out.id, shape.layout, extra))
                 return false;
             continue;
         }
@@ -1540,7 +1542,33 @@ export function analyzeDirectAccess(
             if (uses.every(scalarTokenUse)) scalarValueAcquires.set(id, place);
         }
 
+        const selectedDirectArgSafe = (
+            use: Extract<ValueUse, { kind: 'callArg' }>,
+            call: CallInstruction,
+        ): boolean => {
+            if (!selected.has(call.out.id)) return false;
+            const target = callTarget(call);
+            const form = target?.params[use.index];
+            if (!form) return false;
+            const argLayout = data.valueLayouts.get(call.args[use.index]!);
+            if (!argLayout || layout(low, argLayout).origin.kind !== 'lens') return false;
+            if (compositeLensLayout(low, argLayout)) return false;
+            const focused = endpoint(low, argLayout);
+            if (form.kind === 'scalar-value' || form.kind === 'scalar-storage')
+                return (
+                    scalarKind(low, focused) !== undefined &&
+                    sameLayout(low, form.valueLayout, focused)
+                );
+            if ((form.kind === 'pointer' && form.lens) || form.kind === 'storage')
+                return (
+                    directAggregateLayout(low, focused) &&
+                    sameLayout(low, form.valueLayout, focused)
+                );
+            return false;
+        };
+
         const directIndex = new Map<string, DirectIndexPlan>();
+        const borrowedDirectAcquires = new Set<string>();
         for (const i of data.calls) {
             if (data.deferredCalls.has(i.out.id) || data.deferredValues.has(i.out.id)) continue;
             const indexed = indexProducer.get(i.out.id);
@@ -1549,7 +1577,8 @@ export function analyzeDirectAccess(
                 index = i.args[0]!;
             if (!data.acquires.has(parent)) continue;
             const elem = indexed.element;
-            const planned = planForElement(low, elem) !== undefined;
+            const plannedPlan = planForElement(low, elem);
+            const planned = plannedPlan !== undefined;
             let ok = true;
             for (const use of data.valueUses.get(i.out.id) ?? []) {
                 if (use.deferred) {
@@ -1558,7 +1587,9 @@ export function analyzeDirectAccess(
                 }
                 if (use.kind === 'discard') continue;
                 if (use.kind === 'borrow') {
-                    if (!borrowPlanSafe(low, data, layoutOf, use.instr, elem)) {
+                    if (
+                        !borrowPlanSafe(low, data, layoutOf, use.instr, elem, selectedDirectArgSafe)
+                    ) {
                         ok = false;
                         break;
                     }
@@ -1587,14 +1618,15 @@ export function analyzeDirectAccess(
                     const target = callTarget(call);
                     if (target && selected.has(call.out.id)) {
                         const form = target.params[use.index];
-                        if (!form || planned) {
+                        if (!form) {
                             ok = false;
                             break;
                         }
-                        if (form.kind === 'scalar-value') {
+                        if (form.kind === 'scalar-value' || form.kind === 'scalar-storage') {
                             if (
                                 scalarKind(low, elem) === undefined ||
-                                !sameLayout(low, form.valueLayout, elem)
+                                !sameLayout(low, form.valueLayout, elem) ||
+                                (planned && plannedPlan.kind !== 'scalar')
                             ) {
                                 ok = false;
                                 break;
@@ -1604,7 +1636,8 @@ export function analyzeDirectAccess(
                         if (form.kind === 'pointer' && form.lens) {
                             if (
                                 !directAggregateLayout(low, form.valueLayout) ||
-                                !sameLayout(low, form.valueLayout, elem)
+                                !sameLayout(low, form.valueLayout, elem) ||
+                                (planned && plannedPlan.kind !== 'record')
                             ) {
                                 ok = false;
                                 break;
@@ -1614,17 +1647,8 @@ export function analyzeDirectAccess(
                         if (form.kind === 'storage') {
                             if (
                                 !directAggregateLayout(low, form.valueLayout) ||
-                                !sameLayout(low, form.valueLayout, elem)
-                            ) {
-                                ok = false;
-                                break;
-                            }
-                            continue;
-                        }
-                        if (form.kind === 'scalar-storage') {
-                            if (
-                                scalarKind(low, elem) === undefined ||
-                                !sameLayout(low, form.valueLayout, elem)
+                                !sameLayout(low, form.valueLayout, elem) ||
+                                (planned && plannedPlan.kind !== 'record')
                             ) {
                                 ok = false;
                                 break;
@@ -1686,6 +1710,14 @@ export function analyzeDirectAccess(
                 elementLayout: elem,
                 vectorLayout: indexed.vector,
             });
+            for (const use of data.valueUses.get(i.out.id) ?? []) {
+                if (use.kind !== 'borrow') continue;
+                const loan = low.loans.get(use.instr.loan);
+                if (!loan) continue;
+                for (const placeUse of data.placeUses.get(loan.place) ?? [])
+                    if (placeUse.kind === 'acquire')
+                        borrowedDirectAcquires.add(placeUse.instr.out.id);
+            }
         }
 
         const directAcquires = new Set<string>();
@@ -1727,6 +1759,21 @@ export function analyzeDirectAccess(
             expectedLayout: string,
         ): boolean => {
             if (scalarValueAcquires.has(argId)) return expectedKind === 'scalar-value';
+            if (borrowedDirectAcquires.has(argId)) {
+                const argLayout = data.valueLayouts.get(argId);
+                if (
+                    !argLayout ||
+                    layout(low, argLayout).origin.kind !== 'lens' ||
+                    compositeLensLayout(low, argLayout) ||
+                    !sameLayout(low, endpoint(low, argLayout), expectedLayout)
+                )
+                    return false;
+                if (expectedKind === 'scalar-storage' || expectedKind === 'scalar-value')
+                    return scalarKind(low, expectedLayout) !== undefined;
+                if (expectedKind === 'storage' || expectedKind === 'pointer')
+                    return directAggregateLayout(low, expectedLayout);
+                return false;
+            }
             if (directAcquires.has(argId)) {
                 const argLayout = data.valueLayouts.get(argId);
                 if (!argLayout || !sameLayout(low, endpoint(low, argLayout), expectedLayout))
@@ -1735,12 +1782,22 @@ export function analyzeDirectAccess(
             }
             if (directIndex.has(argId)) {
                 const indexed = indexProducer.get(argId);
-                if (!indexed || planForElement(low, indexed.element)) return false;
-                if (!sameLayout(low, indexed.element, expectedLayout)) return false;
-                if (expectedKind === 'storage') return directAggregateLayout(low, expectedLayout);
+                if (!indexed || !sameLayout(low, indexed.element, expectedLayout)) return false;
+                const plan = planForElement(low, indexed.element);
+                if (expectedKind === 'storage')
+                    return (
+                        directAggregateLayout(low, expectedLayout) &&
+                        (plan === undefined || plan.kind === 'record')
+                    );
                 if (expectedKind === 'scalar-storage' || expectedKind === 'scalar-value')
-                    return scalarKind(low, expectedLayout) !== undefined;
-                return directAggregateLayout(low, expectedLayout);
+                    return (
+                        scalarKind(low, expectedLayout) !== undefined &&
+                        (plan === undefined || plan.kind === 'scalar')
+                    );
+                return (
+                    directAggregateLayout(low, expectedLayout) &&
+                    (plan === undefined || plan.kind === 'record')
+                );
             }
             const root = data.valueRoots.get(argId);
             if (!root || root.path === null) return false;
@@ -1807,6 +1864,7 @@ export function analyzeDirectAccess(
             if (
                 scalarValueAcquires.has(argId) ||
                 directAcquires.has(argId) ||
+                borrowedDirectAcquires.has(argId) ||
                 directIndex.has(argId)
             )
                 return true;
@@ -1945,7 +2003,7 @@ export function analyzeDirectAccess(
             });
         };
         const inlineValueSafe = (id: string, layoutId: string): boolean => {
-            const plan = planForElement(low, layoutId);
+            const plan = inlineRecordPlanForLayout(low, layoutId);
             if (!plan || plan.kind !== 'record') return false;
             for (const use of data.valueUses.get(id) ?? []) {
                 if (use.deferred) return false;
@@ -1955,6 +2013,7 @@ export function analyzeDirectAccess(
                     if (!inlineBindSafe(use.instr.pattern, layoutId)) return false;
                     continue;
                 }
+                if (use.kind === 'other' && use.role === 'construct') continue;
                 return false;
             }
             return true;
@@ -1964,7 +2023,7 @@ export function analyzeDirectAccess(
             if (definition.op === 'tuple') {
                 const layoutId = data.valueLayouts.get(id);
                 if (!layoutId) continue;
-                const plan = planForElement(low, layoutId);
+                const plan = inlineRecordPlanForLayout(low, layoutId);
                 if (!plan || plan.kind !== 'record') continue;
                 if (definition.items.length !== plan.fields.length) continue;
                 const itemsOk = definition.items.every((item, n) => {
@@ -1976,6 +2035,42 @@ export function analyzeDirectAccess(
                     );
                 });
                 if (itemsOk && inlineValueSafe(id, layoutId)) inlineValues.add(id);
+            }
+        }
+        for (const [id, definition] of data.definitions) {
+            if (definition.op !== 'construct') continue;
+            const layoutId = data.valueLayouts.get(id);
+            if (!layoutId) continue;
+            const plan = planForElement(low, layoutId);
+            if (!plan || plan.kind !== 'record' || plan.body === undefined) continue;
+            if (definition.items.length !== 1) continue;
+            const payloadId = definition.items[0]!;
+            const payloadDef = data.definitions.get(payloadId);
+            const payloadLayout = data.valueLayouts.get(payloadId);
+            if (
+                !payloadDef ||
+                payloadDef.op !== 'tuple' ||
+                payloadLayout === undefined ||
+                !sameLayout(low, payloadLayout, plan.body) ||
+                payloadDef.items.length !== plan.fields.length
+            )
+                continue;
+            const itemsOk = payloadDef.items.every((item, n) => {
+                const itemLayout = data.valueLayouts.get(item);
+                return (
+                    itemLayout !== undefined &&
+                    scalarKind(low, itemLayout) !== undefined &&
+                    sameLayout(low, plan.fields[n]!.layout, itemLayout)
+                );
+            });
+            const payloadUses = data.valueUses.get(payloadId) ?? [];
+            const payloadOnlyConstruct = payloadUses.every(
+                (use) =>
+                    use.kind === 'discard' || (use.kind === 'other' && use.role === 'construct'),
+            );
+            if (itemsOk && payloadOnlyConstruct && inlineValueSafe(id, layoutId)) {
+                inlineValues.add(id);
+                inlineValues.add(payloadId);
             }
         }
         for (const call of data.calls) {

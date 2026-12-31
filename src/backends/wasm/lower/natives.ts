@@ -27,6 +27,7 @@ import { endpoint } from './patterns.ts';
 import {
     loadStorageField,
     maxPlanLength,
+    planRecordLayout,
     storeStorageField,
     vectorPlan,
     type StoragePlan,
@@ -541,17 +542,23 @@ function storePlanElement(
 ): void {
     if (plan.kind === 'scalar') {
         const field = plan.fields[0]!;
-        b.emit(storeStorageField(field, address, scalarRead(low, plan.layout, pointer)));
+        b.emit(
+            storeStorageField(field, address, scalarRead(low, plan.body ?? plan.layout, pointer)),
+        );
         return;
     }
-    const sourceFields = physicalFields(low, plan.layout);
+    const sourceFields = physicalFields(low, planRecordLayout(plan));
+    const source =
+        plan.body === undefined
+            ? pointer
+            : b.save(loadField(physicalFields(low, plan.layout)[1]!, pointer));
     plan.fields.forEach((field, n) => {
-        const source = sourceFields[n];
-        if (!source) return unsupported('Inline record source field is missing');
+        const sourceField = sourceFields[n];
+        if (!sourceField) return unsupported('Inline record source field is missing');
         const raw =
-            source.access === 'inline'
-                ? loadField(source, pointer)
-                : scalarRead(low, field.layout, loadField(source, pointer));
+            sourceField.access === 'inline'
+                ? loadField(sourceField, source)
+                : scalarRead(low, field.layout, loadField(sourceField, source));
         b.emit(storeStorageField(field, address, raw));
     });
 }
@@ -566,7 +573,8 @@ function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan
             tableIndex(low, disposer(low, field.layout)),
         );
     }
-    const physical = physicalLayout(low, plan.layout);
+    const bodyLayout = planRecordLayout(plan);
+    const physical = physicalLayout(low, bodyLayout);
     const record = b.alloc(physical.size);
     plan.fields.forEach((field, n) => {
         const dest = physical.fields[n];
@@ -574,8 +582,13 @@ function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan
             return unsupported('Inline record storage field is not inline');
         b.emit(storeField(dest, record, loadStorageField(field, address)));
     });
-    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
-    return record;
+    b.disposerHeader(record, tableIndex(low, disposer(low, bodyLayout)));
+    if (plan.body === undefined) return record;
+    const name = layout(low, plan.layout).fields[0]?.name;
+    if (name === undefined) return unsupported('Nominal record storage has no body case');
+    const boxed = b.save(call('make_union', i32(tag(low, name)), record));
+    b.disposerHeader(boxed, tableIndex(low, disposer(low, plan.layout)));
+    return boxed;
 }
 
 /** `[:push:]`: a new vector one element longer, with the element at the end. */

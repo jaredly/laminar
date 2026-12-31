@@ -35,6 +35,7 @@ import {
     constructorTag,
     headerField,
     headerRecord,
+    layout,
     listPairLayout,
     physicalFields,
     physicalLayout,
@@ -44,7 +45,13 @@ import {
     unit,
     unsupported,
 } from './module.ts';
-import { loadStorageField, storeStorageField, vectorPlan, type StoragePlan } from './storage.ts';
+import {
+    loadStorageField,
+    planRecordLayout,
+    storeStorageField,
+    vectorPlan,
+    type StoragePlan,
+} from './storage.ts';
 import { disposer } from './values.ts';
 
 type VectorWire = Extract<WasmWireValue, { readonly tag: 'vector' }>;
@@ -229,7 +236,8 @@ const wireMatchesField = (low: WasmLowering, wire: WasmWireValue, field: FieldAc
 /** Whether a wire element's bytes can be read/written directly from inline storage fields. */
 const wireMatchesPlan = (low: WasmLowering, wire: WasmWireValue, plan: StoragePlan): boolean => {
     if (plan.kind === 'scalar') return wireMatchesField(low, wire, plan.fields[0]!);
-    if (wire.tag !== 'record' || wire.nominal !== undefined) return false;
+    if (wire.tag !== 'record') return false;
+    if ((plan.body === undefined) !== (wire.nominal === undefined)) return false;
     return (
         wire.fields.length === plan.fields.length &&
         wire.fields.every((field, n) => wireMatchesField(low, field.type, plan.fields[n]!))
@@ -270,14 +278,18 @@ function storeWirePlanElement(
         b.emit(storeStorageField(field, address, scalarRead(low, plan.layout, pointer)));
         return;
     }
-    const sourceFields = physicalFields(low, plan.layout);
+    const sourceFields = physicalFields(low, planRecordLayout(plan));
+    const source =
+        plan.body === undefined
+            ? pointer
+            : b.save(loadField(physicalFields(low, plan.layout)[1]!, pointer));
     plan.fields.forEach((field, n) => {
-        const source = sourceFields[n];
-        if (!source) return unsupported('Inline record source field is missing');
+        const sourceField = sourceFields[n];
+        if (!sourceField) return unsupported('Inline record source field is missing');
         const raw =
-            source.access === 'inline'
-                ? loadField(source, pointer)
-                : scalarRead(low, field.layout, loadField(source, pointer));
+            sourceField.access === 'inline'
+                ? loadField(sourceField, source)
+                : scalarRead(low, field.layout, loadField(sourceField, source));
         b.emit(storeStorageField(field, address, raw));
     });
 }
@@ -296,7 +308,8 @@ function materializeWirePlanElement(
             tableIndex(low, disposer(low, field.layout)),
         );
     }
-    const physical = physicalLayout(low, plan.layout);
+    const bodyLayout = planRecordLayout(plan);
+    const physical = physicalLayout(low, bodyLayout);
     const record = b.alloc(physical.size);
     plan.fields.forEach((field, n) => {
         const dest = physical.fields[n];
@@ -304,8 +317,13 @@ function materializeWirePlanElement(
             return unsupported('Inline record storage field is not inline');
         b.emit(storeField(dest, record, loadStorageField(field, address)));
     });
-    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
-    return record;
+    b.disposerHeader(record, tableIndex(low, disposer(low, bodyLayout)));
+    if (plan.body === undefined) return record;
+    const name = layout(low, plan.layout).fields[0]?.name;
+    if (name === undefined) return unsupported('Nominal record storage has no body case');
+    const boxed = b.save(call('make_union', i32(tag(low, name)), record));
+    b.disposerHeader(boxed, tableIndex(low, disposer(low, plan.layout)));
+    return boxed;
 }
 
 function growWireField(

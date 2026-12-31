@@ -45,7 +45,7 @@ import {
     type LensValue,
     type LoweredValue,
 } from './state.ts';
-import { planForElement } from './storage.ts';
+import { inlineRecordPlanForLayout, planForElement } from './storage.ts';
 import { clone, display, disposer } from './values.ts';
 
 /** The instruction with a given `op`. */
@@ -154,7 +154,7 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(f.low, i.out, lowerString(f, i));
         case 'tuple': {
             const plan = f.inlineValues.has(i.out.id)
-                ? planForElement(f.low, i.out.layout)
+                ? inlineRecordPlanForLayout(f.low, i.out.layout)
                 : undefined;
             if (plan?.kind === 'record') {
                 const fields = i.items.map((v, n) => {
@@ -175,8 +175,21 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
                 ),
             );
         }
-        case 'construct':
+        case 'construct': {
+            const plan = f.inlineValues.has(i.out.id)
+                ? planForElement(f.low, i.out.layout)
+                : undefined;
+            if (plan?.kind === 'record' && plan.body !== undefined && i.items.length === 1) {
+                const payload = value(f, i.items[0]!);
+                if (
+                    payload.kind === 'inline' &&
+                    sameLayout(f.low, payload.layout, plan.body) &&
+                    payload.fields.length === plan.fields.length
+                )
+                    return inlineValue(i.out.layout, plan, payload.fields);
+            }
             return valueFromPointer(f.low, i.out, lowerConstruct(f, i));
+        }
         case 'move': {
             const place = i.slot.path.length ? undefined : f.scalarPlaces.get(i.slot.place);
             if (place)
