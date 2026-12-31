@@ -698,3 +698,210 @@ fn pickPair(flag) {
         expect(calls.filter((name) => allocating.test(name))).toEqual([]);
     });
 });
+
+describe('phase 5 scalar natives at the hot helper edges', () => {
+    it('keeps raw rounding, conversions and negative zero exact', () => {
+        const source = `fn floor(x) { try { Float.floor(x) } catch { mut IntConversion(_) -> -1 } }
+fn ceil(x) { try { Float.ceil(x) } catch { mut IntConversion(_) -> -1 } }
+fn trunc(x) { try { Float.trunc(x) } catch { mut IntConversion(_) -> -1 } }
+fn round(x) { try { Float.round(x) } catch { mut IntConversion(_) -> -1 } }
+{
+  let z = 0.0
+  let nz = -z
+  (
+    floor(3.9), floor(-3.1), floor(nz),
+    ceil(3.1), ceil(-3.9), ceil(nz),
+    trunc(3.9), trunc(-3.9), trunc(-0.9), trunc(nz),
+    round(2.5), round(-2.5), round(-1.5), round(-0.5), round(nz),
+    floor(-9223372036854775808.0), ceil(-9223372036854775808.0),
+    trunc(-9223372036854775808.0), round(-9223372036854775808.0),
+    Float.fromInt(-4), Float.fromInt(7),
+    Int.fromInteger(U8.fromInteger(300)),
+    Int.fromInteger(U32.fromInteger(-1)),
+    Int.fromInteger(U64.fromInteger(-1)),
+    Char.code('A'),
+    Float.sqrt(nz)
+  )
+}`;
+        for (const optimized of [true, false]) {
+            const items = runSingle(source, optimized) as unknown[];
+            expect(items.slice(0, -1)).toEqual([
+                3n,
+                -4n,
+                0n,
+                4n,
+                -3n,
+                0n,
+                3n,
+                -3n,
+                0n,
+                0n,
+                3n,
+                -2n,
+                -1n,
+                0n,
+                0n,
+                -9223372036854775808n,
+                -9223372036854775808n,
+                -9223372036854775808n,
+                -9223372036854775808n,
+                -4,
+                7,
+                44n,
+                4294967295n,
+                -1n,
+                65n,
+            ]);
+            expect(Object.is(items.at(-1), -0)).toBe(true);
+        }
+    });
+
+    it('keeps checked rounding failures, NaN, overflow payloads and catch branches exact', () => {
+        const payloadSource = (operation: string) => `{
+  let z = 0.0
+  let nan = try { z / z } catch { mut DivisionByZero -> 0.0 }
+  try {
+    let _ = Float.${operation}(nan)
+    0.0
+  } catch { mut IntConversion(n) -> n }
+}`;
+        for (const operation of ['floor', 'ceil', 'trunc', 'round']) {
+            expect(runSingle(payloadSource(operation))).toBeNaN();
+            const big = runSingle(`{
+  try {
+    let _ = Float.${operation}(9223372036854775808.0)
+    0.0
+  } catch { mut IntConversion(n) -> n }
+}`);
+            expect(big).toBe(9223372036854775808);
+            const below = runSingle(`{
+  try {
+    let _ = Float.${operation}(-9223372036854775808.0 - 2048.0)
+    0.0
+  } catch { mut IntConversion(n) -> n }
+}`);
+            expect(below).toBe(-(2 ** 63) - 2048);
+        }
+        const charPayload = runSingle(`{
+  try {
+    let _ = Char.fromCode(55296)
+    0
+  } catch { mut InvalidCharCode(n) -> n }
+}`);
+        expect(charPayload).toBe(55296n);
+        const shiftPayload = runSingle(`{
+  try {
+    let _ = bitShiftLeft(U64.fromInteger(1), -7)
+    0
+  } catch { mut NegativeShift(n) -> n }
+}`);
+        expect(shiftPayload).toBe(-7n);
+        expect(Object.is(runSingle(`{ let z = 0.0\n Float.sqrt(-z) }`), -0)).toBe(true);
+    });
+
+    it('runs catch and restoration after a failed native whose mutable argument evaluated', () => {
+        const source = `{
+  let mut n = 1
+  let mut m = 0
+  let mut restores = 0
+  let result = try {
+    let l = ~{lens final <- dup(~n) + 2
+             restores = dup(~restores) + 1
+             n := dup(final) - 2}
+    let _ = dup(~l)
+    let _ = Float.floor({
+      m = dup(~m) + 1
+      9223372036854775808.0
+    })
+    (0, 0, 0)
+  } catch { mut IntConversion(_) -> (dup(~m), dup(~restores), dup(~n)) }
+  (result, m, n, restores)
+}`;
+        expect(bothOptimizations(source)).toEqual([[1n, 1n, 1n], 1n, 1n, 1n]);
+    });
+
+    const helperFixture = {
+        name: 'cell and drawing scalar helpers',
+        dataSize: null as number | null,
+        source: (
+            n: number,
+        ) => `fn truncInt(x: Float): Int { try { Float.trunc(x) } catch { _ -> 0 } }
+fn ceilInt(x: Float): Int { try { Float.ceil(x) } catch { _ -> 0 } }
+fn roundInt(x: Float): Int { try { Float.round(x) } catch { _ -> 0 } }
+fn cell(v: Float, size: Float, cells: Int): Int {
+  let c = try { Float.floor(v / size) } catch { _ -> 0 }
+  if c < 0 { 0 } else if c >= cells { cells - 1 } else { c }
+}
+fn textScale(size: Float): Float {
+  if size - size != 0.0 { 0.0 } else if size <= 0.0 { 0.0 } else if size >= 4096.0 { 4096.0 } else if size < 1.0 { 1.0 } else {
+    try { Float.fromInt(Float.floor(size)) } catch { _ -> 0.0 }
+  }
+}
+fn textWidth(chars: Int, size: Float): Float {
+  Float.fromInt(chars) * (8.0 * textScale(size))
+}
+fn step(n: Int, acc: Int): Int {
+  if n == 0 { acc } else {
+    let v = Float.fromInt(n)
+    let c = cell(v * 10.0, 50.0, 24)
+    let w = truncInt(textWidth(5, v + 2.5)) + ceilInt(v / 3.0) + roundInt(v / 7.0)
+    let u = Int.fromInteger(U32.fromInteger(c + w))
+    step(n - 1, (acc * 31 + c + u + w) % 1000000007)
+  }
+}
+{ step(${n}, 0) }`,
+    };
+
+    it('keeps cell and drawing scalar helpers allocation-flat', () => {
+        const measured = [0, 8, 64].map((n) => measureSmall(helperFixture, n));
+        for (const one of measured) {
+            expect(one.valid).toBe(true);
+            expect(one.countedMatchesOrdinary).toBe(true);
+            expect(one.counters.overflow).toBe(false);
+            expect(one.counters.reconciled).toBe(true);
+        }
+        const scalarBoxes = measured.map(
+            (one) => one.counters.allocations.byCategory.scalarBox.entries,
+        );
+        expect(scalarBoxes[1]).toBe(scalarBoxes[0]);
+        expect(scalarBoxes[2]).toBe(scalarBoxes[0]);
+        const allocations = measured.map((one) => one.counters.allocations.entries);
+        expect(new Set(allocations).size).toBe(1);
+    });
+
+    it('emits no allocator calls or boxed native wrappers in the helper loop body', () => {
+        const source = helperFixture.source(8);
+        const compiled = compileWasmSource(source, {
+            optimization: { optimize: true },
+            maxMemoryPages: 4096,
+        });
+        const module = lowerWasm(compiled.concrete(), { maxMemoryPages: 4096 });
+        const calls: string[] = [];
+        const collect = (instruction: I, out: string[]): void => {
+            if (instruction.op === 'call') out.push(String(instruction.immediate));
+            for (const argument of instruction.args) collect(argument, out);
+            for (const nested of [...(instruction.then ?? []), ...(instruction.else ?? [])])
+                collect(nested, out);
+        };
+        let found = false;
+        const walk = (list: I[]): boolean => {
+            for (const instruction of list) {
+                if (instruction.op === 'loop') {
+                    collect(instruction, calls);
+                    return true;
+                }
+                if (walk(instruction.then ?? []) || walk(instruction.else ?? [])) return true;
+            }
+            return false;
+        };
+        for (const fn of module.functions)
+            if (fn.name.startsWith('code') && walk(fn.body)) {
+                found = true;
+                break;
+            }
+        expect(found).toBe(true);
+        const allocating =
+            /^(allocate|make_union|string_concat|lens_get|lens_set|lens_finish|reborrow_target|wrapper\d+|copy\d+)$/;
+        expect(calls.filter((name) => allocating.test(name))).toEqual([]);
+    });
+});

@@ -262,7 +262,20 @@ Exit check: the neighbour walkers and `steerBoid` pass grid vectors, element rec
 local `Flock` without constructing a lens descriptor or scalar box at each call. Escaping uses
 still work through the boxed ABI.
 
-### Phase 5: Cover the scalar natives used at those edges (simple)
+### Phase 5: Cover the scalar natives used at those edges (simple) — complete
+
+Status: complete. The shared native semantics now marks every raw scalar native
+(arithmetic, comparisons, bit operations, character and integer conversions, rounding, and
+math) as direct-callable, so known calls reach the raw scalar path instead of allocating
+through a generated boxed wrapper. Both paths share operation selection, NaN and negative-zero
+behavior, checked payloads, overflow checks, and catch/unwind edges. Tests in
+[`test/wasm/natives.test.ts`](../../test/wasm/natives.test.ts) and
+[`test/wasm/boxing.test.ts`](../../test/wasm/boxing.test.ts) cover canonical layouts, caught
+failures, a failed native after mutable argument evaluation, negative zero, NaN, and
+allocation-flat cell/drawing helpers. The refreshed Asteroids baseline in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) drops the
+stress frame from 682,812 allocations and 214 pages to 461,784 allocations and 160 pages;
+`cellIndex` and the native `floor`/`toFloat`/`toInt` wrappers no longer allocate.
 
 Extend the existing raw native path for the scalar operations in the hot helpers: floating
 floor/ceiling/truncation/rounding, Int/Float conversions, and the checked forms used by
