@@ -141,7 +141,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Ensure `check` stays strict and `--type-errors` remains rejected; profile selection for explicitly selected platforms does not change.
 - Tests: CLI checks `Draw.lm`, a platform contract, each kind of `entry.lm` (with an entry error located in `entry.lm`), `game-2d` modules/apps, `image-draw/Cli.lm`, `tea-ui` platform modules, `go-chat/apps/Wire.lm`, `image-draw-panel/Settings.lm`, multi-app shared module, explicit `--application`, and a hostile fixture still failing when checked through its app.
 
-### Phase 5: Language server integration (complex)
+### Phase 5: Language server integration (complex) [done]
 
 - Update `src/language-service/filesystem.ts` to use the shared context resolver with overlay-aware filesystem access. Recognize platform package files, contract files, entry fragments and workspace-owned modules in addition to application roots and same-directory helpers.
 - Add package analyses to `analyzeDocument`/`DocumentAnalysis`: platform module analysis returns a checked/editor program whose unit is the opened document; contract validation returns header/package diagnostics without inventing an executable program; entry analysis uses a representative application plus the open entry overlay.
