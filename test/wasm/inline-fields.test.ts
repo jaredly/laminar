@@ -46,6 +46,37 @@ const bothOptimizations = (source: string): WasmValue => {
 };
 
 describe('phase 3 inline scalar record fields', () => {
+    it('does not share copy, equality or display helpers between different field layouts', () => {
+        // The records have as many fields each and every field is plain data, but their offsets
+        // and widths differ.
+        expect(
+            bothOptimizations(`type Narrow = {a: Bool, b: Bool, c: Bool}
+type Wide = {a: Int, b: Float, c: Float}
+fn bytes(): (U8, U8) { (1, 2) }
+fn words(): (U32, U32) { (3, 4) }
+{
+  let narrow = Narrow.{a: true, b: false, c: true}
+  let wide = Wide.{a: 2, b: 200.5, c: 300.5}
+  let narrowCopy = dup(~narrow)
+  let wideCopy = dup(~wide)
+  (narrowCopy.a, narrowCopy.b, narrowCopy.c,
+   wideCopy.a, wideCopy.b, wideCopy.c,
+   narrowCopy == narrow, wideCopy == Wide.{a: 2, b: 200.5, c: 0.5},
+   "\${(true, false)} \${bytes()} \${words()}")
+}`),
+        ).toEqual([
+            true,
+            false,
+            true,
+            2n,
+            200.5,
+            300.5,
+            true,
+            false,
+            '(true, false) (1, 2) (3, 4)',
+        ]);
+    });
+
     it('keeps field values independent when records and fields share scalar values', () => {
         expect(
             bothOptimizations(`type Pair = {a: Int, b: Int}

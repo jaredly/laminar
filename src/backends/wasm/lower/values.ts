@@ -81,6 +81,19 @@ const shapeVisit = (key: string, active: Set<string>, cycle: string, run: () => 
     }
 };
 
+/**
+ * A record's physical layout as part of a shape key. A helper shared between layouts reads and
+ * writes their fields, so the layouts must agree on where each field is and how wide it is; equal
+ * child shapes do not imply that.
+ */
+const fieldsShape = (low: WasmLowering, id: string): string =>
+    key(
+        'fields',
+        ...physicalFields(low, id).map((f) =>
+            child(key('at', f.offset, f.access === 'inline' ? f.loadOp : 'reference')),
+        ),
+    );
+
 const printShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
     const l = layout(low, id);
     const opaque = layoutReportingDescriptor(l, low.descriptors);
@@ -159,6 +172,7 @@ const cloneShape = (low: WasmLowering, id: string, active = new Set<string>()): 
             if (callableLayout(low, id)) return key('identity');
             return key(
                 'record',
+                child(fieldsShape(low, id)),
                 ...children(low, id).map((c) => child(cloneShape(low, c, active))),
             );
         }
@@ -190,6 +204,7 @@ const equalityShape = (low: WasmLowering, id: string, active = new Set<string>()
         if (l.kind === 'record')
             return key(
                 'record',
+                child(fieldsShape(low, id)),
                 ...children(low, id).map((c) => child(equalityShape(low, c, active))),
             );
         if (l.kind === 'union')
@@ -238,6 +253,7 @@ const displayShape = (
             if (l.kind === 'record')
                 return key(
                     'record',
+                    child(fieldsShape(low, id)),
                     ...children(low, id).map((c) => child(displayShape(low, c, true, active))),
                 );
             if (l.kind === 'bool') return key('bool');
@@ -287,10 +303,11 @@ const disposerShape = (low: WasmLowering, id: string, active = new Set<string>()
             if (callable) {
                 const env = l.fields.findIndex((f) => f.name === 'environment'),
                     dispose = l.fields.findIndex((f) => f.name === 'dispose');
-                return key('callable', env, dispose);
+                return key('callable', env, dispose, child(fieldsShape(low, id)));
             }
             return key(
                 'record',
+                child(fieldsShape(low, id)),
                 ...children(low, id).map((c) => child(disposerShape(low, c, active))),
             );
         }
