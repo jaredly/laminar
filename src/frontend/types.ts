@@ -48,6 +48,7 @@ import {
     requirements,
     predicateErrors,
     isNumberPredicate,
+    impliesPredicate,
     type NominalFacts,
 } from './constraints.ts';
 
@@ -552,8 +553,20 @@ export class Solver {
                     bounds.push({ predicate, parameter });
             }
         }
-        if (bounds.length) scheme.bounds = bounds;
-        if (held.size) scheme.heldAcrossThrow = [...held];
+        if (bounds.length)
+            scheme.bounds = bounds.filter(
+                (bound) =>
+                    !bounds.some(
+                        (evidence) =>
+                            evidence !== bound &&
+                            evidence.parameter === bound.parameter &&
+                            impliesPredicate(evidence.predicate, bound.predicate),
+                    ),
+            );
+        const heldAcrossThrow = scheme.bounds?.flatMap(({ predicate, parameter }) =>
+            predicate === 'Droppable' && held.has(parameter) ? [parameter] : [],
+        );
+        if (heldAcrossThrow?.length) scheme.heldAcrossThrow = heldAcrossThrow;
     }
     /** Every scheme that the obligations so far bear on has had its bounds. */
     clearBounds(): void {
@@ -2139,15 +2152,17 @@ export function printType(
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);
     const where: string[] = [];
-    if (constraints?.length)
-        where.push(
-            `[${constraints.map((c) => `${show(c.receiver)}.${c.member} : ${show(c.type)}`).join(', ')}]`,
-        );
-    where.push(
-        ...(scheme?.bounds ?? []).map(
-            (b) => `${b.predicate}(${parameter(scheme!.quantified[b.parameter]!)})`,
-        ),
+    const methods = (constraints ?? []).map(
+        (c) => `${show(c.receiver)}.${c.member} : ${show(c.type)}`,
     );
+    const writeBound = (b: Bound) =>
+        `${b.predicate}(${parameter(scheme!.quantified[b.parameter]!)})`;
+    const bounds = scheme?.bounds ?? [];
+    const hashable = bounds.filter((b) => b.predicate === 'Hashable').map(writeBound);
+    const clause = [...methods, ...hashable];
+    if (clause.length)
+        where.push(methods.length || clause.length > 1 ? `[${clause.join(', ')}]` : clause[0]!);
+    where.push(...bounds.filter((b) => b.predicate !== 'Hashable').map(writeBound));
     for (const [id, lacks] of rows) {
         const hidden = [...lacks].filter((label) => !shown.get(id)?.has(label));
         if (hidden.length && names.has(id))

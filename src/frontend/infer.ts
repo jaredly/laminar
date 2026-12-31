@@ -1003,6 +1003,7 @@ export class Inferencer implements InferVisitContext {
         const vars = new Map<string, Ty>();
         const type = this.annotations.annotation(declaration.ann, vars);
         const constraints = this.constraintsOf(declaration, vars);
+        this.requirePredicates(declaration, vars);
         if (type.tag !== 'plain' || type.value.tag !== 'fn')
             this.error(
                 'annotation-mismatch',
@@ -1085,6 +1086,10 @@ export class Inferencer implements InferVisitContext {
                 ...(each.length ? { each } : {}),
             };
         });
+    }
+    private requirePredicates(declaration: Decl, vars: ReadonlyMap<string, Ty>): void {
+        for (const { predicate, variable, loc } of declaration.predicateConstraints ?? [])
+            this.solver.require(predicate, vars.get(variable.text)!, loc);
     }
     /** The variables that uses of the methods of this definition's own clause pick. */
     private pickedVariables = new Map<string, Ty>();
@@ -2286,6 +2291,7 @@ export class Inferencer implements InferVisitContext {
         const vars = new Map<string, Ty>();
         const stated = this.annotations.annotation(declaration.ann, vars);
         this.bodyConstraints = this.constraintsOf(declaration, vars);
+        this.requirePredicates(declaration, vars);
         this.signatureVariables = vars;
         return stated.tag === 'plain' && stated.value.tag === 'fn' ? stated.value : undefined;
     }

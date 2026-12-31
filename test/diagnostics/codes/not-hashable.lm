@@ -1,0 +1,3 @@
+accept :: (mut a) => mut a where Hashable(a)
+fn accept(mut x) { x }
+accept(1.5)

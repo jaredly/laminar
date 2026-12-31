@@ -1,6 +1,6 @@
 # Plan: builtin Map and Set
 
-Status: not started. Written 2026-12-30, alongside the
+Status: in progress. Written 2026-12-30, alongside the
 [growable vectors plan](growable-vectors.md).
 
 ## Goal
@@ -138,6 +138,8 @@ Each phase ends with `bun run typecheck`, `bun run format:check`, and the named 
 targeted Bun test files or filters; do not run the full suite unless asked.
 
 ### Phase 1: `Hashable` capability and the hash specification (complex)
+
+Status: complete.
 
 - Add `Hashable` to the predicate vocabulary in `src/core/semantic.ts` and
   `src/frontend/constraints.ts`; implement its structural requirements, implications

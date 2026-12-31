@@ -1,5 +1,6 @@
 import { BackendDiagnostic } from '../../core/errors.ts';
 import { constructorDefinition } from '../../definition-names.ts';
+import { impliesPredicate } from '../../frontend/constraints.ts';
 import { decodeDeclarationIdentity, decodeDefinitionIdentity } from '../../frontend/identity.ts';
 import {
     innerBlocks,
@@ -421,7 +422,7 @@ class Extraction {
         );
         const generics = [...variables.values()];
         const comparable = (fn.generics?.bounds ?? [])
-            .filter((bound) => bound.predicate === 'Comparable')
+            .filter((bound) => impliesPredicate(bound.predicate, 'Comparable'))
             .map(({ parameter }) => generics[parameter]!);
         const frame = new Frame(this, id, fn.body);
         const group = new Group();
