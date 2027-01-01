@@ -174,7 +174,15 @@ function elsewhere<T extends object>(declared: T): T {
 const NATIVE_NOT = nativeDefinition('not');
 const NATIVE_DUP = nativeDefinition('dup');
 const NATIVE_SIZE = nativeDefinition('size');
-const INDEXED_NATIVES = [NATIVE_NOT, NATIVE_DUP, NATIVE_SIZE] as const;
+/** The natives that only read what they borrow, as `normalizeAssignments` needs to know. */
+const READER_NATIVES = [
+    NATIVE_DUP,
+    NATIVE_SIZE,
+    // So that `.size()` is a read whichever of the containers its receiver is.
+    nativeDefinition('mapSize'),
+    nativeDefinition('setSize'),
+] as const;
+const INDEXED_NATIVES = [NATIVE_NOT, ...READER_NATIVES] as const;
 
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
@@ -419,7 +427,7 @@ export class Checker {
         for (const reader of readers) {
             if (!reader.includes('.')) continue;
             const name = short(reader);
-            if (!members.some((other) => other !== reader && short(other) === name))
+            if (!members.some((other) => !readers.has(other) && short(other) === name))
                 names.add(name);
         }
         return names;
@@ -1125,10 +1133,9 @@ export class Checker {
             }
             names.set(ast.name, ast.loc);
         }
-        const readers = new Set([
-            ...this.natives.get(NATIVE_DUP)!,
-            ...this.natives.get(NATIVE_SIZE)!,
-        ]);
+        const readers = new Set(
+            READER_NATIVES.flatMap((native) => [...(this.natives.get(native) ?? [])]),
+        );
         const methodReaders = this.readerMethodNames(readers);
         const lensFirst = this.lensReceiverNames(bodies);
         const prepared = bodies.map(({ ast, declaration }) => {
