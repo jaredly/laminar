@@ -39,6 +39,7 @@ import {
     slotValue,
     writeSlot,
 } from './tables.ts';
+import { copyBuilder, lengthOf, textOf } from './string-builders.ts';
 import { loadStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 
 /** Put a string on the output, one character per call. */
@@ -115,6 +116,7 @@ const printShape = (low: WasmLowering, id: string, active = new Set<string>()): 
         if (l.kind === 'unit') return key('unit');
         if (['bool', 'i64', 'f64', 'u8', 'u32', 'u64', 'char', 'string'].includes(l.kind))
             return key('scalar', l.kind);
+        if (l.kind === 'string_builder') return key('builder');
         if (l.kind === 'record') {
             if (callableLayout(low, id))
                 return key('callable', low.options.singleValue ? 'single' : 'multi');
@@ -211,6 +213,7 @@ const cloneShape = (low: WasmLowering, id: string, active = new Set<string>()): 
         }
         if (l.kind === 'map' || l.kind === 'set')
             return key(l.kind, ...children(low, id).map((c) => child(cloneShape(low, c, active))));
+        if (l.kind === 'string_builder') return key('builder');
         return key('identity');
     });
 };
@@ -255,6 +258,7 @@ const equalityShape = (low: WasmLowering, id: string, active = new Set<string>()
             );
         if (l.kind === 'string') return key('string');
         if (l.kind === 'unit') return key('unit');
+        if (l.kind === 'string_builder') return unsupported(`Equality of ${l.kind}`);
         return key('scalar', scalarType(low, id));
     });
 };
@@ -302,6 +306,7 @@ function dropsNothing(low: WasmLowering, id: string, assumed = new Set<string>()
     const l = layout(low, id);
     if (l.kind === 'record') return children(low, id).every(free);
     if (l.kind === 'union') return l.fields.every((f) => free(variantLayout(low, id, f.name)));
+    if (l.kind === 'string_builder') return true;
     if (l.kind === 'map' || l.kind === 'set') return children(low, id).every(free);
     return l.kind !== 'vector' || free(element(low, id));
 }
@@ -431,6 +436,7 @@ function printKind(low: WasmLowering, b: Builder, id: string, p: I): void {
                 loadField(headerField(low, id, 1), p),
             ),
         );
+    else if (l.kind === 'string_builder') b.emit(call('print_string', textOf(p), lengthOf(p)));
     else if (l.kind === 'record') printRecord(low, b, id, p);
     else if (l.kind === 'union') printUnion(low, b, id, p);
     else if (l.kind === 'vector') {
@@ -656,7 +662,8 @@ export function clone(low: WasmLowering, id: string): string {
         });
         const copied = b.words([data, capacity, countOf(p)]);
         b.emit(copied);
-    } else b.emit(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
+    } else if (l.kind === 'string_builder') b.emit(copyBuilder(b, p));
+    else b.emit(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
     return name;
 }
 

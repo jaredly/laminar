@@ -19,6 +19,7 @@ import {
 import { endpoint } from './patterns.ts';
 import { readScalar, scalarValue, type FunctionState } from './state.ts';
 import { vectorPlan } from './storage.ts';
+import { rewindBuilders } from './string-builders.ts';
 
 /**
  * Interprocedural memory-effect summaries for concrete code, used to prove that a discarded
@@ -250,6 +251,12 @@ const PURE_NATIVES = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringToUtf8',
+    'stringFromUtf8',
+    'stringBuilderNew',
+    'stringBuilderAppend',
+    'stringBuilderTake',
+    'stringBuilderByteCount',
     '[::]',
     '[:push:]',
     'array',
@@ -314,6 +321,13 @@ const FRESH_OUTPUT_NATIVES = new Set([
     'array',
     '[:push:]',
 ]);
+/** What these give is made of copied bytes, so it can reach nothing that they were given. */
+const COPIED_OUTPUT_NATIVES = new Set([
+    'stringToUtf8',
+    'stringFromUtf8',
+    'stringBuilderNew',
+    'stringBuilderTake',
+]);
 const READ_LENS_NATIVES = new Set(['[]', 'slice', 'fst']);
 const SCALAR_RESULT_NATIVES = new Set([
     'size',
@@ -363,6 +377,10 @@ const SCALAR_RESULT_NATIVES = new Set([
     'assertEqual',
     'panic',
     'swapElements',
+    // An append can leave a new buffer in an older builder. That is not a write here, since a
+    // rewind keeps such a buffer: see `rewindBuilders`.
+    'stringBuilderAppend',
+    'stringBuilderByteCount',
 ]);
 
 type CodeLookup = {
@@ -422,7 +440,7 @@ function nativeEffect(
         }
         return;
     }
-    if (SCALAR_RESULT_NATIVES.has(name)) return;
+    if (SCALAR_RESULT_NATIVES.has(name) || COPIED_OUTPUT_NATIVES.has(name)) return;
     if (FRESH_OUTPUT_NATIVES.has(name)) {
         let taint = noTaint();
         for (const arg of args) taint = unionTaint(taint, taintOfValue(state, arg));
@@ -1505,10 +1523,19 @@ export function endArenaRegion(f: FunctionState, region: ArenaRegion): void {
     rewindArena(f, f.arenaMarkLocal());
 }
 
-/** Gives back what was allocated since `mark` was saved, unless an error is pending. */
+/**
+ * Gives back what was allocated since `mark` was saved, unless an error is pending. Where a builder
+ * that is older than the mark has grown since, its buffer and what is below it stay.
+ */
 export function rewindArena({ low, b }: FunctionState, mark: string): void {
     const rewind: I[] = [];
-    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, get(mark)));
-    rewind.push(globalSet('heap', get(mark)));
+    let start = get(mark);
+    if (low.builders) {
+        const kept = b.local();
+        rewind.push(set(kept, rewindBuilders(low, start)));
+        start = get(kept);
+    }
+    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, start));
+    rewind.push(globalSet('heap', start));
     b.emit(iff(op('i32.eqz', global('error')), rewind));
 }

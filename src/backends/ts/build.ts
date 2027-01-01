@@ -244,7 +244,9 @@ export function numericRuntimeSource() {
 const runtimeImports = {
     '../../runtime/errors.ts': 'errors',
     '../../open-table.ts': 'open-table',
+    '../../resource-limits.ts': 'resource-limits',
     '../../structural-hash.ts': 'structural-hash',
+    '../../scalars.ts': 'scalars',
 };
 
 let cachedErrorsSource: null | string = null;

@@ -184,6 +184,14 @@ impl State { fn make(): State { State.{entries: Map.empty()} } }`;
         expect(valueChanged.key).not.toBe(before.key);
     });
 
+    it('for a string builder inside opaque state', () => {
+        const state = (type: string, made: string) => `type opaque State = {text: ${type}}
+impl State { fn make(): State { State.{text: ${made}} } }`;
+        expectDifferent(
+            keys(state('String', '""'), state('StringBuilder', 'StringBuilder.empty()')),
+        );
+    });
+
     it('for a field of an opaque type, which the ABI fingerprint leaves out', () => {
         const before = keeper(opaqueState);
         const after = keeper(

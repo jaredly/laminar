@@ -117,6 +117,8 @@ into tasks.
 | Vector read | ONLY `dup(~v[i])`, `!v[i]`, or borrow `~v[i]`; bare value `v[i]` fails |
 | Vector write | `v[i] := value`; same element type, always restore; needs owned `let mut` vector |
 | Map and set | `Map(k, v)` and `Set(k)`; use `Map.empty()`, `Set.empty()` or `fromList` with a `Hashable` key |
+| String builder | `StringBuilder`; `let mut out = StringBuilder.empty()`; use it to build text in a loop |
+| Bytes | `Vector(U8)`; no separate type |
 | Field of an element | `!v[i].x`, `~v[i].x`, `v[i].x = e`, `s.items[i].pos.x = e`; `e` runs before the element is borrowed; bare `v[i].x` fails |
 | Record | `{x: value, y: value}`; `r.x`, `~r.x`; type `{x: Int, ...r}` for open row |
 | Record pattern | `{x, y: renamed}`, `{x, ...rest}`; borrowed patterns cannot bind rest |
@@ -187,6 +189,11 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
   `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
   `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.
+- `StringBuilder.append(~out, x)` adds what `"${x}"` shows; `StringBuilder.take(~out)` returns the text and
+  empties the builder; `StringBuilder.byteCount(~out)`. NOT `out.append(x)`. In a loop, never
+  `s = "${s}${x}"`: it copies `s` each time.
+- `String.toUtf8(s)` → `Vector(U8)`; `String.fromUtf8(~bytes)` → `Result(String, {offset: Int})`, strict, `offset` of
+  the first bad sequence. Part of a buffer: `String.fromUtf8(~Vector.slice(start, end, ~bytes))`.
 - `Float.fromInt(i)`, `Float.fromInteger(n)` (any whole number), `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.abs/min/max`, `Float.abs/min/max` (NaN if either is NaN), `Float.sqrt/sin/cos` (radians; the last
   digits of `sin` and `cos` differ between backends).

@@ -43,7 +43,7 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
    none of it. Backends call the recorded ID instead of naming a runtime helper.
 5. **Digits are built with integer arithmetic and interpolation.** The mantissa is a `U64`. The
    point is placed with `/` and `%` by a power of ten, and zeros come from literal strings. This
-   needs neither string slicing nor [string builders](string-builder-and-bytes.md). The formatter
+   needs neither string slicing nor [string builders](../done/string-builder-and-bytes.md). The formatter
    must never interpolate a Float.
 6. **Tables are `match` functions on an `Int`,** not constant vectors, so reading an entry neither
    copies nor allocates.

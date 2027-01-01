@@ -899,6 +899,25 @@ describe('ts-browser lists: staged build', () => {
         )) as Program;
         expect(built.echoGrid!([['Ada'], ['Lin']])).toEqual([['Ada'], ['Lin']]);
     }, 120000);
+
+    it('runs StringBuilder from the staged ES module', async () => {
+        const module = HOST_MODULE.replace(
+            'fn echoGrid(value) { value }',
+            `fn echoGrid(value) {
+                let mut out = StringBuilder.empty()
+                StringBuilder.append(~out, "é")
+                StringBuilder.append(~out, StringBuilder.byteCount(~out))
+                let mut copy = dup(~out)
+                StringBuilder.append(~copy, '!')
+                [[StringBuilder.take(~out), StringBuilder.take(~copy)], ...value]
+            }`,
+        );
+        const { destination } = assemble('ts-browser', { ...CORPUS, module });
+        const built = (await import(
+            join(destination, 'dist/host/ts/laminar_generated/program.js')
+        )) as Program;
+        expect(built.echoGrid!([['Ada']])).toEqual([['é2', 'é2!'], ['Ada']]);
+    }, 120000);
 });
 
 describe('ts lists: emitted declarations', () => {

@@ -13,6 +13,7 @@ export function equalValues(low: GoLowering, left: Expr, right: Expr, id: string
     const { dot, go, joinCode, payload } = low.code;
     const l = layout(id);
     if (l.kind === 'map' || l.kind === 'set') return equalTables(low, left, right, id);
+    if (l.kind === 'string_builder') return unsupported('Equality of a string builder');
     if (isScalarStorage(l.kind) || l.kind === 'unit') return go`(${left} == ${right})`;
     const helper = (body: () => Statement[]) =>
         go`${low.registry.vectorHelper('equal', id, (name) => ({

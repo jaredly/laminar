@@ -24,10 +24,11 @@ import {
     recordPayload,
     type NativeFunction,
 } from './native-failures.ts';
-import { simpleNative } from './natives.ts';
+import { simpleNative, stringFromUtf8 } from './natives.ts';
 import { appendLiteral, render } from './render.ts';
 import { drop, duplicate } from './ownership.ts';
 import { readLens } from './storage.ts';
+import { builderNative } from './string-builders.ts';
 import { swapElements, vectorAt, vectorSlice } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
@@ -58,6 +59,7 @@ export function addNativeWrapper(
             if (abi.error) checkArguments(n);
             const result =
                 tableNative(n) ??
+                builderNative(n) ??
                 nativeResult(n) ??
                 unsupported(cText`Native import ${w.definition}`);
             body.push(cc`return ${returning(abi, result)};`);
@@ -226,6 +228,10 @@ function nativeResult(n: NativeFunction): Expr | undefined {
         }
         case 'size':
             return cc`(int64_t)${dot(vectorArgument(n, 0).source, 'length')}`;
+        case 'stringFromUtf8': {
+            const { vector, source } = vectorArgument(n, 0);
+            return stringFromUtf8(low, abi.result, source, vector);
+        }
         case 'dup':
             return duplicate(low, readLens(low, 'arg0', abi.arguments[0]!, abi.result), abi.result);
         case 'fst':
