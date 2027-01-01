@@ -11,7 +11,7 @@ Run from the repository root. Needs Bun, clang, Go (with a writable `GOCACHE`), 
 bun bench/number-display/run.ts                                  # all targets, 5 samples
 bun bench/number-display/run.ts --targets c,wasm --samples 3     # a subset
 bun bench/number-display/run.ts --out results.json               # also write JSON
-bun bench/number-display/run.ts --compare baseline.json          # print ratios against gates
+bun bench/number-display/run.ts --compare bench/number-display/baseline.json  # print ratios against gates
 bun bench/number-display/run.ts --quick                          # one small sample, validation only
 bun bench/number-display/run.ts --keep-work                      # keep build directories
 ```
@@ -51,8 +51,15 @@ the checksum that JS computes from those texts, so the formatting cannot be remo
 Timed samples are one process at a time (`spawnSync`), interleaved across sets, targets and
 modes. A sample is the wall time of the whole process, so it includes startup. Direct Wasm runs in
 a fresh Bun process (`wasm-host.ts`) that calls `runWasm`; its time includes Bun and module
-startup, which the control subtracts. Builds run up to four at once, and timing starts only after
-all of them finish.
+startup, which the control subtracts. Builds run up to six at once, and timing starts only after
+all of them finish. One warm-up run per series is discarded.
+
+`--rounds-scale <n>` multiplies the rounds of every timed series. Use it when a formatter is much
+faster than the baseline and the runner warns about short samples; results are per value, so
+they stay comparable.
+
+`baseline.json` holds the measurements of the native C and Go routines and the Wasm host import,
+before any target switched to the Laminar formatter.
 
 Reported per set and target:
 
@@ -71,6 +78,7 @@ does not exit non-zero for a missed gate.
 
 ## Files
 
+- `baseline.json`: the measurements the gates compare against.
 - `run.ts`: builds, checks, times, summarizes, and compares.
 - `sources.ts`: the program text for each set and mode.
 - `build-worker.ts`: builds one program, in its own process.

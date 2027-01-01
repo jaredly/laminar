@@ -1,0 +1,880 @@
+{
+  "environment": {
+    "date": "2027-01-01T02:11:43.802Z",
+    "bun": "1.5.0",
+    "platform": "win32",
+    "arch": "x64",
+    "osRelease": "10.0.19045",
+    "cpu": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "logicalCpus": 8,
+    "memory": 17119203328,
+    "clang": "clang version 23.1.7 (https://github.com/msys2/MINGW-packages 253c93ee2d549c2a3d50317fad8abb09541a8985)",
+    "go": "go version go1.27.5 windows/amd64",
+    "commit": "177c3570930f748b70de04ea964c970a2993256b",
+    "dirty": true
+  },
+  "config": {
+    "quick": false,
+    "samples": 5,
+    "roundsScale": 1,
+    "rounds": {
+      "c": {
+        "small-integers": 16,
+        "typical-decimals": 12,
+        "extreme-magnitudes": 2,
+        "random-bits": 2
+      },
+      "go": {
+        "small-integers": 120,
+        "typical-decimals": 80,
+        "extreme-magnitudes": 45,
+        "random-bits": 45
+      },
+      "wasm": {
+        "small-integers": 50,
+        "typical-decimals": 40,
+        "extreme-magnitudes": 40,
+        "random-bits": 40
+      }
+    },
+    "quickRounds": null,
+    "valuesPerRound": 4096,
+    "targets": [
+      "c",
+      "go",
+      "wasm"
+    ],
+    "sets": [
+      "small-integers",
+      "typical-decimals",
+      "extreme-magnitudes",
+      "random-bits"
+    ]
+  },
+  "checks": [
+    {
+      "set": "small-integers",
+      "target": "c",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "small-integers",
+      "target": "go",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "small-integers",
+      "target": "wasm",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "typical-decimals",
+      "target": "c",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "typical-decimals",
+      "target": "go",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "typical-decimals",
+      "target": "wasm",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "c",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "go",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "wasm",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "random-bits",
+      "target": "c",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "random-bits",
+      "target": "go",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    },
+    {
+      "set": "random-bits",
+      "target": "wasm",
+      "agreesWithOtherTargets": true,
+      "matchesJsString": true
+    }
+  ],
+  "builds": {
+    "c/small-integers/control": {
+      "bytes": 69447,
+      "buildMs": 3765
+    },
+    "c/small-integers/format": {
+      "bytes": 96176,
+      "buildMs": 3875
+    },
+    "c/small-integers/check": {
+      "bytes": 97255,
+      "buildMs": 3879
+    },
+    "go/small-integers/format": {
+      "bytes": 2515456,
+      "buildMs": 5878
+    },
+    "wasm/small-integers/format": {
+      "bytes": 3194,
+      "buildMs": 1755
+    },
+    "wasm/small-integers/control": {
+      "bytes": 1690,
+      "buildMs": 1729
+    },
+    "wasm/small-integers/check": {
+      "bytes": 4208,
+      "buildMs": 1975
+    },
+    "go/small-integers/control": {
+      "bytes": 2503168,
+      "buildMs": 6330
+    },
+    "go/small-integers/check": {
+      "bytes": 2537984,
+      "buildMs": 6770
+    },
+    "c/typical-decimals/control": {
+      "bytes": 69959,
+      "buildMs": 3211
+    },
+    "c/typical-decimals/check": {
+      "bytes": 97255,
+      "buildMs": 3466
+    },
+    "c/typical-decimals/format": {
+      "bytes": 96176,
+      "buildMs": 3593
+    },
+    "wasm/typical-decimals/format": {
+      "bytes": 3217,
+      "buildMs": 1890
+    },
+    "wasm/typical-decimals/control": {
+      "bytes": 1712,
+      "buildMs": 1904
+    },
+    "wasm/typical-decimals/check": {
+      "bytes": 4230,
+      "buildMs": 1954
+    },
+    "go/typical-decimals/format": {
+      "bytes": 2515456,
+      "buildMs": 6309
+    },
+    "go/typical-decimals/control": {
+      "bytes": 2503680,
+      "buildMs": 6828
+    },
+    "go/typical-decimals/check": {
+      "bytes": 2537984,
+      "buildMs": 7485
+    },
+    "c/extreme-magnitudes/control": {
+      "bytes": 70129,
+      "buildMs": 4284
+    },
+    "c/extreme-magnitudes/format": {
+      "bytes": 96876,
+      "buildMs": 4659
+    },
+    "c/extreme-magnitudes/check": {
+      "bytes": 97919,
+      "buildMs": 4868
+    },
+    "wasm/extreme-magnitudes/format": {
+      "bytes": 4113,
+      "buildMs": 2533
+    },
+    "wasm/extreme-magnitudes/control": {
+      "bytes": 2608,
+      "buildMs": 2594
+    },
+    "wasm/extreme-magnitudes/check": {
+      "bytes": 5076,
+      "buildMs": 2313
+    },
+    "go/extreme-magnitudes/format": {
+      "bytes": 2518016,
+      "buildMs": 8133
+    },
+    "go/extreme-magnitudes/control": {
+      "bytes": 2506752,
+      "buildMs": 8404
+    },
+    "go/extreme-magnitudes/check": {
+      "bytes": 2540544,
+      "buildMs": 8347
+    },
+    "c/random-bits/control": {
+      "bytes": 70129,
+      "buildMs": 3885
+    },
+    "c/random-bits/format": {
+      "bytes": 96858,
+      "buildMs": 3984
+    },
+    "c/random-bits/check": {
+      "bytes": 97371,
+      "buildMs": 4404
+    },
+    "wasm/random-bits/format": {
+      "bytes": 3823,
+      "buildMs": 2805
+    },
+    "wasm/random-bits/control": {
+      "bytes": 2318,
+      "buildMs": 2903
+    },
+    "wasm/random-bits/check": {
+      "bytes": 4786,
+      "buildMs": 2230
+    },
+    "go/random-bits/format": {
+      "bytes": 2517504,
+      "buildMs": 6904
+    },
+    "go/random-bits/control": {
+      "bytes": 2505728,
+      "buildMs": 6327
+    },
+    "go/random-bits/check": {
+      "bytes": 2540032,
+      "buildMs": 5116
+    }
+  },
+  "sizes": [
+    {
+      "set": "small-integers",
+      "target": "c",
+      "formatBytes": 96176,
+      "controlBytes": 69447,
+      "deltaBytes": 26729
+    },
+    {
+      "set": "small-integers",
+      "target": "go",
+      "formatBytes": 2515456,
+      "controlBytes": 2503168,
+      "deltaBytes": 12288
+    },
+    {
+      "set": "small-integers",
+      "target": "wasm",
+      "formatBytes": 3194,
+      "controlBytes": 1690,
+      "deltaBytes": 1504
+    },
+    {
+      "set": "typical-decimals",
+      "target": "c",
+      "formatBytes": 96176,
+      "controlBytes": 69959,
+      "deltaBytes": 26217
+    },
+    {
+      "set": "typical-decimals",
+      "target": "go",
+      "formatBytes": 2515456,
+      "controlBytes": 2503680,
+      "deltaBytes": 11776
+    },
+    {
+      "set": "typical-decimals",
+      "target": "wasm",
+      "formatBytes": 3217,
+      "controlBytes": 1712,
+      "deltaBytes": 1505
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "c",
+      "formatBytes": 96876,
+      "controlBytes": 70129,
+      "deltaBytes": 26747
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "go",
+      "formatBytes": 2518016,
+      "controlBytes": 2506752,
+      "deltaBytes": 11264
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "wasm",
+      "formatBytes": 4113,
+      "controlBytes": 2608,
+      "deltaBytes": 1505
+    },
+    {
+      "set": "random-bits",
+      "target": "c",
+      "formatBytes": 96858,
+      "controlBytes": 70129,
+      "deltaBytes": 26729
+    },
+    {
+      "set": "random-bits",
+      "target": "go",
+      "formatBytes": 2517504,
+      "controlBytes": 2505728,
+      "deltaBytes": 11776
+    },
+    {
+      "set": "random-bits",
+      "target": "wasm",
+      "formatBytes": 3823,
+      "controlBytes": 2318,
+      "deltaBytes": 1505
+    }
+  ],
+  "series": [
+    {
+      "set": "small-integers",
+      "target": "c",
+      "mode": "format",
+      "rounds": 16,
+      "samplesMs": [
+        194.3,
+        244.9,
+        190.9,
+        233,
+        210.9
+      ],
+      "nsPerValueMin": 2913.183593749924,
+      "nsPerValueMedian": 3218.5211181641193,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "small-integers",
+      "target": "c",
+      "mode": "control",
+      "rounds": 16,
+      "samplesMs": [
+        6.9,
+        7.4,
+        6.7,
+        7.7,
+        8.1
+      ],
+      "nsPerValueMin": 102.02484130861222,
+      "nsPerValueMedian": 112.86621093753446,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "small-integers",
+      "target": "go",
+      "mode": "format",
+      "rounds": 120,
+      "samplesMs": [
+        192.3,
+        189.1,
+        184.1,
+        239.2,
+        217.8
+      ],
+      "nsPerValueMin": 374.4588216145761,
+      "nsPerValueMedian": 391.22517903645473,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 9
+    },
+    {
+      "set": "small-integers",
+      "target": "go",
+      "mode": "control",
+      "rounds": 120,
+      "samplesMs": [
+        13,
+        12.3,
+        11.7,
+        16.3,
+        13.7
+      ],
+      "nsPerValueMin": 23.823038736973484,
+      "nsPerValueMedian": 26.492716471363902,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 0
+    },
+    {
+      "set": "small-integers",
+      "target": "wasm",
+      "mode": "format",
+      "rounds": 50,
+      "samplesMs": [
+        205.4,
+        202,
+        190.1,
+        248.9,
+        238.6
+      ],
+      "nsPerValueMin": 928.2744140624999,
+      "nsPerValueMedian": 1002.9321289062665,
+      "wasmMemoryBytes": 45940736,
+      "goGcCycles": null
+    },
+    {
+      "set": "small-integers",
+      "target": "wasm",
+      "mode": "control",
+      "rounds": 50,
+      "samplesMs": [
+        54.8,
+        57.1,
+        56.9,
+        64.3,
+        66.1
+      ],
+      "nsPerValueMin": 267.70556640627774,
+      "nsPerValueMedian": 278.8178710937572,
+      "wasmMemoryBytes": 65536,
+      "goGcCycles": null
+    },
+    {
+      "set": "typical-decimals",
+      "target": "c",
+      "mode": "format",
+      "rounds": 12,
+      "samplesMs": [
+        223.6,
+        231.7,
+        272.8,
+        281.4,
+        264.5
+      ],
+      "nsPerValueMin": 4549.080403645878,
+      "nsPerValueMedian": 5380.891927083612,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "typical-decimals",
+      "target": "c",
+      "mode": "control",
+      "rounds": 12,
+      "samplesMs": [
+        6.5,
+        6.6,
+        6.6,
+        7.6,
+        6
+      ],
+      "nsPerValueMin": 122.70711262996059,
+      "nsPerValueMedian": 134.409586588576,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "typical-decimals",
+      "target": "go",
+      "mode": "format",
+      "rounds": 80,
+      "samplesMs": [
+        132.8,
+        150.9,
+        135.7,
+        157,
+        156.3
+      ],
+      "nsPerValueMin": 405.16784667969927,
+      "nsPerValueMedian": 460.43945312499443,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 6
+    },
+    {
+      "set": "typical-decimals",
+      "target": "go",
+      "mode": "control",
+      "rounds": 80,
+      "samplesMs": [
+        12.4,
+        10.2,
+        12.8,
+        13.3,
+        12.9
+      ],
+      "nsPerValueMin": 31.116027832034376,
+      "nsPerValueMedian": 39.1979980468804,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 0
+    },
+    {
+      "set": "typical-decimals",
+      "target": "wasm",
+      "mode": "format",
+      "rounds": 40,
+      "samplesMs": [
+        180.7,
+        197.8,
+        187.2,
+        211.9,
+        205
+      ],
+      "nsPerValueMin": 1103.0297851562398,
+      "nsPerValueMedian": 1207.4835205078127,
+      "wasmMemoryBytes": 36765696,
+      "goGcCycles": null
+    },
+    {
+      "set": "typical-decimals",
+      "target": "wasm",
+      "mode": "control",
+      "rounds": 40,
+      "samplesMs": [
+        56.4,
+        57.6,
+        59,
+        63,
+        65.5
+      ],
+      "nsPerValueMin": 343.97949218747397,
+      "nsPerValueMedian": 360.2258300781092,
+      "wasmMemoryBytes": 65536,
+      "goGcCycles": null
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "c",
+      "mode": "format",
+      "rounds": 2,
+      "samplesMs": [
+        326.6,
+        334.7,
+        317.7,
+        383.3,
+        377.4
+      ],
+      "nsPerValueMin": 38784.49707031262,
+      "nsPerValueMedian": 40861.73095703138,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "c",
+      "mode": "control",
+      "rounds": 2,
+      "samplesMs": [
+        6.2,
+        6.6,
+        6.6,
+        8,
+        7.1
+      ],
+      "nsPerValueMin": 753.3081054686975,
+      "nsPerValueMedian": 808.3740234372527,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "go",
+      "mode": "format",
+      "rounds": 45,
+      "samplesMs": [
+        197.9,
+        205.9,
+        194.5,
+        219.6,
+        219.5
+      ],
+      "nsPerValueMin": 1055.3770616319803,
+      "nsPerValueMedian": 1116.9786241319614,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 17
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "go",
+      "mode": "control",
+      "rounds": 45,
+      "samplesMs": [
+        12.4,
+        13,
+        11.8,
+        13.4,
+        13.1
+      ],
+      "nsPerValueMin": 64.11946614583997,
+      "nsPerValueMedian": 70.29242621526697,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 0
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "wasm",
+      "mode": "format",
+      "rounds": 40,
+      "samplesMs": [
+        192.8,
+        205.4,
+        196.9,
+        236.8,
+        242.2
+      ],
+      "nsPerValueMin": 1176.6253662109261,
+      "nsPerValueMedian": 1253.4210205077834,
+      "wasmMemoryBytes": 52494336,
+      "goGcCycles": null
+    },
+    {
+      "set": "extreme-magnitudes",
+      "target": "wasm",
+      "mode": "control",
+      "rounds": 40,
+      "samplesMs": [
+        64.6,
+        77.8,
+        73.3,
+        86.6,
+        83.3
+      ],
+      "nsPerValueMin": 394.58618164061045,
+      "nsPerValueMedian": 474.5672607421981,
+      "wasmMemoryBytes": 7929856,
+      "goGcCycles": null
+    },
+    {
+      "set": "random-bits",
+      "target": "c",
+      "mode": "format",
+      "rounds": 2,
+      "samplesMs": [
+        275.3,
+        270.5,
+        277.1,
+        302.8,
+        296.2
+      ],
+      "nsPerValueMin": 33019.09179687534,
+      "nsPerValueMedian": 33826.37939453126,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "random-bits",
+      "target": "c",
+      "mode": "control",
+      "rounds": 2,
+      "samplesMs": [
+        8.2,
+        6.5,
+        7,
+        6.6,
+        7
+      ],
+      "nsPerValueMin": 789.5141601563794,
+      "nsPerValueMedian": 853.3569335948954,
+      "wasmMemoryBytes": null,
+      "goGcCycles": null
+    },
+    {
+      "set": "random-bits",
+      "target": "go",
+      "mode": "format",
+      "rounds": 45,
+      "samplesMs": [
+        215.8,
+        198.5,
+        249,
+        237.9,
+        245.2
+      ],
+      "nsPerValueMin": 1077.1896701388785,
+      "nsPerValueMedian": 1290.7877604166945,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 15
+    },
+    {
+      "set": "random-bits",
+      "target": "go",
+      "mode": "control",
+      "rounds": 45,
+      "samplesMs": [
+        11.6,
+        11.9,
+        10.8,
+        11.6,
+        13.9
+      ],
+      "nsPerValueMin": 58.8151041666565,
+      "nsPerValueMedian": 62.897135416682836,
+      "wasmMemoryBytes": null,
+      "goGcCycles": 0
+    },
+    {
+      "set": "random-bits",
+      "target": "wasm",
+      "mode": "format",
+      "rounds": 40,
+      "samplesMs": [
+        219.6,
+        213.6,
+        224.4,
+        238.7,
+        252.4
+      ],
+      "nsPerValueMin": 1303.6730957031396,
+      "nsPerValueMedian": 1369.4104003906027,
+      "wasmMemoryBytes": 52428800,
+      "goGcCycles": null
+    },
+    {
+      "set": "random-bits",
+      "target": "wasm",
+      "mode": "control",
+      "rounds": 40,
+      "samplesMs": [
+        74.7,
+        72,
+        87.5,
+        75,
+        87.7
+      ],
+      "nsPerValueMin": 439.6978759765524,
+      "nsPerValueMedian": 457.83569335933197,
+      "wasmMemoryBytes": 7929856,
+      "goGcCycles": null
+    }
+  ],
+  "net": [
+    {
+      "set": "small-integers",
+      "kind": "small",
+      "target": "c",
+      "netMedianNs": 3105.654907226585,
+      "netMinNs": 2811.1587524413117,
+      "formatMedianNs": 3218.5211181641193,
+      "controlMedianNs": 112.86621093753446
+    },
+    {
+      "set": "small-integers",
+      "kind": "small",
+      "target": "go",
+      "netMedianNs": 364.7324625650908,
+      "netMinNs": 350.6357828776026,
+      "formatMedianNs": 391.22517903645473,
+      "controlMedianNs": 26.492716471363902
+    },
+    {
+      "set": "small-integers",
+      "kind": "small",
+      "target": "wasm",
+      "netMedianNs": 724.1142578125093,
+      "netMinNs": 660.5688476562221,
+      "formatMedianNs": 1002.9321289062665,
+      "controlMedianNs": 278.8178710937572
+    },
+    {
+      "set": "typical-decimals",
+      "kind": "small",
+      "target": "c",
+      "netMedianNs": 5246.482340495037,
+      "netMinNs": 4426.373291015917,
+      "formatMedianNs": 5380.891927083612,
+      "controlMedianNs": 134.409586588576
+    },
+    {
+      "set": "typical-decimals",
+      "kind": "small",
+      "target": "go",
+      "netMedianNs": 421.24145507811403,
+      "netMinNs": 374.0518188476649,
+      "formatMedianNs": 460.43945312499443,
+      "controlMedianNs": 39.1979980468804
+    },
+    {
+      "set": "typical-decimals",
+      "kind": "small",
+      "target": "wasm",
+      "netMedianNs": 847.2576904297035,
+      "netMinNs": 759.0502929687658,
+      "formatMedianNs": 1207.4835205078127,
+      "controlMedianNs": 360.2258300781092
+    },
+    {
+      "set": "extreme-magnitudes",
+      "kind": "extreme",
+      "target": "c",
+      "netMedianNs": 40053.35693359413,
+      "netMinNs": 38031.18896484392,
+      "formatMedianNs": 40861.73095703138,
+      "controlMedianNs": 808.3740234372527
+    },
+    {
+      "set": "extreme-magnitudes",
+      "kind": "extreme",
+      "target": "go",
+      "netMedianNs": 1046.6861979166945,
+      "netMinNs": 991.2575954861403,
+      "formatMedianNs": 1116.9786241319614,
+      "controlMedianNs": 70.29242621526697
+    },
+    {
+      "set": "extreme-magnitudes",
+      "kind": "extreme",
+      "target": "wasm",
+      "netMedianNs": 778.8537597655853,
+      "netMinNs": 782.0391845703157,
+      "formatMedianNs": 1253.4210205077834,
+      "controlMedianNs": 474.5672607421981
+    },
+    {
+      "set": "random-bits",
+      "kind": "random",
+      "target": "c",
+      "netMedianNs": 32973.022460936365,
+      "netMinNs": 32229.57763671896,
+      "formatMedianNs": 33826.37939453126,
+      "controlMedianNs": 853.3569335948954
+    },
+    {
+      "set": "random-bits",
+      "kind": "random",
+      "target": "go",
+      "netMedianNs": 1227.8906250000116,
+      "netMinNs": 1018.374565972222,
+      "formatMedianNs": 1290.7877604166945,
+      "controlMedianNs": 62.897135416682836
+    },
+    {
+      "set": "random-bits",
+      "kind": "random",
+      "target": "wasm",
+      "netMedianNs": 911.5747070312707,
+      "netMinNs": 863.9752197265872,
+      "formatMedianNs": 1369.4104003906027,
+      "controlMedianNs": 457.83569335933197
+    }
+  ]
+}

@@ -11,7 +11,8 @@
 // process startup and the loop itself cancel. See README.md.
 //
 // Usage: bun bench/number-display/run.ts [--targets c,go,wasm] [--samples 5] [--out <file.json>]
-//                                        [--compare <baseline.json>] [--quick] [--keep-work]
+//                                        [--compare <baseline.json>] [--rounds-scale <n>]
+//                                        [--quick] [--keep-work]
 
 import { spawnSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,29 +31,28 @@ const setInfo: Record<SetName, { kind: Kind; gate: number }> = {
     'extreme-magnitudes': { kind: 'extreme', gate: 2 },
     'random-bits': { kind: 'random', gate: 2 },
 };
-/** Rounds of 4096 values per timed sample, by target and set. Chosen from a quick probe so a
- * format sample is a few hundred ms, well over the ~100 ms startup noise. The C counts are low
- * because the current C formatter is slow (tens of microseconds per value). Direct Wasm retains
- * arena memory, so its counts stay moderate. These are estimates: check the warnings the runner
- * prints when a sample is short, and adjust before taking a baseline. */
+/** Rounds of 4096 values per timed sample, by target and set: roughly 200 to 300 ms of formatting
+ * each, against process startup of about 10 ms (C, Go) or 60 ms (Wasm in Bun). The C counts for
+ * the last two sets suit the `snprintf` search of the baseline; use `--rounds-scale` when a faster
+ * formatter makes samples short. Direct Wasm may retain arena memory, so its counts stay moderate. */
 const defaultRounds: Record<Target, Record<SetName, number>> = {
-    c: { 'small-integers': 4, 'typical-decimals': 3, 'extreme-magnitudes': 1, 'random-bits': 1 },
+    c: { 'small-integers': 16, 'typical-decimals': 12, 'extreme-magnitudes': 2, 'random-bits': 2 },
     go: {
-        'small-integers': 32,
-        'typical-decimals': 10,
-        'extreme-magnitudes': 10,
-        'random-bits': 12,
+        'small-integers': 120,
+        'typical-decimals': 80,
+        'extreme-magnitudes': 45,
+        'random-bits': 45,
     },
     wasm: {
-        'small-integers': 40,
-        'typical-decimals': 20,
+        'small-integers': 50,
+        'typical-decimals': 40,
         'extreme-magnitudes': 40,
         'random-bits': 40,
     },
 };
 const quickRounds = 1;
 const modes: Mode[] = ['format', 'control'];
-const buildConcurrency = 4;
+const buildConcurrency = 6;
 const root = resolve(import.meta.dir, '../..');
 const hostPath = join(import.meta.dir, 'wasm-host.ts');
 const workerPath = join(import.meta.dir, 'build-worker.ts');
@@ -72,11 +72,14 @@ const compareFile = flag('--compare');
 const samples = quick ? 1 : Number(flag('--samples') ?? 5);
 if (!Number.isSafeInteger(samples) || samples < 1)
     throw new Error('--samples needs an integer >= 1');
+const roundsScale = Number(flag('--rounds-scale') ?? 1);
+if (!Number.isSafeInteger(roundsScale) || roundsScale < 1)
+    throw new Error('--rounds-scale needs an integer >= 1');
 const targets = (flag('--targets') ?? 'c,go,wasm').split(',') as Target[];
 if (targets.some((t) => !['c', 'go', 'wasm'].includes(t)) || targets.length === 0)
     throw new Error('--targets expects a subset of c,go,wasm');
 const roundsOf = (target: Target, set: SetName): number =>
-    quick ? quickRounds : defaultRounds[target][set];
+    quick ? quickRounds : defaultRounds[target][set] * roundsScale;
 
 const say = (line = '') => console.log(line);
 const median = (xs: number[]) => {
@@ -197,7 +200,7 @@ async function main() {
                         dir: join(work, `${target}-${set}-${mode}`),
                     });
 
-        // Builds run up to four at a time. Timing starts only after all of them finish.
+        // Builds run up to six at a time. Timing starts only after all of them finish.
         const builds = new Map<string, Build>();
         const buildStart = performance.now();
         let next = 0;
@@ -277,7 +280,8 @@ async function main() {
                         memoryBytes: null,
                         outputOk: true,
                     });
-        for (let s = 0; s < samples; s++)
+        // Sample -1 is a discarded warm-up: the first run of a new executable is far slower.
+        for (let s = quick ? 0 : -1; s < samples; s++)
             for (const set of setNames)
                 for (const target of targets)
                     for (const mode of modes) {
@@ -289,12 +293,12 @@ async function main() {
                                 `${k} sample ${s}: status ${run.status}, output ${run.stdout}, expected ${expectedOut.get(k)}`,
                             );
                         }
-                        entry.ms.push(run.ms);
+                        if (s >= 0) entry.ms.push(run.ms);
                         if (run.memoryBytes !== null) entry.memoryBytes = run.memoryBytes;
                     }
         say(`timed ${samples} sample(s) per series; rounds per series are in the JSON config`);
         for (const [name, entry] of series)
-            if (median(entry.ms) < 100)
+            if (name.endsWith('/format') && median(entry.ms) < 100)
                 say(
                     `WARNING ${name}: median sample ${median(entry.ms).toFixed(0)} ms is under 100 ms`,
                 );
@@ -421,6 +425,7 @@ async function main() {
                 config: {
                     quick,
                     samples,
+                    roundsScale,
                     rounds: defaultRounds,
                     quickRounds: quick ? quickRounds : null,
                     valuesPerRound,

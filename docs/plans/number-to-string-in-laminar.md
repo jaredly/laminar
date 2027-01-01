@@ -76,7 +76,7 @@ import with almost no code in the module. The C baseline is likely to be easy to
 
 Each phase ends with `bun run typecheck`, `bun run format:check` and the named tests.
 
-### 1. Benchmark and baseline (simple)
+### 1. Benchmark and baseline (simple) — done
 
 - `bench/number-display/`: one Laminar program per input set (small integers, typical decimals,
   extreme magnitudes, fixed-seed random bit patterns) that formats each value many times and uses
