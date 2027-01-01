@@ -1,0 +1,53 @@
+// Parsing and printing numbers. Every parse returns an Option, and none of these members throws.
+
+fn showInt(text: String) {
+    match Int.parse(text) {
+        Option.Some(number) -> Console.print("Int.parse(\"${text}\") = ${number}")
+        Option.None -> Console.print("Int.parse(\"${text}\") = none")
+    }
+}
+
+fn showFloat(text: String) {
+    match Float.parse(text) {
+        Option.Some(number) -> Console.print("Float.parse(\"${text}\") = ${Float.toString(number)}")
+        Option.None -> Console.print("Float.parse(\"${text}\") = none")
+    }
+}
+
+fn showByte(text: String) {
+    match U8.parse(text) {
+        Option.Some(number) -> Console.print("U8.parse(\"${text}\") = ${U8.toString(number)}")
+        Option.None -> Console.print("U8.parse(\"${text}\") = none")
+    }
+}
+
+// Text that is not a whole number is refused, not trimmed.
+showInt("-42")
+showInt("+1")
+showInt(" 7")
+showInt("1_000")
+showInt("-0")
+showInt("")
+showByte("255")
+showByte("256")
+
+match U32.parseHex("DEADbeef") {
+    Option.Some(number) -> Console.print("U32.toHex = ${U32.toHex(number)}")
+    Option.None -> Console.print("U32.parseHex failed")
+}
+
+match U64.parseBinary("1010") {
+    Option.Some(number) -> Console.print("U64.toBinary = ${U64.toBinary(number)}")
+    Option.None -> Console.print("U64.parseBinary failed")
+}
+
+showFloat("2.5e-3")
+showFloat("-0")
+showFloat(".5")
+showFloat("Infinity")
+
+// Formatting: Float.toString shortens a float to the text that parses back to it.
+Console.print("Float.toString(0.1 + 0.2) = ${Float.toString(0.1 + 0.2)}")
+Console.print("Float.toBits(1.0) = ${Float.toBits(1.0)}")
+Console.print("Int.toString(-42) = ${Int.toString(-42)}")
+Console.print("Int.toHex(-255) = ${Int.toHex(-255)}")

@@ -3,7 +3,7 @@
 One application, one checked public `Console` module and one synchronous entry run on C/native,
 Go/native, TypeScript/Node and the direct Wasm backend. The local bridge uses the completed
 host-boundary validator, generators, assembler and artifact runner. Run these commands from
-`ts/`, with clang and Go installed respectively:
+the repository root, with clang and Go installed respectively:
 
 ```sh
 bun examples/platforms/portable-cli/run.ts c-native /tmp/laminar-cli-c
@@ -106,7 +106,7 @@ unsupported suspension and lifecycle/cleanup behavior in more depth.
 
 `../hello-cli/main.lm` is an ordinary application with an `app` header selecting this package.
 `platform.json` also declares the `linkImports` and, per adapter, any `assembly` or `product` setting
-that differs from the defaults. From `ts/`:
+that differs from the defaults. From the repository root:
 
 ```sh
 bun cli/laminar.ts check examples/platforms/hello-cli/main.lm
@@ -132,9 +132,9 @@ application and checked-error behavior match the C and Go adapters.
 `run` needs Node, to execute the host. The driver maps a hosted `OutputFailed` to 74 and every
 unexpected loader failure to 70, matching the other adapters.
 
-`../async-cli` is a TypeScript-only platform whose contract requires a task-using `main`. Its
+`../async-cli` is a platform with TypeScript and Go adapters whose contract requires a task-using `main`. Its
 runtime service table authorizes channels and `sleep`, and exported wrappers drive the
-scheduler to completion. From `ts/`:
+scheduler to completion. From the repository root:
 
 ```sh
 bun cli/laminar.ts run examples/platforms/async-demo/main.lm --target ts          # 1, then 2

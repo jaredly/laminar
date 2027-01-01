@@ -1,7 +1,7 @@
 # Plan: number parsing, formatting, and float bit access
 
-Status: proposed, 2026-12-31. Task: [Number parsing, formatting, and float bit
-access](../tasks/number-parse-and-format.md).
+Status: done, 2026-12-31. Task: [Number parsing, formatting, and float bit
+access](tasks/number-parse-and-format.md).
 
 ## Goal
 
@@ -89,7 +89,7 @@ The whole string must match. No surrounding whitespace, no `_`, no leading `+`, 
 
 ## Phases
 
-### 1. Float bit natives (simple)
+### 1. Float bit natives (simple) — done
 
 Add `floatToBits` and `floatFromBits` as natives, published as `Float.toBits` and `Float.fromBits`.
 Follow an existing scalar native such as `sqrt` through every table:
@@ -108,7 +108,7 @@ Check: vectors in `src/backend/runtime-spec.ts` for ±0, ±1, the smallest and l
 smallest and largest normal, ±Infinity, a NaN from `0.0 / 0.0`, and `fromBits` of a non-canonical
 NaN followed by `toBits`. Run `bun test ./test/backend-runtime-spec.test.ts`.
 
-### 2. Integer parsing and formatting (complex)
+### 2. Integer parsing and formatting (complex) — done
 
 - Add `intMin` and `intMax` with `library` visibility, and make the number library able to see them
   the way the `Task` module sees its own natives.
@@ -126,7 +126,7 @@ and `--ints exact`), C, Go and Wasm: every width's bounds and one past them, emp
 whitespace, `+1`, `1_000`, `0x10`, `-0` for each type, a 100,000-digit input, and
 parse-of-format round trips in all three radices.
 
-### 3. Float parsing and formatting (complex)
+### 3. Float parsing and formatting (complex) — done
 
 - Move `jsonDecimalConvert` and the big-integer helpers into `number-library.ts` as `Float.parse`.
   Add the `NaN` and `Infinity` spellings and the exact fast path. Tighten the grammar where the
@@ -146,7 +146,7 @@ subnormal boundary (`4.9e-324`, `2.4703282292062327e-324` and `…328e-324`), th
 patterns whose `String(x)` must parse back to the same bits. Run the schema JSON tests
 (`bun test ./test/schema-json.test.ts`).
 
-### 4. Use the bit natives in the schema codec (simple)
+### 4. Use the bit natives in the schema codec (simple) — done
 
 In `schema-library.ts`, replace `floatFromBits` and `pow2` with `Float.fromBits`, and `putFloat`,
 `normalizeFloat`, `scaleFloat` and `wholeFloat` with `Float.toBits` and byte extraction. Encoded
@@ -154,7 +154,7 @@ bytes must not change.
 
 Check: `bun test ./test/schema-encode-bytes.test.ts` and `./test/schema-conformance.test.ts`.
 
-### 5. Documentation and example (simple)
+### 5. Documentation and example (simple) — done
 
 - `docs/builtin-modules.md` (member table, grammar, printed forms, NaN rule, default TypeScript
   range) and the numeric section of `docs/language-guide.md`.

@@ -41,7 +41,7 @@ bun run laminar test main.lm --type-errors strict
 `check` always rejects type errors. By default, `run`, `build`, `emit`, and `test` report type
 errors but defer them to a fatal `trap` if the invalid code is reached. Therefore a
 successful run alone does **not** prove a program type checks. Use `check` and strict execution
-while developing.
+while developing. The [command-line reference](cli.md) lists every command, target and option.
 
 In defer mode a top-level expression and a platform `main` may throw beyond their declared rows.
 Such an error is not caught by anything that does not name it; it unwinds, is reported, and aborts
@@ -142,6 +142,11 @@ and `Char.fromCode` validates a Unicode scalar.
 radians. None of them throws. `Float.min` and `Float.max` are NaN if either argument is, and
 `Float.sqrt` is NaN below zero. The last digits of `Float.sin` and `Float.cos` can differ between
 backends. See [builtin modules](builtin-modules.md) for the edge cases.
+
+Text and numbers convert both ways with `Int.parse`, `U8.parse` and the other `parse` members, and
+`Int.toString`, `Float.toString` and the other formatters. Every parse returns an `Option`, and none
+of them throws. `Float.toBits` and `Float.fromBits` give a `Float`'s IEEE-754 bits as a `U64`. The
+exact grammar, rounding and range rules are in [builtin modules](builtin-modules.md#number-text-and-bits).
 
 `String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
 bytes. `String.split(text, separator)` splits on literal, non-overlapping separators and keeps
@@ -1367,6 +1372,8 @@ These are available without imports:
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
 | `Float` | `fromInt`, `fromInteger`, `round`, `floor`, `ceil`, `trunc`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` |
+| `Float` | `parse`, `toString`, `toBits`, `fromBits` |
+| `Int`, `U8`, `U32`, `U64` | `parse`, `parseHex`, `parseBinary`, `toString`, `toHex`, `toBinary` |
 | `Int` | `abs`, `min`, `max` |
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
@@ -2003,7 +2010,7 @@ adds a newline and `Console.write(String)` does not. Neither is an unqualified b
 `main` with `()` or an expression that returns `()`, such as a print call. There is no automatic
 result display. Use string interpolation for supported scalar values. For input, files, or
 randomness, choose an explicit platform such as [demo-io](../examples/platforms/demo-io/Readme.md),
-which has native, Go and Node/TypeScript adapters. Those operations are not available on the
+which has native, Go, Node/TypeScript and direct Wasm adapters. Those operations are not available on the
 bundled platform (though the [`Rng` module](#random-numbers) needs only a seed): for example, direct Wasm has no stdin or file imports, and the browser's
 bundled host only receives a stdout callback.
 
@@ -2019,7 +2026,7 @@ JavaScript still write individual files.
 While developing, the playground's **Reference interpreter** and **Typescript** backends can
 hot-reload a running program and evaluate REPL cells against its live state; the CLI offers
 `run --hot-reload` (swap edited definitions) and `run --repl` (the same plus a terminal REPL) for
-in-process reference runs. See [hot reload and the live REPL](hot-reload.md) for what hot-swaps,
+reference and TypeScript runs, and `--hot-reload` also for native and Go. See [hot reload and the live REPL](hot-reload.md) for what hot-swaps,
 the backend support matrix, and its limits.
 
 For compiler tests and compiler runs, select the minimal test platform under
@@ -2103,12 +2110,16 @@ and parser/printer, independent of `Schema.Input`:
 
 ```laminar
 import Json
-let text = match Json.parse("{\"tag\":\"Add\",\"items\":[1,2]}") {
-    Result.Ok(value) -> match Json.stringify(value) {
-        Result.Ok(out) -> out
+
+{
+    let text = match Json.parse("{\"tag\":\"Add\",\"items\":[1,2]}") {
+        Result.Ok(value) -> match Json.stringify(value) {
+            Result.Ok(out) -> out
+            Result.Err(_) -> "bad JSON"
+        }
         Result.Err(_) -> "bad JSON"
     }
-    Result.Err(_) -> "bad JSON"
+    Console.print(text)
 }
 ```
 

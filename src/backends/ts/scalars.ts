@@ -135,6 +135,11 @@ export function scalarLowering(
             e = `(${a} ? null : scalarError('AssertionFailed','The condition is false'))`;
         else if (n === 'panic') e = `scalarError('Panic',${a})`;
         else if (n === 'toFloat') e = `Number(${a})`;
+        // Default integers hold only the safe ones.
+        else if (n === 'intMin') e = exact ? '-9223372036854775808n' : '-9007199254740991';
+        else if (n === 'intMax') e = exact ? '9223372036854775807n' : '9007199254740991';
+        else if (n === 'floatToBits') e = `floatToBits(${a})`;
+        else if (n === 'floatFromBits') e = `floatFromBits(${a})`;
         else if (floatFunctions.has(n)) e = `Math.${n}(${a})`;
         else if (n === 'heapsize') e = exact ? '0n' : '0';
         else if (['round', 'floor', 'ceil', 'trunc'].includes(n))

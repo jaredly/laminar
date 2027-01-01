@@ -1,6 +1,6 @@
 # Number parsing, formatting, and float bit access
 
-Status: open.
+Status: done.
 
 ## Problem
 
@@ -11,7 +11,7 @@ sometimes hex/binary) parsing and formatting. `String.charList` followed by a ha
 the current workaround.
 
 Float display is also implemented separately by each runtime target, as tracked in
-[Define Number::toString in Laminar](number-to-string-in-laminar.md). That task covers the internal
+[Define Number::toString in Laminar](../../tasks/number-to-string-in-laminar.md). That task covers the internal
 display algorithm; this task covers the source-facing conversion API and the missing numeric
 helpers around it. There is also no way to get or construct a `Float`'s IEEE-754 bit pattern, which
 is useful for encoding, hashing and exact round-trip diagnostics.
@@ -37,7 +37,7 @@ float bit patterns, with consistent behavior across backends.
   round-to-nearest-even on every target (and how to reconcile `strtod`, Go `strconv.ParseFloat`
   and JavaScript `Number` edge cases), whether `NaN`/`Infinity` spellings are accepted, and whether
   decimal formatting uses the shortest round-trip representation or a fixed/general format. Reuse
-  the display algorithm from [number-to-string-in-laminar](number-to-string-in-laminar.md) where
+  the display algorithm from [number-to-string-in-laminar](../../tasks/number-to-string-in-laminar.md) where
   appropriate rather than adding a second subtle formatter.
 - **Float bit access.** Decide the type and endianness-neutral shape of `Float.toBits` /
   `Float.fromBits` (for example `U64` or `(U32, U32)`), whether NaN payloads and signed zero are
@@ -66,14 +66,14 @@ float bit patterns, with consistent behavior across backends.
 - Float bit conversion preserves the specified IEEE behavior, or its limitations are explicitly
   documented.
 - The API is documented in the language guide and builtin-modules reference, and the relationship
-  with [Number::toString](number-to-string-in-laminar.md) is clear.
+  with [Number::toString](../../tasks/number-to-string-in-laminar.md) is clear.
 
 ## Depends on
 
 - Nothing strictly required. Coordination with
-  [Define Number::toString in Laminar](number-to-string-in-laminar.md) avoids duplicating display
+  [Define Number::toString in Laminar](../../tasks/number-to-string-in-laminar.md) avoids duplicating display
   algorithms; the public API can land before or after that task.
 
 ## Plan
 
-[Number parsing, formatting, and float bit access](../plans/number-parse-and-format.md).
+[Number parsing, formatting, and float bit access](../number-parse-and-format.md).

@@ -2,7 +2,9 @@
 // checker and the builtin module table share it without importing either.
 export type BuiltinSourceEntry = { native: string } & (
     | { visibility: 'member'; owner: string; member: string }
-    | { visibility: 'global' | 'intrinsic' | 'service' | 'library' | 'internal' }
+    /** `module` is the one compiler-supplied module that sees the native. */
+    | { visibility: 'library'; module: string }
+    | { visibility: 'global' | 'intrinsic' | 'service' | 'internal' }
 );
 
 /** Every native must have an explicit source-visibility decision, including retained globals. */
@@ -47,6 +49,8 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     { native: 'ceil', visibility: 'member', owner: 'Float', member: 'ceil' },
     { native: 'trunc', visibility: 'member', owner: 'Float', member: 'trunc' },
     { native: 'sqrt', visibility: 'member', owner: 'Float', member: 'sqrt' },
+    { native: 'floatToBits', visibility: 'member', owner: 'Float', member: 'toBits' },
+    { native: 'floatFromBits', visibility: 'member', owner: 'Float', member: 'fromBits' },
     { native: 'sin', visibility: 'member', owner: 'Float', member: 'sin' },
     { native: 'cos', visibility: 'member', owner: 'Float', member: 'cos' },
     { native: 'toInt', visibility: 'member', owner: 'Int', member: 'fromInteger' },
@@ -101,8 +105,15 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         (native): BuiltinSourceEntry => ({
             native,
             visibility: 'library',
+            module: 'laminar:task',
         }),
     ),
+    // The `Int` range of the target, which only the number library asks for.
+    ...['intMin', 'intMax'].map((native): BuiltinSourceEntry => ({
+        native,
+        visibility: 'library',
+        module: 'laminar:number',
+    })),
     // Only the compiler names it, once a program is checked: `src/specialize/held-sends.ts`.
     { native: 'chanSendLinear', visibility: 'internal' },
 ];

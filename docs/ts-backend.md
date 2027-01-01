@@ -1,7 +1,7 @@
 # The TypeScript backend
 
 The TypeScript backend lowers verified generic typed IR (`TypedProgram`) directly to a
-standalone ES module. Unlike the C, Go, Zig and Wasm backends it does not use
+standalone ES module. Unlike the C, Go and Wasm backends it does not use
 `ConcreteProgram`, specialization, or representation analysis: it compiles what the
 reference evaluator interprets. The output keeps definitions generic and readable, has
 one import (the runtime's throw vocabulary, a sibling `errors.ts` copied from
@@ -48,9 +48,9 @@ laminar run  program.lm --target ts --ints exact
 `--target ts` bypasses `detectTarget`. `run` compiles the program, writes a temporary
 module plus a runner, executes it with the current runtime (`bun` or `node`), and prints
 the result protocol. `--ints` is accepted only with `--target ts`. `laminar test
---target ts` is not routed yet (Phase 9).
+--target ts` is not supported.
 
-With type errors deferred (the default; see [type errors](done/compiler.md#type-errors)),
+With type errors deferred (the default; see [type errors](cli.md#type-errors)),
 reaching invalid code throws `LaminarTrap` with `code`, `message` and `source`.
 `compileTs` takes an already checked program, so pass `typeErrors` to the check.
 
