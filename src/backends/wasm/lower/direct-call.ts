@@ -5,6 +5,7 @@ import { call, i32, type Instruction as I } from '../syntax.ts';
 import type { DirectCodePlan, DirectParamForm, DirectResultForm } from './direct-abi.ts';
 import {
     directPointerPlace,
+    recordBodyPointer,
     directScalarStoragePlace,
     directStorageAddressPlace,
     readDirectPlaceScalar,
@@ -39,14 +40,14 @@ function memberField(f: FunctionState, callee: string, field: string): I {
 }
 
 function descriptorPointer(f: FunctionState, argId: string, valueLayout: string): I | undefined {
-    const { low, b } = f;
+    const { low } = f;
     const argLayout = f.types.get(argId);
     if (!argLayout) return undefined;
     if (!sameLayout(low, endpoint(low, argLayout), valueLayout)) return undefined;
     if (compositeLensLayout(low, argLayout)) return undefined;
     const held = value(f, argId);
     if (held.kind !== 'lens') return undefined;
-    return b.save(call('lens_get', held.pointer));
+    return recordBodyPointer(f, valueLayout, call('lens_get', held.pointer));
 }
 
 function scalarFromLensDescriptor(
