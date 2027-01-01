@@ -29,6 +29,11 @@ export const keyedWalkers = {
 } as const satisfies Record<WalkMode, string>;
 export const walkerName = (mode: WalkMode, keyed: boolean): string =>
     (keyed ? keyedWalkers : walkers)[mode];
+/** The mode of the header that the member `name` walks for, if it is a walker's name. */
+export const walkerMode = (name: string): WalkMode | undefined =>
+    (Object.keys(walkers) as WalkMode[]).find(
+        (mode) => walkers[mode] === name || keyedWalkers[mode] === name,
+    );
 export const keyedWalkerNames: ReadonlySet<string> = new Set(Object.values(keyedWalkers));
 export const walkerNames: ReadonlySet<string> = new Set([
     ...Object.values(walkers),

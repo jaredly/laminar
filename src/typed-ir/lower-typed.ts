@@ -1242,6 +1242,11 @@ export function lowerTypedUnit(
     const forLoop = (n: For, b: IRBlock): IRValue => {
         const loop = e.loops?.find((l) => l.node === id(n)) ?? fail('Missing loop metadata', n);
         const builtIn = loop.builtIn ?? builtIns?.get(loop.node);
+        if (builtIn === 'Map' || builtIn === 'Set')
+            return fail(
+                `Loops over a \`${builtIn}\` are checked, but cannot be run or compiled yet`,
+                n,
+            );
         return builtIn ? builtInLoop(n, loop, builtIn, b) : walkerLoop(n, loop, b);
     };
     /**

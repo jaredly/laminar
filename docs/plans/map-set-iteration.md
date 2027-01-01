@@ -127,7 +127,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 - Tests: an unsigned keyed function given a vector, a list and a user type; a written clause; a long
   walk on C and Go; member completion and tooltips.
 
-### Phase 4: Map and Set: checking (complex)
+### Phase 4: Map and Set: checking (complex) — done
 
 - `builtInSources`: `Map` (key `k`, element `v`, all modes) and `Set` (element `k`, no key, no write).
   Require `Hashable(k)`. Diagnostics for decisions 2 and 5.

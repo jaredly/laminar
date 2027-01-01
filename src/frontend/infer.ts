@@ -7,6 +7,7 @@ import {
     walkerName,
     walkerNames,
     keyedWalkerNames,
+    walkerMode,
     type WalkMode,
 } from './where-clauses.ts';
 import type { Diagnostic } from '../diagnostics.ts';
@@ -32,7 +33,7 @@ import {
     builtInSource,
     header,
     noKey,
-    storesNone,
+    noLens,
     walkerType,
     writeClause,
     type Walk,
@@ -1171,10 +1172,10 @@ export class Inferencer implements InferVisitContext {
         const { mode, walker, at } = walk;
         const source = builtInSource(name)!;
         if (walk.key && !source.key) this.error('unsatisfied-method', at.loc, noKey(name));
-        if (!source.modes.includes(mode))
-            this.error('unsatisfied-method', at.loc, storesNone(name));
+        if (!source.modes.includes(mode)) this.error('unsatisfied-method', at.loc, noLens(name));
         const type = this.solver.shape(walk.receiver);
         const args = type.tag === 'con' ? type.args : [];
+        if (source.hashed) this.solver.require('Hashable', args[0]!, at.loc);
         if (walk.key) this.solver.unify(walk.key, source.key!(args), at.loc);
         this.solver.unify(walk.element, source.element(args), at.loc);
         this.oneArrow(walk);
@@ -1254,13 +1255,14 @@ export class Inferencer implements InferVisitContext {
                     // In the group's own variables, as every other use of a name is.
                     const member = this.scope.get(name)?.scheme;
                     try {
-                        // A `Range` has no walker for the headers that lend elements, or that bind a key.
+                        // Some built-in types have no walker for a header that lends elements, or binds a key.
                         const builtIn =
                             !member && walkerNames.has(c.member) ? builtInSource(owner) : undefined;
                         if (builtIn && keyedWalkerNames.has(c.member) && !builtIn.key)
                             this.error('unknown-member', loc, noKey(owner));
-                        if (builtIn && !keyedWalkerNames.has(c.member))
-                            this.error('unknown-member', loc, storesNone(owner));
+                        const mode = walkerMode(c.member);
+                        if (builtIn && mode && !builtIn.modes.includes(mode))
+                            this.error('unknown-member', loc, noLens(owner));
                         if (!member) this.unknownMember(owner, c.member, loc);
                         const required = this.solver.prune(wanted);
                         methodTargetFromScheme(

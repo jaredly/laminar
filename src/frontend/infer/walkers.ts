@@ -136,6 +136,11 @@ const builtInSources: Record<
         element: (t: Ty[]) => Ty;
         /** The type of what `for k, x` binds to `k`, for a type that has one. */
         key?: (t: Ty[]) => Ty;
+        /** Whether it is a table, whose first type argument has to be `Hashable`. */
+        hashed?: boolean;
+        /** Why no header binds a key, and why none lends an element, where the usual words are wrong. */
+        noKey?: string;
+        noLens?: string;
     }
 > = {
     Range: { modes: ['shared', 'owned'], element: () => con('Int') },
@@ -149,15 +154,31 @@ const builtInSources: Record<
         element: ([of]) => of!,
         key: () => con('Int'),
     },
+    Map: {
+        modes: ['shared', 'owned', 'read', 'write'],
+        element: ([, value]) => value!,
+        key: ([key]) => key!,
+        hashed: true,
+    },
+    // Its elements are its keys, which are never written.
+    Set: {
+        modes: ['shared', 'owned', 'read'],
+        element: ([of]) => of!,
+        hashed: true,
+        noKey: `The elements of a \`Set\` are its keys, so a loop over it binds one name: write \`${headers.shared}\``,
+        noLens: `The elements of a \`Set\` are its keys, which are never written, so no loop lends one to be written: write \`${headers.read}\``,
+    },
 };
 export const builtInSource = (name: string) =>
     Object.hasOwn(builtInSources, name) ? builtInSources[name] : undefined;
-/** Why the built-in type `name` cannot be gone over by a header that lends its elements. */
-export const storesNone = (name: string): string =>
+/** Why the built-in type `name` cannot be gone over by a header that it has no mode for. */
+export const noLens = (name: string): string =>
+    builtInSource(name)?.noLens ??
     `A \`${name}\` stores no elements, so there is nothing for a lens to be of: write \`${headers.shared}\``;
 
 /** Why no header can bind a key over the built-in type `name`. */
 export const noKey = (name: string): string =>
+    builtInSource(name)?.noKey ??
     `A \`${name}\` has no keys, so a loop over it binds the element alone: write \`${headers.shared}\``;
 
 /**
