@@ -2,7 +2,6 @@
  * What the shared passes make of a `loop` (docs/done/for-loops-plan.md, Phase 9). The reference
  * evaluator runs what each target will lower, and every verifier reads it.
  */
-import { listEach } from '@/src/backend/lowering-frame.ts';
 import { describe, expect, it } from 'bun:test';
 import { concreteBlocks, type ConcreteBlock } from '../src/concrete-ir/concrete-ir.ts';
 import { lowerConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
@@ -163,14 +162,19 @@ describe('the concrete IR', () => {
             program.code
                 .flatMap((code) => concreteInstructions(code.body))
                 .flatMap((i) => (i.op === 'loop' ? [i] : []))[0]!;
-        const each = listEach(found(concrete).each)!;
+        const listEach = (program: typeof concrete) => {
+            const each = found(program).each;
+            if (each?.kind !== 'list') throw new Error('Expected a loop over a list');
+            return each;
+        };
+        const each = listEach(concrete);
         expect(concrete.layouts.find((l) => l.id === each.element.layout)?.origin.kind).toBe(
             'lens',
         );
         expect(printConcreteProgram(concrete)).toMatch(/loop .+ in /);
 
         const relaid = structuredClone(concrete);
-        listEach(found(relaid).each)!.element.layout = found(relaid).out.layout;
+        listEach(relaid).element.layout = found(relaid).out.layout;
         expect(() => verifyConcreteProgram(relaid)).toThrow('Loop contract changed');
         const pass = structuredClone(concrete);
         expect(found(pass).body.layout).not.toBe(found(pass).out.layout);

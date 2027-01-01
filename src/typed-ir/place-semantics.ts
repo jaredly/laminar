@@ -1,6 +1,5 @@
 import { UNWRAP, type SemanticType, type Step } from '../frontend/elaborated.ts';
 import {
-    type IRUnit,
     mapSemantic,
     nestedBlocks,
     wrapperStep,
@@ -222,27 +221,5 @@ export function refuseReleasedArguments(program: TypedProgram, backend: string):
             visit(f.body);
             if (f.type.released) refuse(f.origin);
         }
-    }
-}
-
-/**
- * Refuse a program that loops over the slots of a `Map` or a `Set`, for a target that does not yet
- * compile that: see docs/plans/map-set-iteration.md.
- */
-export function refuseTableLoops(units: readonly IRUnit[], backend: string): void {
-    const visit = (block: IRBlock): void => {
-        for (const i of block.instructions) {
-            if (i.op === 'loop' && i.each?.kind === 'table')
-                throw new BackendDiagnostic(
-                    'unsupported-table-loop',
-                    `The ${backend} backend does not yet compile a loop over a \`Map\` or a \`Set\``,
-                    i.origin,
-                );
-            nestedBlocks(i).forEach(visit);
-        }
-    };
-    for (const unit of units) {
-        visit(unit.entry);
-        unit.functions.forEach((f) => visit(f.body));
     }
 }

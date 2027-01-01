@@ -6,7 +6,6 @@ import type {
     ConcreteElement,
     ConcreteProgram,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { BackendDiagnostic } from '@/src/backend/target.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { IRFunction, IRUnit, SlotRef } from '@/src/typed-ir/typed-ir.ts';
 import { readOnlyLenses, type ReadOnlyLenses } from '@/src/typed-ir/read-only.ts';
@@ -69,15 +68,9 @@ export const loopElements = (each: ConcreteEach): ConcreteElement[] =>
         ? [each.element]
         : [each.key, each.value].filter((part): part is ConcreteElement => !!part);
 
-/** `each` for a target that has refused, by now, a walk over the slots of a table. */
-export const listEach = (each: ConcreteEach | undefined) => {
-    if (each?.kind === 'table')
-        throw new BackendDiagnostic(
-            'unsupported-table-loop',
-            'A loop over a table was not refused',
-        );
-    return each;
-};
+/** The lens that a concrete loop walks along: on a list, or on a table. */
+export const loopSource = (each: ConcreteEach): string =>
+    each.kind === 'list' ? each.list : each.table;
 
 /**
  * Record the layout and type of every value defined in `b` and in the blocks it holds.

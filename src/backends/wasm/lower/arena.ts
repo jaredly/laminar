@@ -1,4 +1,4 @@
-import { listEach } from '@/src/backend/lowering-frame.ts';
+import { loopElements, loopSource } from '@/src/backend/lowering-frame.ts';
 import {
     concreteBlocks,
     type ConcreteBlock,
@@ -515,8 +515,8 @@ function collectValueLayouts(
                 'out' in i ? (i as { out?: { id: string; layout?: string } }).out : undefined;
             if (out?.layout) layouts.set(out.id, out.layout);
             if (i.op === 'try') layouts.set(i.caught.id, i.caught.layout);
-            const each = i.op === 'loop' ? listEach(i.each) : undefined;
-            if (each) layouts.set(each.element.id, each.element.layout);
+            if (i.op === 'loop' && i.each)
+                for (const { id, layout } of loopElements(i.each)) layouts.set(id, layout);
             for (const nested of concreteBlocks(i)) walk(nested);
         }
     };
@@ -654,13 +654,15 @@ function analyzeInstruction(
             let known: number;
             do {
                 known = aliasCount(state);
-                const each = listEach(i.each);
-                if (each) {
-                    const list = each.list,
-                        element = each.element.id;
-                    state.pass?.plainLenses.add(element);
-                    mergeValueTaint(state, element, taintOfValue(state, list));
-                    mergeRoots(state, element, rootsOfValue(state, list));
+                if (i.each) {
+                    const source = loopSource(i.each);
+                    // What a move loop takes out of a table is a value, and no lens.
+                    const lent = i.each.kind === 'list' || !i.each.take;
+                    for (const { id } of loopElements(i.each)) {
+                        if (lent) state.pass?.plainLenses.add(id);
+                        mergeValueTaint(state, id, taintOfValue(state, source));
+                        if (lent) mergeRoots(state, id, rootsOfValue(state, source));
+                    }
                 }
                 analyzeBlock(state, i.body, lookup);
             } while (aliasCount(state) !== known);
@@ -972,8 +974,7 @@ const instructionUses = (i: ConcreteInstruction): UseSite[] => {
             for (const hold of i.holds ?? []) place(hold.place);
             break;
         case 'loop':
-            const each = listEach(i.each);
-            if (each) value(each.list);
+            if (i.each) value(loopSource(i.each));
             break;
         case 'throw':
             value(i.value);
@@ -1055,7 +1056,8 @@ function collectSpanDefs(
                 if (place) defs.places.add(place);
             }
         } else if (i.op === 'aslens') defs.places.add(i.backing);
-        else if (i.op === 'loop' && i.each) defs.values.add(listEach(i.each)!.element.id);
+        else if (i.op === 'loop' && i.each)
+            for (const { id } of loopElements(i.each)) defs.values.add(id);
         for (const nested of concreteBlocks(i)) {
             defs.blocks.add(nested);
             visitBlock(nested);
@@ -1425,23 +1427,26 @@ export function arenaRegions(
 /**
  * Whether what a pass of a loop allocates is garbage as soon as the pass ends. A pass gives nothing
  * but its `Bool`, and what it binds ends with it, so only a pointer that it wrote into older storage
- * could reach what it made. The scalar places are locals, which hold no pointer.
+ * could reach what it made. The scalar places are locals, which hold no pointer. What a loop is
+ * given is older than the pass, whether it is lent where it is or moved out of a table. A slot of
+ * a table holds a box, so a write to it always leaves new storage behind, which keeps the pass.
  */
 export function passIsDiscarded(
     f: FunctionState,
     { body: pass, each: given }: Extract<ConcreteInstruction, { op: 'loop' }>,
 ): boolean {
     const { low } = f;
-    const each = listEach(given);
+    const elements = given ? loopElements(given) : [];
+    const lent = given?.kind === 'list' || !given?.take;
     if (pass.diverges || !scalarKindOf(low, pass.layout)) return false;
     const layouts = collectValueLayouts(pass, new Map(f.types));
-    if (each) layouts.set(each.element.id, each.element.layout);
+    for (const { id, layout } of elements) layouts.set(id, layout);
     const state = emptyState(low, layouts);
     const older: Taint = { params: new Set(), external: true };
     const places = new Set([...f.places.keys(), ...f.directPlaces.keys()]);
     state.pass = {
         olderPlaces: places,
-        plainLenses: new Set(each && [each.element.id]),
+        plainLenses: new Set(lent ? elements.map(({ id }) => id) : []),
         plainLoans: new Set(),
     };
     state.placeLayouts = new Map(f.placeTypes);
@@ -1449,7 +1454,7 @@ export function passIsDiscarded(
     for (const loan of [...f.loans.keys(), ...f.directLoans.keys()])
         state.loanTaint.set(loan, older);
     for (const id of f.values.keys()) state.valueTaint.set(id, older);
-    if (each) state.valueTaint.set(each.element.id, older);
+    for (const { id } of elements) state.valueTaint.set(id, older);
     const summaries = effectSummaries(low);
     analyzeBlock(state, pass, {
         byId: new Map(low.program.code.map((code) => [code.id, code])),

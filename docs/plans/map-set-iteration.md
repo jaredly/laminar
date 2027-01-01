@@ -218,7 +218,7 @@ no longer refuse; `refuseTableLoops` now runs only for Wasm. The `js` target on 
 the linear backend and is still refused (`lower-linear.ts`). `lowerTs` with `javascript` set, used by
 `compileTsJavaScript`, does walk the slots.
 
-### Phase 10: Direct Wasm (complex)
+### Phase 10: Direct Wasm (complex) — done
 
 - The slot walk in `backends/wasm/lower/branches.ts`, using `tables.ts`. Keys and values may be inline
   or boxed, and a lens has to reach the slot itself in both cases.
@@ -226,6 +226,14 @@ the linear backend and is still refused (`lower-linear.ts`). `lowerTs` with `jav
   when they leave new storage behind.
 - Tests: the samples in `test/wasm/`, in the build that overwrites what it gives back, and bounded
   arena use for a long scalar read loop.
+
+As built: `tableWalk` in `backends/wasm/lower/branches.ts` reads the table, slot array and capacity
+once. A slot holds a word for each box, so a lens loop puts a lens on that word and a move loop takes
+the box, empties the slot and lowers the count. Wasm copies a table in depth, as C does, so a borrow
+needs no copy. A write to a slot always stores a new box, which keeps its pass from being rewound.
+`refuseTableLoops` and `listEach` are gone. One sample, the user type that wraps a map and a set, is
+marked as failing on Wasm: a user walker that lends what `match ~b` focuses goes out of bounds when
+the body writes it and reads it again, with or without a table.
 
 ### Phase 11: Documentation and use (simple)
 

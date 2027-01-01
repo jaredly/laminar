@@ -438,8 +438,8 @@ const lowered = (source: string) =>
         return found ? [found[1]!] : [];
     });
 
-// A walker of a table is a loop over one, which most backends refuse, so it must not come along
-// with the walkers of other types.
+// A walker of a table is a loop over one, which the linear and Lean backends refuse, so it must not
+// come along with the walkers of other types.
 test('lowers only the walkers that a program refers to', () => {
     const source = `type Row = [Row(Vector(Int))]
 impl Row { fn walkShared(r: Row, mut ~env, ~view, visit) { match r {
@@ -449,12 +449,6 @@ impl Row { fn walkShared(r: Row, mut ~env, ~view, visit) { match r {
     expect(() => compileTs(checkSource(source))).not.toThrow();
     expect(() => compileLinear(source)).not.toThrow();
     expect(() => compileWasmSource(source)).not.toThrow();
-});
-
-test('refuses on direct Wasm a generic function that is given a table', () => {
-    const source = `fn f(c) { for x in c { () } }\n{ f(Set.fromList([1])) }`;
-    expect(() => compileWasmSource(source)).toThrow('does not yet compile a loop over a');
-    expect(() => compileTs(checkSource(source))).not.toThrow();
 });
 
 for (const sample of tableLoopSamples)
@@ -470,19 +464,14 @@ test('lowers a loop over a table to a `loop` that walks its slots', () => {
     expect(text).toMatch(/loop take key .* of/);
 });
 
-// C, Go and TypeScript walk the slots of a table (test/c/map-set.test.ts, test/go/map-set.test.ts,
-// test/ts/map-set.test.ts). Direct Wasm says that it does not, and the linear and Lean ones below.
+// C, Go, TypeScript and direct Wasm walk the slots of a table (test/c/map-set.test.ts,
+// test/go/map-set.test.ts, test/ts/map-set.test.ts, test/wasm/map-set.test.ts). The linear and Lean
+// backends say that they do not.
 const walk = `{ let mut m = Map.empty()
   let _ = Map.insert(~m, 1, 2)
   for mut ~v in ~m { v = dup(~v) + 1 }
   Map.size(~m) }`;
 const parameterWalk = 'fn f(s: Set(Int)) { for x in s { () } }';
-
-test('the Wasm backend refuses a loop over a table', () => {
-    expect(() => compileWasmSource(walk)).toThrow(
-        'The Wasm backend does not yet compile a loop over a',
-    );
-});
 
 test('the linear and Lean backends refuse a loop over a table', () => {
     for (const compile of [

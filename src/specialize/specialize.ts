@@ -1,5 +1,4 @@
 import { reachableArms } from '../typed-ir/cancellation.ts';
-import { refuseTableLoops } from '../typed-ir/place-semantics.ts';
 import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
 import { moveLastUses } from '../optimized-ir/last-use.ts';
@@ -328,8 +327,6 @@ export function specializeOptimizedProgram(
                 'invalid-specialization-root',
                 `Unknown entry or definition ${source}`,
             );
-        // Only what is reached is refused. Of what is lowered from here, C, Go and TypeScript walk slots.
-        if (unit && config.abi === 'wasm') refuseTableLoops([unit], 'Wasm');
         // An entry expression generic in a type nothing constrains (for example a
         // result of `[]`) holds no value of that type; instantiate it at unit, as
         // unsolved body variables are. Definition roots still need explicit arguments.
