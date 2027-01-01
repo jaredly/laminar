@@ -50,6 +50,12 @@ import {
     walkerModuleId,
     walkerModulePath,
 } from './frontend/walker-library.ts';
+import {
+    orderShapeModuleId,
+    orderShapeOfModule,
+    orderShapeSource,
+    type OrderShape,
+} from './frontend/order-shapes.ts';
 import { parseSource } from './parse.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { analyzeUnit } from './frontend/unit-check.ts';
@@ -197,6 +203,32 @@ export function bundledMembers(): BundledMembers {
         }
     cached = { bindings, libraries };
     return cached;
+}
+
+const shapeLibraries = new Map<string, BundledLibraryMembers>();
+
+/**
+ * The library of one structural shape, if `moduleId` spells a shape (see `order-shapes.ts`). It is
+ * checked when a shape is first used, and the same definitions serve every program after that.
+ */
+export function shapeLibrary(moduleId: string): BundledLibraryMembers | undefined {
+    const known = shapeLibraries.get(moduleId);
+    if (known) return known;
+    const shape = orderShapeOfModule(moduleId);
+    if (!shape) return undefined;
+    const library = checkLibrary({
+        id: moduleId,
+        path: `/laminar/${moduleId.slice('laminar:'.length)}.lm`,
+        source: orderShapeSource(shape),
+        spellings: ['compare'],
+    });
+    shapeLibraries.set(moduleId, library);
+    return library;
+}
+
+/** The `compare` of the structural types of one shape. */
+export function structuralCompare(shape: OrderShape): BundledMemberBinding {
+    return shapeLibrary(orderShapeModuleId(shape))!.bindings.get('compare')!;
 }
 
 /** The checker interface that installs the bundled members under their source spellings. */

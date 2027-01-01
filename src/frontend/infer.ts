@@ -57,6 +57,7 @@ import { update } from './infer/visit/update.ts';
 export type {
     DeclaredNames,
     ExpressionRecovery,
+    StructuralCompare,
     InferOptions,
     TypeDefinition,
     TypeDefinitions,
@@ -103,6 +104,7 @@ import {
 } from './elaborated.ts';
 import type { LiteralValue } from './literal-data.ts';
 import { methodTargetFromScheme } from './methods.ts';
+import { orderShapeComponents, type OrderShape } from './order-shapes.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import {
     alternatives,
@@ -250,6 +252,21 @@ export class PoisonedUse extends TypeDiagnostic {
         super('poisoned-name', loc, `${name} could not be defined`);
     }
 }
+/** A method that a use of a constrained definition still has to be given. */
+type PendingMethod = {
+    requirement: MethodRequirement;
+    loc: number;
+    /** The members whose own clauses led here. */
+    chain: string[];
+    /** Filled in once the member is known. */
+    evidence: MethodEvidence<Ty, number>;
+    /** The loop that needs it, if one does. */
+    walk?: Walk;
+    /** The structural types it is a component of, as `item 1 of \`T\``, the nearest first. */
+    within?: readonly string[];
+};
+const neededWithin = (within: readonly string[]): string =>
+    within.length ? `. It is ${within.join(', which is ')}` : '';
 /** The full name of a member, such as `Point.add`. */
 const memberName = (name: string) => {
     const declaration = decodeDeclarationIdentity(name);
@@ -1048,16 +1065,7 @@ export class Inferencer implements InferVisitContext {
     /** The names that calls of those are checked under, such as `a.show`. */
     private constraintCallees = new Map<string, number>();
     /** Methods that uses of constrained definitions still have to be given. */
-    private pendingMethods: {
-        requirement: MethodRequirement;
-        loc: number;
-        /** The members whose own clauses led here. */
-        chain: string[];
-        /** Filled in once the member is known. */
-        evidence: MethodEvidence<Ty, number>;
-        /** The loop that needs it, if one does. */
-        walk?: Walk;
-    }[] = [];
+    private pendingMethods: PendingMethod[] = [];
     /** The uses of members of the group, each of which a clause inferred for one is given to. */
     private targetUses: {
         target: Inferencer;
@@ -1107,10 +1115,18 @@ export class Inferencer implements InferVisitContext {
         requirements: readonly MethodRequirement[],
         loc: number,
         chain: string[] = [],
+        /** What requirement `index` is a component of, the nearest first. */
+        within: (index: number) => readonly string[] = () => [],
     ): MethodEvidence<Ty, number>[] {
-        return requirements.map((requirement) => {
+        return requirements.map((requirement, index) => {
             const evidence = { definition: '', arguments: [], type: requirement.type };
-            this.pendingMethods.push({ requirement, loc, chain, evidence });
+            this.pendingMethods.push({
+                requirement,
+                loc,
+                chain,
+                evidence,
+                within: within(index),
+            });
             return evidence;
         });
     }
@@ -1196,7 +1212,7 @@ export class Inferencer implements InferVisitContext {
             changed = false;
             for (let i = 0; i < this.pendingMethods.length;) {
                 const pending = this.pendingMethods[i]!;
-                const { requirement: c, loc, chain, walk } = pending;
+                const { requirement: c, loc, chain, walk, within = [] } = pending;
                 const receiver = this.solver.prune(c.receiver);
                 // Each use of the method picks some of its types, so what is given takes any.
                 const { type: wanted, picked } = this.methodType(c, () => this.solver.anyType());
@@ -1224,7 +1240,26 @@ export class Inferencer implements InferVisitContext {
                     this.walkBuiltIn(walk, receiver.name);
                 } else {
                     const owner = nominalOwner(this, receiver);
-                    if (owner === undefined) {
+                    const structural =
+                        owner === undefined && c.member === 'compare'
+                            ? this.orderShape(receiver)
+                            : undefined;
+                    // A row that may still close says nothing of the shape yet.
+                    if (structural === 'open' && !final) {
+                        i++;
+                        continue;
+                    }
+                    if (structural && this.options.structuralCompare) {
+                        const label = `${printType(this.solver.resolve(receiver))}.${c.member}`;
+                        if (structural === 'open')
+                            this.error(
+                                'unsatisfied-method',
+                                loc,
+                                `Cannot satisfy ${label}: an open record or union has no order, since not all of its fields or cases are known${neededWithin(within)}`,
+                            );
+                        this.refuseEndless(chain, label, loc);
+                        this.useStructural(pending, structural, wanted, label, each);
+                    } else if (owner === undefined) {
                         if (!final && receiver.tag === 'meta') {
                             i++;
                             continue;
@@ -1233,100 +1268,174 @@ export class Inferencer implements InferVisitContext {
                         this.error(
                             unresolved ? 'ambiguous-constraint' : 'unsatisfied-method',
                             loc,
-                            `Cannot satisfy ${printType(this.solver.resolve(receiver))}.${c.member}: ${unresolved ? 'the receiver is not determined; add an annotation or a where clause' : 'only nominal types with visible members satisfy method constraints'}${this.neededBy(walk)}`,
+                            `Cannot satisfy ${printType(this.solver.resolve(receiver))}.${c.member}: ${unresolved ? 'the receiver is not determined; add an annotation or a where clause' : c.member === 'compare' ? 'this type has no order' : 'only nominal types with visible members satisfy method constraints'}${this.neededBy(walk)}${neededWithin(within)}`,
                         );
-                    }
-                    const label = `${printType(this.solver.resolve(receiver))}.${c.member}`;
-                    if (chain.length >= 64 || chain.includes(label))
-                        this.error(
-                            'changing-specialization-recursion',
+                    } else {
+                        const label = `${printType(this.solver.resolve(receiver))}.${c.member}`;
+                        this.refuseEndless(chain, label, loc);
+                        const name = `${owner}.${c.member}`;
+                        // In the group's own variables, as every other use of a name is.
+                        const member = this.scope.get(name)?.scheme;
+                        // A member of the group has no type until its body has been checked, as
+                        // where it is reached through what it calls on its own type.
+                        if (
+                            !final &&
+                            member &&
+                            this.group.byName.has(name) &&
+                            this.solver.prune(member.body).tag === 'meta'
+                        ) {
+                            i++;
+                            continue;
+                        }
+                        try {
+                            // A `Range` has no walker for the headers that lend elements.
+                            if (!member && walkerNames.has(c.member) && builtInSource(owner))
+                                this.error('unknown-member', loc, storesNone(owner));
+                            if (!member) this.unknownMember(owner, c.member, loc);
+                            const required = this.solver.prune(wanted);
+                            methodTargetFromScheme(
+                                { ...member, body: this.solver.prune(member.body) },
+                                name,
+                                name,
+                                loc,
+                                required.tag === 'fn' && required.args[0]?.tag === 'flow',
+                            );
+                        } catch (error) {
+                            if (!(error instanceof TypeDiagnostic)) throw error;
+                            this.error(
+                                'unsatisfied-method',
+                                loc,
+                                `Cannot satisfy ${label}: ${error.message}${this.neededBy(walk)}${neededWithin(within)}`,
+                            );
+                        }
+                        // Group members use the same variables as their bodies, never a polymorphic instance.
+                        const target = this.group.byName.get(name);
+                        if (target) this.recursiveUses.push(target);
+                        const selected = target
+                            ? {
+                                  type: member!.body,
+                                  constraints: [],
+                                  arguments: new Map<number, Ty>(),
+                              }
+                            : this.solver.instantiateWithArguments(member!, false, loc);
+                        const itself = this.solver.prune(selected.type);
+                        if (walk && !target && itself.tag === 'fn') {
+                            walk.throwsItself = this.listedCases(itself.throws);
+                            walk.performsItself = this.effects.trace.names(this.solver.effects, [
+                                itself.effects,
+                            ]);
+                        }
+                        this.fitMethod(
+                            selected.type,
+                            wanted,
                             loc,
-                            `Method requirements do not terminate: ${[...chain, label].join(' -> ')}`,
+                            label,
+                            each,
+                            [c.type, ...(target ? [selected.type] : [])],
+                            !!target,
                         );
-                    const name = `${owner}.${c.member}`;
-                    // In the group's own variables, as every other use of a name is.
-                    const member = this.scope.get(name)?.scheme;
-                    try {
-                        // A `Range` has no walker for the headers that lend elements.
-                        if (!member && walkerNames.has(c.member) && builtInSource(owner))
-                            this.error('unknown-member', loc, storesNone(owner));
-                        if (!member) this.unknownMember(owner, c.member, loc);
-                        const required = this.solver.prune(wanted);
-                        methodTargetFromScheme(
-                            { ...member, body: this.solver.prune(member.body) },
-                            name,
-                            name,
+                        const definition = target
+                            ? target.builder.context.id
+                            : this.group.imports.values.definition(name);
+                        const parameters = target
+                            ? []
+                            : this.group.imports.values.get(name)!.parameters;
+                        const evidence = this.requireMethods(
+                            target ? target.bodyConstraints : selected.constraints,
                             loc,
-                            required.tag === 'fn' && required.args[0]?.tag === 'flow',
+                            [...chain, label],
+                            () =>
+                                within.length || c.member === 'compare'
+                                    ? [`needed by \`${label}\``, ...within]
+                                    : within,
                         );
-                    } catch (error) {
-                        if (!(error instanceof TypeDiagnostic)) throw error;
-                        this.error(
-                            'unsatisfied-method',
-                            loc,
-                            `Cannot satisfy ${label}: ${error.message}${this.neededBy(walk)}`,
-                        );
-                    }
-                    // Group members use the same variables as their bodies, never a polymorphic instance.
-                    const target = this.group.byName.get(name);
-                    if (target) this.recursiveUses.push(target);
-                    const selected = target
-                        ? { type: member!.body, constraints: [], arguments: new Map<number, Ty>() }
-                        : this.solver.instantiateWithArguments(member!, false, loc);
-                    const itself = this.solver.prune(selected.type);
-                    if (walk && !target && itself.tag === 'fn') {
-                        walk.throwsItself = this.listedCases(itself.throws);
-                        walk.performsItself = this.effects.trace.names(this.solver.effects, [
-                            itself.effects,
-                        ]);
-                    }
-                    this.fitMethod(
-                        selected.type,
-                        wanted,
-                        loc,
-                        label,
-                        each,
-                        [c.type, ...(target ? [selected.type] : [])],
-                        !!target,
-                    );
-                    const definition = target
-                        ? target.builder.context.id
-                        : this.group.imports.values.definition(name);
-                    const parameters = target
-                        ? []
-                        : this.group.imports.values.get(name)!.parameters;
-                    const evidence = this.requireMethods(
-                        target ? target.bodyConstraints : selected.constraints,
-                        loc,
-                        [...chain, label],
-                    );
-                    Object.assign(pending.evidence, {
-                        definition,
-                        type: selected.type,
-                        arguments: parameters.map((p) => ({
-                            parameter: p.parameter,
-                            type: selected.arguments.get(p.local)!,
-                        })),
-                        ...(target ? { recursive: true } : {}),
-                        ...(evidence.length ? { evidence } : {}),
-                        ...bound,
-                    });
-                    if (target)
-                        this.targetUses.push({
-                            target,
-                            given: pending.evidence,
-                            loc,
-                            chain: [...chain, label],
+                        Object.assign(pending.evidence, {
+                            definition,
+                            type: selected.type,
+                            arguments: parameters.map((p) => ({
+                                parameter: p.parameter,
+                                type: selected.arguments.get(p.local)!,
+                            })),
+                            ...(target ? { recursive: true } : {}),
+                            ...(evidence.length ? { evidence } : {}),
+                            ...bound,
                         });
-                    if (walk) {
-                        walk.found = 'member';
-                        walk.callee = { name, definition, scheme: member! };
+                        if (target)
+                            this.targetUses.push({
+                                target,
+                                given: pending.evidence,
+                                loc,
+                                chain: [...chain, label],
+                            });
+                        if (walk) {
+                            walk.found = 'member';
+                            walk.callee = { name, definition, scheme: member! };
+                        }
                     }
                 }
                 this.pendingMethods.splice(i, 1);
                 changed = true;
             }
         }
+    }
+    /** A requirement met again on the way to meeting it would be followed for ever. */
+    private refuseEndless(chain: readonly string[], label: string, loc: number): void {
+        if (chain.length >= 64 || chain.includes(label))
+            this.error(
+                'changing-specialization-recursion',
+                loc,
+                `Method requirements do not terminate: ${[...chain, label].join(' -> ')}`,
+            );
+    }
+    /**
+     * The shape of `receiver`, if it is a structural type that can be ordered: `open` while a
+     * record or a union has a row that is not closed.
+     */
+    private orderShape(receiver: Ty): OrderShape | 'open' | undefined {
+        const type = this.solver.shape(receiver);
+        if (type.tag === 'tuple') return { kind: 'tuple', arity: type.items.length };
+        if (type.tag === 'record')
+            return type.rest ? 'open' : { kind: 'record', fields: type.fields.map((f) => f.name) };
+        if (type.tag !== 'union') return undefined;
+        const row = this.solver.prune(type.row);
+        if (row.tag !== 'record' || row.rest) return 'open';
+        const cases: { name: string; arity: number }[] = [];
+        for (const { name, type: payload } of row.fields) {
+            const items = this.solver.prune(payload);
+            if (items.tag !== 'tuple') return 'open';
+            cases.push({ name, arity: items.items.length });
+        }
+        // A union of no cases has no values, and no source could match one.
+        return cases.length ? { kind: 'union', cases } : undefined;
+    }
+    /** Meet a `compare` requirement with the generated definition of a structural shape. */
+    private useStructural(
+        { requirement, loc, chain, evidence, within = [] }: PendingMethod,
+        shape: OrderShape,
+        wanted: Ty,
+        label: string,
+        each: number[],
+    ): void {
+        const binding = this.options.structuralCompare!(shape);
+        const imported = this.group.imports.values.unnamed(binding.definition, binding.scheme);
+        const selected = this.solver.instantiateWithArguments(imported.scheme, false, loc);
+        this.fitMethod(selected.type, wanted, loc, label, each, [requirement.type]);
+        const components = orderShapeComponents(shape);
+        const whole = printType(this.solver.resolve(requirement.receiver));
+        const given = this.requireMethods(selected.constraints, loc, [...chain, label], (index) => [
+            `${components[index]} of \`${whole}\``,
+            ...within,
+        ]);
+        Object.assign(evidence, {
+            definition: binding.definition,
+            type: selected.type,
+            arguments: imported.parameters.map((p) => ({
+                parameter: p.parameter,
+                type: selected.arguments.get(p.local)!,
+            })),
+            ...(given.length ? { evidence: given } : {}),
+            ...(each.length ? { each } : {}),
+        });
     }
     private neededBy(walk: Walk | undefined): string {
         return walk

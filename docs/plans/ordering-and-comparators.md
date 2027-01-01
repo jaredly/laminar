@@ -139,7 +139,7 @@ the full suite.
 - Tests: empty strings, prefixes, embedded NUL, multi-byte text, the U+1F600/U+FF21 pair and
   combining marks, on every backend.
 
-### Phase 3: generated `compare` for structural types (complex)
+### Phase 3: generated `compare` for structural types (complex) (complete)
 
 - Add `src/frontend/order-shapes.ts`: from a shape key to its definition source, checked like a
   bundled library and memoized. The module id encodes the key (for example

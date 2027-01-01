@@ -11,6 +11,7 @@ import {
     tagOf,
     typeOf,
     type ExpressionRecovery,
+    type StructuralCompare,
     type Inference,
     type TypeDefinition,
     type TypeDefinitions,
@@ -210,6 +211,8 @@ export class Checker {
     };
     private nextExpression = 0;
     private recovery?: ExpressionRecovery;
+    /** Set by whoever can check the generated definitions: see `bundled-members.ts`. */
+    structuralCompare?: StructuralCompare;
     private localTypes = new Set<string>();
     private localConstructors = new Set<string>();
     private checked = new WeakMap<
@@ -952,6 +955,7 @@ export class Checker {
             this.selectedByPlatform,
         );
         copy.inherit(this);
+        copy.structuralCompare = this.structuralCompare;
         copy.preludeDefinitions = new Set(this.preludeDefinitions);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
@@ -1127,6 +1131,7 @@ export class Checker {
                     definitions: this.definitionIds,
                     recovery: this.recovery,
                     methodMember: (owner, member, loc) => this.methodMember(owner, member, loc),
+                    structuralCompare: this.structuralCompare,
                     allowEntryThrows: this.allowEntryThrows,
                 },
             );

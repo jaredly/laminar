@@ -1,5 +1,9 @@
-import { describe, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { backendAvailable, expectRun, normalize, type BackendName } from './backend/backends.ts';
+import { canonical, difference, settled } from './cache-equivalence.ts';
+import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
+import { CompileError } from '../src/core/errors.ts';
+import { ItemCache, sessionOf } from '../src/item-cache.ts';
 
 const backends = (['reference', 'ts', 'wasm', 'native', 'go'] as const).filter(
     (name: BackendName) => !['native', 'go'].includes(name) || backendAvailable(name),
@@ -121,7 +125,7 @@ const samples: { name: string; source: string; expected: unknown }[] = [
         name: 'Ordering.of, Ordering.reverse and Ordering values',
         source: `{
     let of = Ordering.of
-    (sign(Ordering.of([1, 2], [1, 3])), sign(Ordering.of(3, 2)), sign(of(2, 2)), sign(of([noneInt()], emptyInts())),
+    (sign(Ordering.of([1, 2], [1, 3])), sign(Ordering.of(3, 2)), sign(of(2, 2)), sign(Ordering.of([3], emptyInts())),
      sign(apply2(Ordering.of, 1, 2)), sign(apply2(Ordering.of, 5, 2)),
      sign(Ordering.reverse(Ordering.Less)), sign(Ordering.reverse(Ordering.Equal)), sign(Ordering.reverse(Ordering.Greater)),
      sign(Ordering.reverse(Ordering.of(1, 2))))
@@ -163,7 +167,201 @@ const samples: { name: string; source: string; expected: unknown }[] = [
 }`,
         expected: [1, -1, 1, -1, -1, 0, 0],
     },
+    {
+        name: 'tuples are ordered by position, and () is Equal',
+        source: `(sign(Ordering.of((1, "b"), (1, "a"))), sign(Ordering.of((1, "z"), (2, "a"))),
+     sign(Ordering.of((1, 'a', true), (1, 'a', true))), sign(Ordering.of((((1, 2), 3), 4), (((1, 2), 3), 5))),
+     sign(Ordering.of((), ())))`,
+        expected: [1, -1, 0, -1, 0],
+    },
+    {
+        name: 'records are ordered by field name, however they are written',
+        source: `(sign(Ordering.of({b: 1, a: 2}, {a: 1, b: 2})), sign(Ordering.of({a: 1, b: 2}, {b: 3, a: 1})),
+     sign(Ordering.of({b: "x", a: 'c'}, {a: 'c', b: "x"})))`,
+        expected: [1, -1, 0],
+    },
+    {
+        name: 'unions are ordered by tag name, then by payload',
+        source: `{
+    (sign(Ordering.of(shape(0), shape(1))), sign(Ordering.of(shape(2), shape(0))),
+     sign(Ordering.of(shape(1), shape(1))), sign(Ordering.of(shape(2), shape(3))),
+     sign(Ordering.of(shape(3), shape(3))), sign(Ordering.of(only(1), only(2))))
+}
+shape :: (Int) => [Zed(Int, Int), Mid, Alpha(Int)]
+fn shape(n) {
+    if n == 0 { Alpha(5) } else if n == 1 { Mid } else { Zed(1, n) }
+}
+only :: (Int) => [Only(Int)]
+fn only(n) {
+    Only(n)
+}`,
+        expected: [-1, 1, 0, -1, 0, -1],
+    },
+    {
+        name: 'shapes mix with List, Option and a member written after its use',
+        source: `{
+    (sign(Ordering.of([(1, [2])], [(1, [3])])), sign(Ordering.of(Option.Some((1, 2)), Option.Some((1, 1)))),
+     sign(byPoint(2, 1)), sign(Ordering.of(Tree.Node((1, noTrees())), Tree.Node((1, [Tree.Leaf])))))
+}
+byPoint :: (Int, Int) => Ordering
+fn byPoint(a, b) {
+    Ordering.of((Point.{x: a}, 0), (Point.{x: b}, 0))
+}
+noTrees :: () => List(Tree)
+fn noTrees() {
+    []
+}
+type Point = {x: Int}
+impl Point {
+    compare :: (Point, Point) => Ordering
+    fn compare(a, b) {
+        Int.compare(a.x, b.x)
+    }
+}
+type Tree = [Leaf, Node((Int, List(Tree)))]
+impl Tree {
+    compare :: (Tree, Tree) => Ordering
+    fn compare(a, b) {
+        match a {
+            Tree.Leaf -> match b {
+                Tree.Leaf -> Ordering.Equal
+                Tree.Node(_) -> Ordering.Less
+            }
+            Tree.Node(x) -> match b {
+                Tree.Leaf -> Ordering.Greater
+                Tree.Node(y) -> Ordering.of(x, y)
+            }
+        }
+    }
+}`,
+        expected: [-1, 1, 1, -1],
+    },
+    {
+        name: 'a shape forwards the clause of the function around it',
+        source: `{
+    (withOne(1, 1), withOne(2, 1), withOne(Option.Some(1), noneInt()))
+}
+withOne :: (a, a) => Int where [a.compare : (a, a) => Ordering]
+fn withOne(x, y) {
+    sign(Ordering.of((dup(x), 1), (dup(y), 2)))
+}`,
+        expected: [-1, 1, 1],
+    },
 ];
+
+const checked = (source: string, files: Record<string, string> = {}, session?: ItemCache) =>
+    analyzeProgram(
+        { id: '/app/main.lm', path: '/app/main.lm', text: source },
+        {
+            host: new MemoryModuleHost(files),
+            ...(session && { session: sessionOf(session) }),
+        },
+    );
+
+/** The first diagnostic of a program that is refused. */
+const refusal = (source: string) => {
+    try {
+        const [diagnostic] = checked(source).diagnostics;
+        return diagnostic;
+    } catch (error) {
+        if (error instanceof CompileError) return error.diagnostics[0];
+        throw error;
+    }
+};
+
+describe('compare of structural types', () => {
+    const rejected: [string, string, string][] = [
+        [
+            'a function, with the path to it',
+            `f :: ({a: (Int, (Int) => Int)}) => Ordering
+fn f(v) {
+    Ordering.of(v, v)
+}`,
+            'It is item 2 of `(Int, (Int) => Int)`, which is field `a` of',
+        ],
+        [
+            'a Vector',
+            `f :: ((Vector(Int), Int)) => Ordering
+fn f(v) {
+    Ordering.of(v, v)
+}`,
+            '`Vector` has no member `compare`. It is item 1 of',
+        ],
+        [
+            'an open record',
+            `f :: ({x: Int, ...r}) => Ordering
+fn f(v) {
+    Ordering.of(v, v)
+}`,
+            'an open record or union has no order',
+        ],
+        [
+            'an open union',
+            `f :: ([A, B(Int), ...r]) => Ordering
+fn f(v) {
+    Ordering.of(v, v)
+}`,
+            'an open record or union has no order',
+        ],
+        [
+            'a nominal type with no compare',
+            `type P = {x: Int}
+f :: ((P, Int)) => Ordering
+fn f(v) {
+    Ordering.of(v, v)
+}`,
+            '`P` has no member `compare`. It is item 1 of',
+        ],
+    ];
+    for (const [name, source, message] of rejected)
+        it(`refuses ${name}`, () => {
+            const diagnostic = refusal(source);
+            expect(diagnostic?.code).toBe('unsatisfied-method');
+            expect(diagnostic?.message).toContain(message);
+        });
+
+    const dependency = `type Dep = [Dep]
+impl Dep {
+    below :: ((Int, a), (Int, a)) => Bool where [a.compare : (a, a) => Ordering]
+    fn below(x, y) {
+        match Ordering.of(x, y) {
+            Ordering.Less -> true
+            _ -> false
+        }
+    }
+    both :: () => Bool
+    fn both() {
+        Dep.below((1, 2), (1, 3))
+    }
+}
+`;
+    const main = `import Dep
+f :: () => Bool
+fn f() {
+    Dep.below((1, [2]), (1, [3]))
+}
+g :: () => Ordering
+fn g() {
+    Ordering.of((1, [2]), (1, [3]))
+}
+(f(), g(), Dep.both())`;
+
+    it('is the same in two modules, with and without a cache', () => {
+        const files = { '/app/Dep.lm': dependency };
+        const view = (program: ReturnType<typeof checked>) =>
+            canonical({
+                lowered: lowerCheckedProgram(program),
+                diagnostics: program.diagnostics,
+                imports: program.imports,
+                elaborations: program.elaborations,
+            });
+        const plain = view(settled(checked(main, files)));
+        const cache = new ItemCache();
+        for (let round = 0; round < 2; round++)
+            expect(difference(view(checked(main, files, cache)), plain)).toBeUndefined();
+        expect(cache.stats.hits).toBeGreaterThan(0);
+    });
+});
 
 // A compiled backend with a small stack shows whether `List.compare` is tail recursive. The
 // reference evaluator is too slow at building a list this long, so it is left out.

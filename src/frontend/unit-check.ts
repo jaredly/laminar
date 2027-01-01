@@ -37,6 +37,7 @@ import type { GroupMemo } from '../cache-types.ts';
 import { UnitItems } from '../item-cache.ts';
 import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import { PoisonedUse } from './infer.ts';
+import type { StructuralCompare } from './infer/context.ts';
 import { checkingOrder, hiddenFrom, outerScope, prepareFile, type Unit } from './dependencies.ts';
 import { resolveType, type Names, type Scope, type Expansion } from './impls.ts';
 import { canonicalElaboration } from './canonical-elaboration.ts';
@@ -431,6 +432,8 @@ export type UnitCheckOptions = CheckOptions &
         editor?: true;
         interruptedSignatures?: () => readonly Decl[];
         interfaces?: readonly CheckedInterface[];
+        /** Supplies `compare` for tuples, records and unions, which have no `impl`. */
+        structuralCompare?: StructuralCompare;
         outer?: Names;
         scope?: Scope;
         transform?: (expanded: Expansion) => Expansion;
@@ -585,6 +588,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
         options.effectAliases,
         options.selected,
     );
+    checker.structuralCompare = options.structuralCompare;
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(
         items,
