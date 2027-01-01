@@ -43,6 +43,7 @@ explain the non-obvious cells.
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Maps, sets & `Hashable` keys | Yes | No | Yes | Yes | Yes | Yes |
+| Ordering (`compare`, `Ordering`, `derive ord`)²⁹ | Yes | Unverified | Unverified | Unverified | Unverified | Unverified |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
 | Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
 | `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
@@ -162,6 +163,10 @@ explain the non-obvious cells.
 28. Each target's own math library computes `Float.sin` and `Float.cos`, so their last digits can
     differ. Every other member gives the same result on every backend, `Float.sqrt` included. See
     [builtin modules](builtin-modules.md).
+29. `compare` and `Ordering` were exercised on the reference target only: `examples/ordering.lm`
+    and the claims in the [language guide](language-guide.md#ordering). `test/ordering.test.ts`
+    was written but not run, so the other cells are not yet evidence. Allocation per comparison
+    is not measured on any backend. See the [ordering plan](done/ordering-and-comparators.md).
 
 ## Host boundary and platform profiles
 

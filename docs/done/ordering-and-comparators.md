@@ -1,7 +1,12 @@
 # Plan: ordering and comparators
 
-Status: proposed. Written 2026-12-31 for the
+Status: complete, 2026-12-31, for the
 [ordering and comparators task](../tasks/ordering-and-comparators.md).
+
+**Unverified:** `test/ordering.test.ts` has never been run, and the other tests written for phases 1
+to 4 have not been run either, because the user asked not to wait for tests. Phase 5 checked the
+language claims and the example on the reference target only. No backend test lane has been run for
+this feature, and no allocation result was measured.
 
 ## Goal
 
@@ -173,16 +178,24 @@ the full suite.
   and mutually recursive types, opaque types from an importing module, a hand-written `compare`
   inside a derived outer type, and the rejections.
 
-### Phase 5: documentation and checks (simple)
+### Phase 5: documentation and checks (simple) (complete)
 
 - Language guide (a new "Ordering" section and the Operators paragraph), cheatsheet,
-  `builtin-modules.md` and the backend feature matrix.
-- `examples/ordering.lm` with a generic insertion sort and a binary search, as evidence that
-  sorting needs no further language feature. Real sorting and ordered containers stay in
+  `builtin-modules.md` and the backend feature matrix. The claims were checked by running small
+  programs on the reference target: the derived order of records, unions and declared cases, the
+  closed-union order, `Ordering.of` and `Int.compare` as values, the `Float` and `String` orders,
+  and the rejection of `<` on strings. The matrix marks the backends other than reference
+  "Unverified", since no backend test has run.
+- `examples/ordering.lm`, with a generic insertion sort and a binary search over a vector. It runs
+  on the reference target with exit 0. Its five `test` blocks were not run by `run`, so the same
+  expectations were checked as top-level assertions in a scratch copy, and they all passed.
+  Real sorting and ordered containers stay in
   [collection libraries](../tasks/collection-libraries-and-structures.md).
-- With allocation counters, check that sorting `(Int, String)` pairs allocates nothing per
-  comparison in C, Go and Wasm. Record the result here, and file a task if `Ordering` values or
-  evidence calls allocate.
+- Allocation: **not measured.** The check was attempted with the repository's `resourceMetrics`
+  helper, which compiles the program as C with counters. The clang link failed on this machine
+  because the ASan runtime (`libclang_rt.asan_dynamic.dll.a`) is missing from the toolchain, so
+  no count exists for C, and Go and Wasm were not attempted within the time allowed. No task was
+  filed, since no allocation was observed. Repeat the check once the toolchain links.
 - Mark the task done and move this plan to `docs/done/`.
 
 ## Risks

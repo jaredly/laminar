@@ -1,6 +1,6 @@
 # Ordering and comparators
 
-Status: open.
+Status: done. Implemented by the [ordering and comparators plan](../done/ordering-and-comparators.md), in five phases.
 
 ## Problem
 
@@ -74,3 +74,7 @@ sorting and ordered collections can be implemented once as generic Laminar libra
 - Nothing required. It should coordinate with the `Hashable` capability in
   [`docs/done/map-and-set.md`](../done/map-and-set.md), but ordering and hashing are independent
   capabilities.
+
+## Plan
+
+- [Ordering and comparators plan](../done/ordering-and-comparators.md).

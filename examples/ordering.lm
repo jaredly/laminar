@@ -1,0 +1,70 @@
+// Ordering is a method: a type is ordered when it has a `compare` member, and generic code asks for
+// it with a `where` clause. Insertion sort and binary search need nothing beyond that.
+
+// Inserts `x` into a list already in order, before the first element that is greater than it.
+insert :: (a, List(a)) => List(a) where [a.compare : (a, a) => Ordering]
+fn insert(x, sorted) {
+    match sorted {
+        [] -> [x]
+        [y, ...rest] -> match x.compare(y) {
+            Ordering.Greater -> [y, ...insert(x, rest)]
+            _ -> [x, y, ...rest]
+        }
+    }
+}
+
+// Insertion sort: sorts the rest first, then inserts the head into the sorted rest.
+sort :: (List(a)) => List(a) where [a.compare : (a, a) => Ordering]
+fn sort(items) {
+    match items {
+        [] -> []
+        [x, ...rest] -> insert(x, sort(rest))
+    }
+}
+
+// Binary search over a sorted vector: the index of an element equal to `target`, if there is one.
+binarySearch :: (Vector(a), a) => Option(Int) where [a.compare : (a, a) => Ordering]
+fn binarySearch(items, target) {
+    search(items, target, 0, Vector.size(~items))
+}
+
+// Searches the half-open range [low, high).
+search :: (Vector(a), a, Int, Int) => Option(Int) where [a.compare : (a, a) => Ordering]
+fn search(items, target, low, high) {
+    if low >= high {
+        Option.None
+    } else {
+        let mid = low + (high - low) / 2
+        let middle = dup(~items[mid])
+        match target.compare(middle) {
+            Ordering.Less -> search(items, target, low, mid)
+            Ordering.Equal -> Option.Some(mid)
+            Ordering.Greater -> search(items, target, mid + 1, high)
+        }
+    }
+}
+
+// Tuples, strings and lists are ordered by their components, with no declaration needed.
+test "sorts integers" {
+    assertEqual(sort([3, 1, 2]), [1, 2, 3])
+}
+
+test "sorts pairs by position, then by string" {
+    assertEqual(sort([(2, "b"), (1, "z"), (2, "a")]), [(1, "z"), (2, "a"), (2, "b")])
+}
+
+test "sorts lists whose prefix is less" {
+    assertEqual(sort([[1, 2], [1], [0, 9]]), [[0, 9], [1], [1, 2]])
+}
+
+test "finds present and absent elements" {
+    let items = [:1, 3, 5, 7, 9:]
+    assertEqual(binarySearch(items, 7), Option.Some(3))
+    assertEqual(binarySearch(items, 4), Option.None)
+}
+
+test "finds the first and last elements" {
+    let items = [:1, 3, 5, 7, 9:]
+    assertEqual(binarySearch(items, 1), Option.Some(0))
+    assertEqual(binarySearch(items, 9), Option.Some(4))
+}

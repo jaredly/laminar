@@ -173,7 +173,12 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 
 ## Operators and builtins
 
-- Arithmetic `+ - * / %`, unary `-`; equality `== !=`; order `< <= > >=`; boolean `not && ||`.
+- Arithmetic `+ - * / %`, unary `-`; equality `== !=`; order `< <= > >=` (numbers and `Char` only); boolean `not && ||`.
+- Total order: `x.compare(y)` returns `Ordering` (`Less | Equal | Greater`). Built in for `Int`, `U8`,
+  `U32`, `U64`, `Char`, `Bool`, `Float` (NaN greatest, `-0.0 < 0.0`), `String` (code point order),
+  `Option`, `Result`, `List`, tuples, closed records and closed unions. Nominal types need
+  `derive ord` in their own `impl`, or a `compare` member. Generic code: `where [a.compare : (a, a) => Ordering]`.
+  `Ordering.of(x, y)`, `Ordering.reverse(o)`. `compare` can be `Equal` where `==` is false (NaN).
 - `&&` / `||` short-circuit. Low → high: `..`, `||`, `&&`, equality, order, `%`, `+ -`, `* /`.
   `%` binds LESS tightly than `+`. Parenthesize. `not a == b` = `not (a == b)`.
 - Bit ops: `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `bitShiftLeft/Right`, `bitRotateLeft/Right`.
