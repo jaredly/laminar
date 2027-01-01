@@ -1,3 +1,4 @@
+// A section of the streaming demo: a stream panel or the notes.
 import ./Panel
 
 type Section = [Progress(Panel), Notes]

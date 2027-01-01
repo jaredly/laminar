@@ -1,13 +1,12 @@
+// A task list: a list in the model and a payload union as the message. The lists stay short on
+// purpose: the compiled TypeScript passes lists between functions by copy, so cost grows with the
+// length (docs/platform-author-guide.md, "Application-supplied types and a host-held model").
 app { pf: platform "../../platform" }
 import ./Item
 import ./Model
 import ./Msg
 import pf.Node
 import pf.Ui
-
-// A task list: a list in the model and a payload union as the message. The lists stay short on
-// purpose: the compiled TypeScript passes lists between functions by copy, so cost grows with the
-// length (docs/platform-author-guide.md, "Application-supplied types and a host-held model").
 
 init :: () ={![]}> Model
 fn init() { Model.{items: [], nextId: 1} }

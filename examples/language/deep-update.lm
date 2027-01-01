@@ -1,0 +1,51 @@
+// Lenses into a list: `replace` overwrites a matching element in place, and `find` returns an
+// optional lens to one, which the caller can write through.
+
+// type Option(a) {
+//     Some(a)
+//     None
+// }
+
+fn replace(mut needle, mut repl, mut ~lst) {
+    match ~lst {
+        [one, ...rest] -> {
+            match (dup(~one) == dup(~needle)) {
+                true -> {
+                    one = repl
+                    ()
+                }
+                false -> {
+                    replace(needle, repl, ~rest)
+                }
+            }
+        }
+        [] -> ()
+    }
+}
+
+fn find(mut needle, mut ~lst) ~{
+    match ~lst {
+        [one, ...rest] -> {
+            match (dup(~one) == dup(~needle)) {
+                true -> Some(one)
+                false -> {
+                    find(needle, ~rest)
+                }
+            }
+        }
+        [] -> None
+    }
+}
+
+{
+    let mut x = [1,2,3,4]
+    replace(2, 5, ~x)
+    match ~find(3, ~x) {
+        Some(one) -> {
+            one = 3
+            ()
+        }
+        None -> ()
+    }
+    x
+}

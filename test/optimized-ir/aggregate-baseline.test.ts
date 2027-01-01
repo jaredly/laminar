@@ -77,12 +77,12 @@ test('aggregate capture is deterministic, exact CLI assembly and decomposed byte
                 testPlatformDirectory,
                 '--target',
                 target,
-                ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),
+                ...(target === 'ts' ? ['--runtime', '../../src/backends/ts/'] : []),
             ]);
             const path =
                 target === 'go'
-                    ? `examples/${item.name}.lm.go/main.go`
-                    : `examples/${item.name}.lm.${target === 'ts' ? 'ts' : 'c'}`;
+                    ? `examples/emitted/${item.name}.lm.go/main.go`
+                    : `examples/emitted/${item.name}.lm.${target === 'ts' ? 'ts' : 'c'}`;
             // Plain/lens/generic controls only have TS review artifacts.
             if (target === 'ts') expect(code).toBe(readFileSync(join(root, path), 'utf8'));
             else if (['bump', 'deep-update', 'errors'].includes(item.name))
@@ -192,7 +192,7 @@ const execute = (p: ReturnType<typeof checkSource>, stdout: (s: string) => void)
 test('all aggregate external-runtime artifacts assemble and execute on Bun and Node', () => {
     const directory = mkdtempSync(join(tmpdir(), 'laminar-aggregate-external-'));
     try {
-        mkdirSync(join(directory, 'examples'), { recursive: true });
+        mkdirSync(join(directory, 'examples/emitted'), { recursive: true });
         mkdirSync(join(directory, 'src/backends/ts'), { recursive: true });
         mkdirSync(join(directory, 'src/runtime'), { recursive: true });
         writeFileSync(
@@ -213,13 +213,13 @@ test('all aggregate external-runtime artifacts assemble and execute on Bun and N
             );
         for (const name of aggregateNames)
             writeFileSync(
-                join(directory, `examples/${name}.lm.ts`),
-                readFileSync(join(root, `examples/${name}.lm.ts`)),
+                join(directory, `examples/emitted/${name}.lm.ts`),
+                readFileSync(join(root, `examples/emitted/${name}.lm.ts`)),
             );
         writeFileSync(
             join(directory, 'runner.ts'),
             aggregateNames
-                .map((n, i) => `import { main as main${i} } from './examples/${n}.lm.ts';`)
+                .map((n, i) => `import { main as main${i} } from './examples/emitted/${n}.lm.ts';`)
                 .join('\n') +
                 '\n' +
                 aggregateNames

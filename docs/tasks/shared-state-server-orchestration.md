@@ -11,8 +11,8 @@ go-chat runs one program instance per WebSocket connection: `serveSocket` in
 Instances share no memory, so room membership and fan-out live in Go (`hub.go`), not in Laminar.
 
 The language and runtime already show a pattern for shared mutable state without locks:
-[`examples/server-workers.lm`](../../examples/server-workers.lm) and
-[`examples/server.lm`](../../examples/server.lm) use one long-running program instance, detached
+[`examples/servers/server-workers.lm`](../../examples/servers/server-workers.lm) and
+[`examples/servers/server.lm`](../../examples/servers/server.lm) use one long-running program instance, detached
 per-connection tasks, channels for handoff, and one task that owns the counter state; the
 `demo-net` platform enables the Go scheduler and channel runtime services. That pattern was not
 tried for go-chat, whose per-connection lifecycle and direct hosted `Socket`/`Rooms` operations
@@ -38,7 +38,7 @@ platform shape and any compiler support it needs.
    or linear connection handles) and where the compiler or lifecycle gets in the way.
 2. **Settle the model.**
    - How a connection is represented across tasks (resource handle, `type linear Conn`, or a
-     numeric handle with lens cleanup like `examples/server.lm`) and how it is closed when a task
+     numeric handle with lens cleanup like `examples/servers/server.lm`) and how it is closed when a task
      ends or a client disconnects.
    - Simultaneous calls into one instance's hosted operations from several Go tasks: confirm the
      Go adapter's scheduler/concurrency rules, locking in the host, and cancellation of

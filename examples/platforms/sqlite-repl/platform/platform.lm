@@ -1,3 +1,4 @@
+// The sqlite-repl platform: the host calls `handle` once for every SQL request.
 platform "local:sqlite-repl"
 uses { sql: "../../sqlite-core/platform" [Sql, Db, Stmt, Value, Query] }
 requires {

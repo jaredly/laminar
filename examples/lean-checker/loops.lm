@@ -1,3 +1,5 @@
+// Walks that lend state to a visitor, over a tree, an explicit stack and a list. The Lean proofs
+// cover that they end and what they compute.
 type Tree = [Tip, Node(Tree, Bool, Tree)]
 impl Tree {
     fn walkShared(tree: Tree, mut ~env, ~view, visit) {

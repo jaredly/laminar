@@ -9,11 +9,14 @@ import { inspectSource } from '../web/inspect.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const source = readFileSync(new URL('../examples/where-clauses.lm', import.meta.url), 'utf8');
+const source = readFileSync(
+    new URL('../examples/language/where-clauses.lm', import.meta.url),
+    'utf8',
+);
 
 it('browser catalog checks and emits where clauses without a module loader', () => {
-    const catalog = createExampleCatalog({ '../examples/where-clauses.lm': source }, {});
-    const sample = catalog['examples/where-clauses.lm']!;
+    const catalog = createExampleCatalog({ '../examples/language/where-clauses.lm': source }, {});
+    const sample = catalog['examples/language/where-clauses.lm']!;
     let output = '';
     const { program } = checkPlaygroundSource(sample.source);
     expect(executeTypedProgram(program, { stdout: (chunk) => (output += chunk) })).toBe(0);

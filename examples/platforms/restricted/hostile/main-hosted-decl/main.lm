@@ -1,3 +1,4 @@
+// Attempt: declare a hosted operation from the application itself.
 app { pf: platform "../../platform" }
 hosted steal :: () => Int
 

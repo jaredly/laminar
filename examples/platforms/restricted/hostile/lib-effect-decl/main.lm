@@ -1,5 +1,5 @@
+// Attempt: a dependency mints an effect of its own to look like platform authority.
 app { pf: platform "../../platform" }
 import ./Lib
 
-// Attempt: a dependency mints an effect of its own to look like platform authority.
 fn main() { Lib.touch() }

@@ -1316,7 +1316,7 @@ variables with the function's own arrow: in
 `(a) ={e, !f}> () where [a.visit : (a) ={e, !f}> ()]`, `e` is what `visit` throws and needs and
 `!f` its effects.
 
-See [`examples/where-clauses.lm`](../examples/where-clauses.lm).
+See [`examples/language/where-clauses.lm`](../examples/language/where-clauses.lm).
 
 ### Source modules
 
@@ -1429,7 +1429,7 @@ order can change after insertion, removal or growth and should not drive program
 Convert collections to lists to iterate over them. Collections cannot be interpolated,
 transferred across a host boundary, or described with `derive schema`.
 
-See the [collection example](../examples/map-set.lm) for Set algebra and a function
+See the [collection example](../examples/language/map-set.lm) for Set algebra and a function
 that moves a linear value into and out of a map.
 
 ## Dependencies, errors, and effects

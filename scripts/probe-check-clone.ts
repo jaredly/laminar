@@ -14,7 +14,7 @@ const documents = [
         'examples/platforms/text-game/apps/snake-game.lm',
     ],
     ['/playground/platforms/hello-cli/main.lm', 'examples/platforms/hello-cli/main.lm'],
-    ['/playground/examples/bump.lm', 'examples/bump.lm'],
+    ['/playground/examples/language/bump.lm', 'examples/language/bump.lm'],
 ] as const;
 
 function cloneMs(value: unknown): number {

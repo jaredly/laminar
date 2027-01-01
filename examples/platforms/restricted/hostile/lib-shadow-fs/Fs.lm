@@ -1,3 +1,4 @@
+// Library for the `lib-shadow-fs` attempt: a local module that poses as the platform's `Fs`.
 type Fs = {}
 impl Fs {
     hosted writeFile :: (String, String) => ()

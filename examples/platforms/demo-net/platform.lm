@@ -1,3 +1,4 @@
+// demo-net platform: console, TCP sockets, tasks, channels and sleep, for Go.
 platform "local:demo-net"
 requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Channel.Channel, !Clock.Sleep, !Async}> () }
 exposes [Console, Network, Channel, Clock, Driver]

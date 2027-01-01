@@ -1,3 +1,5 @@
+// `Query` and `Value`: ordinary Laminar code over the typed statement operations. Every storage
+// class round-trips through a `Value`, including a blob read from the database and bound back.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -5,9 +7,6 @@ import pf.Query
 import pf.Sql
 import pf.Stmt
 import pf.Value
-
-// `Query` and `Value`: ordinary Laminar code over the typed statement operations. Every storage
-// class round-trips through a `Value`, including a blob read from the database and bound back.
 
 fn show(value) {
     match value {

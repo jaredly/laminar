@@ -93,6 +93,19 @@ function containerKey(plan: WireValuePlan, out: string[] = []): string {
  * Fingerprints of every recursive record a plan mentions (each has a named public alias). Like
  * `unionsIn`, stops at a `ref`.
  */
+/** Every record a plan reaches, whether or not it recurs: a record with a name is declared by it. */
+export function recordsIn(plan: WireValuePlan, out = new Set<string>()): Set<string> {
+    if (plan.kind === 'ref') {
+        if (plan.target === 'record') out.add(plan.fingerprint);
+    } else if (plan.kind === 'record') {
+        out.add(plan.fingerprint);
+        plan.fields.forEach((field) => recordsIn(field.plan, out));
+    } else if (plan.kind === 'union')
+        for (const entry of plan.cases) entry.payload.forEach((item) => recordsIn(item, out));
+    else if (plan.kind === 'list') recordsIn(plan.element, out);
+    return out;
+}
+
 export function recursiveRecordsIn(plan: WireValuePlan, out = new Set<string>()): Set<string> {
     if (plan.kind === 'ref') {
         if (plan.target === 'record') out.add(plan.fingerprint);

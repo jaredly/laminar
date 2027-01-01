@@ -1,3 +1,4 @@
+// Hello world on the portable-cli platform.
 app { pf: platform "../portable-cli" }
 import pf.Console
 

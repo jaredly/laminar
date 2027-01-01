@@ -1,3 +1,4 @@
+// Library for the `lib-transitive` attempt: the module the application imports.
 import ./Inner
 
 type Outer = {}

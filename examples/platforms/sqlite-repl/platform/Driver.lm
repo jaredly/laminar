@@ -1,3 +1,4 @@
+// sqlite-repl platform: wraps each request in a transaction and turns its outcome into a reply.
 import sql.Db
 import Log
 import sql.Sql

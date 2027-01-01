@@ -1,3 +1,4 @@
+// demo-io platform: seeded pseudo-random numbers.
 type Random = {}
 impl Random {
     effect Draw

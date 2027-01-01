@@ -1,3 +1,4 @@
+// declarative-ui platform: the scheduler loop that owns the model, pumps input and runs jobs.
 import Browser
 import Channel
 import Clock

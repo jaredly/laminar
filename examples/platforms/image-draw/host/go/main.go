@@ -26,9 +26,9 @@ import (
 	"imagedraw/laminar_generated/bindings"
 )
 
-type rgb = bindings.Lm_e3b365e75d0f0ab84e665918972c8b8c0e59177c507d1427c3ec9a5150914011
+type rgb = bindings.Rgb
 type point = bindings.Lm_486ecee6cb8b71c75ba674ab974a6bdb3f94d607d74af8f01e9bde5b8ff94600
-type boundsError = bindings.LmE_c342f1a916144445b767507cdc79d9443a3b44feef70451a64ba53d224d646b8
+type boundsError = bindings.CanvasBoundsError
 
 // canvasToPNG encodes the canvas as a deterministic PNG: 8-bit RGBA, filter-0 rows and
 // uncompressed "stored" deflate blocks, so no compression library is needed and the C host can

@@ -139,15 +139,19 @@ function run(command: string, args: string[], cwd: string) {
 /** The Go type names of the unions and records a boundary declares, found by their cases. */
 function declaredTypes(source: string) {
     const unions = new Map<string, string>();
-    for (const match of source.matchAll(/\/\/ wire union ([0-9a-f]+)\n\/\/ cases: ([^\n]*)\n/g))
-        unions.set(match[2]!, `LmU_${match[1]}`);
+    for (const match of source.matchAll(
+        /\/\/ wire union [0-9a-f]+\n\/\/ cases: ([^\n]*)\ntype (\w+) struct/g,
+    ))
+        unions.set(match[1]!, match[2]!);
     const find = (cases: string): string => {
         const name = unions.get(cases);
         if (!name) throw Error(`No union with cases ${cases}`);
         return name;
     };
     const record = (fields: string): string => {
-        for (const match of source.matchAll(/type (Lm_[0-9a-f]+) struct \{\n([^}]*)\}/g))
+        for (const match of source.matchAll(
+            /\/\/ wire record [0-9a-f]+\ntype (\w+) struct \{\n([^}]*)\}/g,
+        ))
             if (
                 match[2]!
                     .trim()

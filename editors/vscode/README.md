@@ -15,7 +15,7 @@ bun install
 cd editors/vscode
 bun install
 bun run build
-code --new-window --extensionDevelopmentPath="$(pwd)" ../../examples/method-calls.lm
+code --new-window --extensionDevelopmentPath="$(pwd)" ../../examples/language/method-calls.lm
 ```
 
 The build bundles both the VS Code client and the shared stdio server. The desktop extension runs

@@ -1,0 +1,102 @@
+// renders the Mandelbrot set to mandelbrot.bmp: 24 bits per pixel, uncompressed.
+// run it with `bun cli/laminar.ts run examples/programs/mandelbrot.lm --target native`.
+// examples/programs/mandelbrot-comparison.c writes the same file by hand, for comparing performance.
+app { pf: platform "../platforms/demo-io" }
+import pf.Console
+import pf.File
+
+fn width() { 2050 }
+fn height() { 2020 }
+// how many steps a point gets before we call it part of the set
+fn limit() { 60 }
+
+fn headerBytes() { 54 }
+
+// a bmp row is padded out to a multiple of four bytes
+fn rowBytes() { (width() * 3) + ((4 - ((width() * 3) % 4)) % 4) }
+
+fn pixelBytes() { rowBytes() * height() }
+
+// stores n as `count` little-endian bytes, starting at `at`
+fn putLE(at, n, count, mut ~bytes) {
+    if count == 0 { () } else {
+        bytes[at] = (n % 256)
+        putLE(at + 1, (n - (n % 256)) / 256, count - 1, ~bytes)
+    }
+}
+
+fn header(mut ~bytes) {
+    bytes[0] = 66
+    bytes[1] = 77
+    putLE(2, headerBytes() + pixelBytes(), 4, ~bytes)
+    putLE(10, headerBytes(), 4, ~bytes)
+    putLE(14, 40, 4, ~bytes)
+    putLE(18, width(), 4, ~bytes)
+    putLE(22, height(), 4, ~bytes)
+    putLE(26, 1, 2, ~bytes)
+    putLE(28, 24, 2, ~bytes)
+    putLE(34, pixelBytes(), 4, ~bytes)
+    putLE(38, 2835, 4, ~bytes)
+    putLE(42, 2835, 4, ~bytes)
+}
+
+// how many steps z -> z*z + c takes to leave the circle of radius 2
+fn escape(cr, ci, zr, zi, n) {
+    if n >= limit() || zr * zr + zi * zi > 4.0 { n } else {
+        escape(cr, ci, zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + 1)
+    }
+}
+
+// (blue, green, red): points that never escape are black
+fn shade(n) {
+    if n >= limit() { (0, 0, 0) } else {
+        let t = Float.fromInt(n) / Float.fromInt(limit())
+        let u = 1 - t
+        (Float.round(8.5 * u * u * u * t * 255), Float.round(15 * u * u * t * t * 255), Float.round(9 * u * t * t * t * 255))
+    }
+}
+
+fn paint(x, y, mut ~bytes) {
+    let cr = Float.fromInt(x) * (3.0 / Float.fromInt(width())) - 2.1
+    let ci = 1.2 - Float.fromInt(y) * (2.4 / Float.fromInt(height()))
+    let (blue, green, red) = shade(escape(cr, ci, 0, 0, 0))
+    // bmp rows run bottom to top
+    let at = headerBytes() + (height() - 1 - y) * rowBytes() + x * 3
+    bytes[at] = dup(blue)
+    bytes[at + 1] = dup(green)
+    bytes[at + 2] := dup(red)
+}
+
+fn paintRow(x, y, mut ~bytes) {
+    if x >= width() { () } else {
+        paint(x, y, ~bytes)
+        paintRow(x + 1, y, ~bytes)
+    }
+}
+
+fn paintRows(y, mut ~bytes) {
+    if y >= height() { () } else {
+        paintRow(0, y, ~bytes)
+        paintRows(y + 1, ~bytes)
+    }
+}
+
+fn render() {
+    let mut bytes = Vector.array(headerBytes() + pixelBytes(), 0)
+    header(~bytes)
+    paintRows(0, ~bytes)
+    File.writeFile("mandelbrot.bmp", bytes)
+    Console.print("wrote mandelbrot.bmp, ${width()} x ${height()}")
+}
+
+// The platform accepts only its own errors, so the conversion, bounds and size errors are handled here.
+fn main() {
+    try {
+        render()
+    } catch {
+        IndexOutOfBounds(_) -> Console.print("render failed: index out of bounds")
+        IntConversion(_) -> Console.print("render failed: bad integer conversion")
+        InvalidArrayLength(_) -> Console.print("render failed: bad array length")
+        ResourceLimit(_) -> Console.print("render failed: resource limit")
+    }
+}

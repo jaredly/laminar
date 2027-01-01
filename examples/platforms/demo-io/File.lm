@@ -1,3 +1,4 @@
+// demo-io platform: reading and writing files.
 import Console
 
 type File = {}

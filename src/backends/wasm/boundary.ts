@@ -361,7 +361,7 @@ export function planWasmBoundary(
         options.optimization,
         options.optimizationMemo,
     );
-    const wires = new WirePlans(boundary.wireTypes);
+    const wires = new WirePlans(boundary.wireTypes, boundary.sourceNames);
     const wireBuild: WasmWireBuild = { concrete, wires, definitions: [], keys: new Map() };
 
     const entries: WasmBoundaryEntry[] = boundary.roots.map((root, index) => {

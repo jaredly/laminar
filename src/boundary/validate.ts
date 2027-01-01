@@ -24,6 +24,7 @@ import {
     type SignatureRole,
     type TransferPolicy,
 } from './transfer.ts';
+import { collectSourceNames } from './source-names.ts';
 import type {
     BoundaryDiagnostic,
     BoundaryLanguagePolicy,
@@ -731,6 +732,9 @@ export function validateBoundary(
     }
 
     const targetValue = target!;
+    const sourceNames = referenceInterface
+        ? { types: new Map(), errors: new Map() }
+        : collectSourceNames(program, transferPolicy, wireTypes, [...errors.values()]);
     const abiFingerprintValue = abiFingerprint({
         profile: spec.profile,
         target: targetValue,
@@ -750,6 +754,7 @@ export function validateBoundary(
             roots,
             operations,
             wireTypes,
+            sourceNames,
             bindings,
             profile: spec.profile,
             target: targetValue,

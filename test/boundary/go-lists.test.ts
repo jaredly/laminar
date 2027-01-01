@@ -165,12 +165,16 @@ function run(command: string, args: string[], cwd: string) {
 /** The Go type names the host needs, read from the generated bindings. */
 function declaredTypes(source: string) {
     const unions = new Map<string, string>();
-    for (const match of source.matchAll(/\/\/ wire union ([0-9a-f]+)\n\/\/ cases: ([^\n]*)\n/g))
-        unions.set(match[2]!, `LmU_${match[1]}`);
+    for (const match of source.matchAll(
+        /\/\/ wire union [0-9a-f]+\n\/\/ cases: ([^\n]*)\ntype (\w+) struct/g,
+    ))
+        unions.set(match[1]!, match[2]!);
     const found = unions.get('1=Found, 2=Missing');
     if (!found) throw Error('No Found/Missing union');
     let row: string | undefined;
-    for (const match of source.matchAll(/type (Lm_[0-9a-f]+) struct \{\n([^}]*)\}/g))
+    for (const match of source.matchAll(
+        /\/\/ wire record [0-9a-f]+\ntype (\w+) struct \{\n([^}]*)\}/g,
+    ))
         if (
             match[2]!
                 .trim()

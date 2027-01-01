@@ -1,1 +1,2 @@
+// Probe platform: the one-node view it presents.
 type DomTree = [Counter(Int)]

@@ -1,0 +1,15 @@
+// Recursion over a borrowed list: `bump` increments every element in place.
+fn bump(mut ~xs) {
+    match ~xs {
+        [] -> ()
+        [head, ...tail] -> {
+            head = head + 1
+            bump(~tail)
+        }
+    }
+}
+{
+    let mut x = [1,2,3]
+    bump(~x)
+    x
+}

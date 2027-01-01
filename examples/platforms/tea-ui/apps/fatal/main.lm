@@ -1,12 +1,11 @@
+// The counter plus `Boom`, whose update evaluates a deliberate type error. It only builds with
+// `--type-errors defer`: the error is a trap when reached, nothing catches it, and the entry ends
+// as an unexpected failure. The host keeps the model it had and later entries run normally.
 app { pf: platform "../../platform" }
 import ./Model
 import ./Msg
 import pf.Node
 import pf.Ui
-
-// The counter plus `Boom`, whose update evaluates a deliberate type error. It only builds with
-// `--type-errors defer`: the error is a trap when reached, nothing catches it, and the entry ends
-// as an unexpected failure. The host keeps the model it had and later entries run normally.
 
 init :: () ={![]}> Model
 fn init() { Model.{count: 0} }

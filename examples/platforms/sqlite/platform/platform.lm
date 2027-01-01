@@ -1,3 +1,4 @@
+// The sqlite platform: a command-line program with one database.
 platform "local:sqlite"
 uses { sql: "../../sqlite-core/platform" [Sql, Db, Stmt, Value, Query] }
 requires {

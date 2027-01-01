@@ -1,3 +1,4 @@
+// game-2d platform: holds the application's state and advances it one frame at a time.
 import Draw
 import Input
 

@@ -1,3 +1,4 @@
+// Library for the `control-reexport` case: returns a platform operation.
 import pf.Fs
 
 type Lib = {}

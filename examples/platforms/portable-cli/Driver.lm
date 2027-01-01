@@ -1,3 +1,4 @@
+// portable-cli platform: runs the application and turns an output failure into an exit code.
 import Console
 
 type Driver = {}

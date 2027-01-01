@@ -1,3 +1,4 @@
+// async-cli platform: runs the application's entry and turns unhandled errors into exit codes.
 import Console
 import Channel
 import Clock

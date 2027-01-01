@@ -53,7 +53,7 @@ type client struct {
 	outbox chan string
 	// Messages from the peer, closed when there will be no more. A reader of its own lets a
 	// cancelled `receive` give up without touching the connection.
-	incoming chan bindings.LmSocketReceiveResult
+	incoming chan bindings.SocketIncoming
 	room     string // guarded by server.hub.mu
 }
 
@@ -78,7 +78,7 @@ func (c *client) SocketReceive(ctx context.Context) bindings.LmSocketReceiveOutc
 	select {
 	case message, open := <-c.incoming:
 		if !open {
-			message = bindings.LmSocketReceiveResult_Closed()
+			message = bindings.SocketIncoming_Closed()
 		}
 		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: message}
 	case <-ctx.Done():
@@ -98,7 +98,7 @@ func (c *client) read() {
 			c.conn.Close(websocket.StatusUnsupportedData, "text messages only")
 			return
 		}
-		message := bindings.LmSocketReceiveResult_Message(string(data))
+		message := bindings.SocketIncoming_Message(string(data))
 		select {
 		case c.incoming <- message:
 		case <-c.ctx.Done():
@@ -206,7 +206,7 @@ func (s *server) serveSocket(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(s.ctx)
 	c := &client{server: s, conn: conn, ctx: ctx, cancel: cancel, outbox: make(chan string, outboxSize),
-		incoming: make(chan bindings.LmSocketReceiveResult)}
+		incoming: make(chan bindings.SocketIncoming)}
 	written := make(chan struct{})
 	go c.write(written)
 	go c.read()

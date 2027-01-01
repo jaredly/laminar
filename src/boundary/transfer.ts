@@ -1167,6 +1167,34 @@ function resolveErrors(
 }
 
 /**
+ * The wire graph and id of one declared type on its own, or `undefined` when the type cannot
+ * cross. It is how a source alias finds the wire type it names, so it reports nothing.
+ */
+export function resolveDeclaredType(
+    program: CheckedProgram,
+    type: SemanticType,
+    policy: TransferPolicy,
+): { graph: WireTypeGraph; id: WireTypeId } | undefined {
+    const diagnostics: BoundaryDiagnostic[] = [];
+    const builder = new WireGraphBuilder();
+    const id = resolveValue(
+        type,
+        ['alias'],
+        { id: 'alias', role: 'wrapper' },
+        new Map((program.nominalTypes ?? []).map((entry) => [entry.name, entry] as const)),
+        program.imports,
+        policy,
+        builder,
+        { open: [], variance: 'result' },
+        false,
+        diagnostics,
+    );
+    if (id === undefined || diagnostics.length) return undefined;
+    const { graph, remap } = builder.finish();
+    return { graph, id: remap(id) };
+}
+
+/**
  * Validate a checked function signature for the transfer subset. Both hosted
  * operations and exported wrappers use this; only the needs diagnostic differs.
  */

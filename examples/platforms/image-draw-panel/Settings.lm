@@ -1,3 +1,4 @@
+// The panel's config. Its derived schema becomes the playground's form.
 import ./Mode
 import pf.Rgb
 

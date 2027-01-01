@@ -98,7 +98,7 @@ conversions, which are natives.
 For example, `Int.parse("-42")` is `Option.Some(-42)`, `U8.parse("256")` is `Option.None`,
 `U32.parseHex("DEADbeef")` is `Option.Some(3735928559)`, `Float.parse("2.5e-3")` is `Option.Some(0.0025)`
 and `Float.toString(0.1 + 0.2)` is `"0.30000000000000004"`. The runnable example is
-[`examples/number-text.lm`](../examples/number-text.lm).
+[`examples/language/number-text.lm`](../examples/language/number-text.lm).
 
 Parsing:
 

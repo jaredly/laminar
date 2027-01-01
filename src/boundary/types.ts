@@ -684,6 +684,27 @@ export type ValidatedWrapper = {
 
 const VALIDATED_BOUNDARY_BRAND: unique symbol = Symbol('ValidatedBoundary');
 
+/** A source declaration that names a wire type or a checked-error row. */
+export type SourceName = {
+    /** Qualified source name, `Module.Name`. */
+    readonly name: string;
+    /** The source that declares it (empty for the prelude). Only tells colliding names apart. */
+    readonly sourceId: string;
+    readonly declaration: 'nominal' | 'alias';
+};
+
+/**
+ * The source names of the boundary's types. Every list is nonempty and its first entry is the
+ * canonical name (a nominal declaration if there is one, else the first qualified name); the rest
+ * are other source names of the same shape. Presentation only: no fingerprint depends on them.
+ */
+export type BoundarySourceNames = {
+    /** By the wire fingerprint of a record or union. */
+    readonly types: ReadonlyMap<string, readonly SourceName[]>;
+    /** By the fingerprint of a checked-error row (`errorRowFingerprint`). */
+    readonly errors: ReadonlyMap<string, readonly SourceName[]>;
+};
+
 /**
  * The opaque result of validation. The private brand means only `validateBoundary` can create
  * one; consumers cannot assemble a boundary that skipped the checks.
@@ -694,6 +715,8 @@ export type ValidatedBoundary = {
     readonly roots: readonly ValidatedWrapper[];
     readonly operations: readonly ValidatedOperation[];
     readonly wireTypes: WireTypeGraph;
+    /** Empty for the reference interface, which names its declarations itself. */
+    readonly sourceNames: BoundarySourceNames;
     readonly bindings: ResolvedBindings;
     readonly profile: BoundaryProfile;
     readonly target: TargetConfig;

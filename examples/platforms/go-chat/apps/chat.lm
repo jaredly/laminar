@@ -1,3 +1,6 @@
+// A chat server with accounts and rooms. One WebSocket message is one JSON `Command` from the
+// client or one `Event` from the server (see Command.lm and Event.lm). The built-in `Json`
+// module and the typed schema JSON codec handle the wire text.
 app { pf: platform "../platform" }
 import ./Command
 import ./Event
@@ -7,10 +10,6 @@ import pf.Log
 import pf.Password
 import pf.Rooms
 import pf.Socket
-
-// A chat server with accounts and rooms. One WebSocket message is one JSON `Command` from the
-// client or one `Event` from the server (see Command.lm and Event.lm). The built-in `Json`
-// module and the typed schema JSON codec handle the wire text.
 
 // What this connection has proven so far. It is only ever held by this connection's own loop.
 alias State = [

@@ -1,6 +1,6 @@
+// Control: a library may re-export a platform operation; callers inherit its effect.
 app { pf: platform "../../platform" }
 import pf.Console
 import ./Lib
 
-// Control: a library may re-export a platform operation; callers inherit its effect.
 fn main() { Console.line(Lib.harmless()("/etc/hostname")) }

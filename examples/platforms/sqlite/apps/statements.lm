@@ -1,12 +1,11 @@
+// Statement lifetimes: each ownership-taking lens finalizes its statement when its scope
+// ends. Statements nest and interleave on one database, which stays usable while they are
+// open. A checked failure finalizes every statement on the way out.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
 import pf.Sql
 import pf.Stmt
-
-// Statement lifetimes: each ownership-taking lens finalizes its statement when its scope
-// ends. Statements nest and interleave on one database, which stays usable while they are
-// open. A checked failure finalizes every statement on the way out.
 
 fn describe(err) {
     match err {

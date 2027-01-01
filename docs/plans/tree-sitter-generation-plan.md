@@ -1163,7 +1163,7 @@ After:
 
 The old first task ran with no file, and `laminar test` requires one. The old second task passed
 `--`, `--test-name-filter=`, which the CLI does not take. Checked with the CLI:
-`laminar test examples/flow.lm --filter "nested lens"` runs one test and passes. The test name comes
+`laminar test examples/language/flow.lm --filter "nested lens"` runs one test and passes. The test name comes
 from `ZED_CUSTOM_name`, which Zed documents as the form for non-`run` captures. Zed's documentation
 does not show a worked example, so this was not seen in Zed.
 
@@ -1181,7 +1181,7 @@ does not show a worked example, so this was not seen in Zed.
   rejects. Eleven strictly rejected files parse cleanly, which the design allows (over-acceptance).
 - Queries: each of the 8 files loads with `tree-sitter query` against a real file. A query with an
   unknown node name fails the same check. The eight `zed-gleam` copies are byte-identical to the grammar's.
-- Runnables: `tree-sitter query runnables.scm examples/flow.lm` gives `run` and `name` captures with the
+- Runnables: `tree-sitter query runnables.scm examples/language/flow.lm` gives `run` and `name` captures with the
   test names (`inc`, `nested lens`, `incfst`, `idf`).
 - Rust: `cargo check` and `cargo test` pass in the clone (the doc test parses Laminar source).
 - Python: `binding.c` and `__init__.py` compile, and the paths `setup.py` names exist after the rename.

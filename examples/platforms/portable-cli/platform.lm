@@ -1,3 +1,4 @@
+// The smallest platform that builds for every backend: line output.
 platform "local:portable-cli"
 requires { main :: () ={Console.OutputError, !Console.Stdout}> () }
 exposes [Console, Driver]

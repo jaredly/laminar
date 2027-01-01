@@ -107,7 +107,7 @@ test('final review artifacts and program-only metrics reproduce from the CLI', (
     const artifacts = captureReviewArtifacts();
     for (const { name, code } of artifacts)
         expect(code).toBe(
-            readFileSync(join(import.meta.dir, `../../examples/${name}.lm.ts`), 'utf8'),
+            readFileSync(join(import.meta.dir, `../../examples/emitted/${name}.lm.ts`), 'utf8'),
         );
     expect(reviewMetrics(artifacts)).toEqual(
         JSON.parse(readFileSync(join(import.meta.dir, 'stage7-metrics.json'), 'utf8')),

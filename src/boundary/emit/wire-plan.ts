@@ -7,6 +7,7 @@ import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
 import { listContainerKey } from '../types.ts';
 import type {
+    BoundarySourceNames,
     ErrorRow,
     ListContainers,
     ValidatedBoundary,
@@ -27,11 +28,12 @@ import type {
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import {
+    cDeclaredType,
     cUnionNames,
     encodeCaseIdentifier,
-    goRecordTypeName,
+    goDeclaredType,
     goUnionNames,
-    goUnionTypeName,
+    type ClaimedTypeNames,
     tsUnionNames,
 } from '@/src/backend/boundary-wire.ts';
 
@@ -138,7 +140,10 @@ export class WirePlans {
      */
     private readonly definitions = new Map<string, WireRecordPlan | WireUnionPlan>();
     private readonly pending: PendingDefinition[] = [];
-    constructor(private readonly graph: ValidatedBoundary['wireTypes']) {
+    constructor(
+        private readonly graph: ValidatedBoundary['wireTypes'],
+        readonly sourceNames?: BoundarySourceNames,
+    ) {
         // A copy plan cannot describe the reference interface's shapes (tuples, vectors, opaque
         // nominals, functions); `planReferenceBoundary` is the plan for an ABI 3 boundary.
         for (const node of graph.nodes.values())
@@ -198,6 +203,8 @@ export class WirePlans {
         if (cached && (site === undefined || !positional(cached))) return cached;
         const recursive = this.graph.cyclic.has(id);
         const inside = recursive && this.isNominal(id) ? new Set([...open, id]) : open;
+        const sourceNames = this.sourceNames?.types.get(fingerprint);
+        const named = sourceNames ? { sourceNames } : {};
         const child = (...segments: string[]): PlanSite | undefined =>
             site && { path: [...site.path, ...segments], containers: site.containers };
         let value: WireValuePlan;
@@ -215,6 +222,7 @@ export class WirePlans {
             value = {
                 kind: 'union',
                 fingerprint,
+                ...named,
                 ...(recursive ? { recursive: true as const } : {}),
                 cases: node.shape.cases.map((entry) => ({
                     name: entry.name,
@@ -255,6 +263,7 @@ export class WirePlans {
             value = {
                 kind: 'record',
                 fingerprint,
+                ...named,
                 ...(recursive ? { recursive: true as const } : {}),
                 ...(node.shape.tag === 'record' && node.shape.nominalId !== undefined
                     ? { nominal: node.shape.nominalId }
@@ -336,17 +345,20 @@ export class WirePlans {
     }
 }
 
-const errorFingerprint = (cases: readonly BoundaryErrorCasePlan[]): string =>
+/** The identity of a checked-error row: its cases and the wire types of their payloads. */
+export const errorRowFingerprint = (
+    cases: readonly {
+        readonly name: string;
+        readonly discriminator: number;
+        readonly payload: readonly { readonly kind: string; readonly fingerprint: string }[];
+    }[],
+): string =>
     stableHash(
         canonicalJson({
             cases: cases.map((entry) => ({
                 name: entry.name,
                 discriminator: entry.discriminator,
-                payload: entry.payload.map((payload) =>
-                    payload.kind === 'record'
-                        ? { kind: 'record', fingerprint: payload.fingerprint }
-                        : { kind: payload.kind, fingerprint: payload.fingerprint },
-                ),
+                payload: entry.payload.map(({ kind, fingerprint }) => ({ kind, fingerprint })),
             })),
         }),
     );
@@ -370,7 +382,9 @@ function errorPlan(
             }),
         ),
     }));
-    return { fingerprint: errorFingerprint(cases), cases };
+    const fingerprint = errorRowFingerprint(cases);
+    const sourceNames = wires.sourceNames?.errors.get(fingerprint);
+    return { fingerprint, cases, ...(sourceNames ? { sourceNames } : {}) };
 }
 
 export function signaturePlan(
@@ -409,7 +423,7 @@ export const goPascal = (suffix: string): string =>
         .map((part) => part[0]!.toUpperCase() + part.slice(1))
         .join('');
 
-export const goWireType = (plan: WireValuePlan): string => {
+export const goWireType = (plan: WireValuePlan, names?: ClaimedTypeNames): string => {
     switch (plan.kind) {
         case 'unit':
             return 'struct{}';
@@ -432,23 +446,50 @@ export const goWireType = (plan: WireValuePlan): string => {
         case 'resource':
             return 'uint64';
         case 'record':
-            return goRecordTypeName(plan.fingerprint);
         case 'union':
-            return goUnionNames(plan).type;
+            return goDeclaredType(names, plan.kind, plan.fingerprint);
         case 'ref':
-            return plan.target === 'union'
-                ? goUnionTypeName(plan.fingerprint)
-                : goRecordTypeName(plan.fingerprint);
+            return goDeclaredType(names, plan.target, plan.fingerprint);
         case 'list':
-            return `[]${goWireType(plan.element)}`;
+            return `[]${goWireType(plan.element, names)}`;
     }
 };
 
-export const goErrorType = (plan: BoundaryErrorPlan): string =>
-    plan.cases.length ? `LmE_${plan.fingerprint}` : 'struct{}';
+export const goErrorType = (plan: BoundaryErrorPlan, names?: ClaimedTypeNames): string =>
+    plan.cases.length ? goDeclaredType(names, 'error', plan.fingerprint) : 'struct{}';
 
-export const cErrorType = (plan: BoundaryErrorPlan): string | null =>
-    plan.cases.length ? `lm_e_${plan.fingerprint}` : null;
+/** The C spelling of a wire value: `lm_view` for strings and bytes, records and unions by name. */
+export const cWireType = (plan: WireValuePlan, names?: ClaimedTypeNames): string => {
+    switch (plan.kind) {
+        case 'unit':
+        case 'bool':
+        case 'u8':
+            return 'uint8_t';
+        case 'u32':
+            return 'uint32_t';
+        case 'int':
+            return 'int64_t';
+        case 'u64':
+            return 'uint64_t';
+        case 'float':
+            return 'double';
+        case 'string':
+        case 'bytes':
+            return 'lm_view';
+        case 'resource':
+            return 'uint64_t';
+        case 'record':
+        case 'union':
+            return cDeclaredType(names, plan.kind, plan.fingerprint);
+        case 'ref':
+            return cDeclaredType(names, plan.target, plan.fingerprint);
+        case 'list':
+            return `lm_l_${plan.fingerprint}`;
+    }
+};
+
+export const cErrorType = (plan: BoundaryErrorPlan, names?: ClaimedTypeNames): string | null =>
+    plan.cases.length ? cDeclaredType(names, 'error', plan.fingerprint) : null;
 
 /** A signature position whose wire value is directly a union. */
 export type AliasSite = {

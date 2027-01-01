@@ -1,12 +1,11 @@
+// Parameter counting and binding shapes. The ts-node adapter cannot ask the engine for the
+// parameter count and scans the SQL text instead; this corpus pins that scan to the C adapter's
+// real answer on every shape below.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
 import pf.Sql
 import pf.Stmt
-
-// Parameter counting and binding shapes. The ts-node adapter cannot ask the engine for the
-// parameter count and scans the SQL text instead; this corpus pins that scan to the C adapter's
-// real answer on every shape below.
 
 fn count(mut ~db, sql) {
     try {

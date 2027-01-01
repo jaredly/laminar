@@ -1,5 +1,5 @@
+// Attempt: a dependency imports through a package alias nobody granted.
 app { pf: platform "../../platform" }
 import ./Lib
 
-// Attempt: a dependency imports through a package alias nobody granted.
 fn main() { Lib.hello() }

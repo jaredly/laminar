@@ -1,1 +1,2 @@
+// The editable list's state: rows with stable ids.
 type Model = {rows: List({id: Int, value: String})}

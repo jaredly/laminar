@@ -1,13 +1,12 @@
-app { pf: platform "../platform" }
-import pf.Console
-import pf.Db
-import pf.Sql
-
 // Abort inside a transaction. The type error below is only reported when the program is built
 // with `--type-errors defer` (the default for `run`); when it is reached it is an uncatchable
 // trap: no Laminar cleanup runs, the run ends as an unexpected failure (exit 70) and the host
 // rolls the open transaction back when it closes the database. Run it against a file database
 // (the first argument) and then run `bank-verify.lm` on the same file to see what survived.
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Sql
 
 main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(mut ~db) {

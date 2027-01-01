@@ -158,7 +158,7 @@ it('the checker sends the checked program only for a document that will run', ()
     const server = checker.handle({
         kind: 'check',
         source: 'fn main() { 1 }',
-        path: '/playground/examples/server.lm',
+        path: '/playground/examples/servers/server.lm',
         accepted: [],
     });
     if (server.kind === 'prepared') expect(server.checked).toBeUndefined();

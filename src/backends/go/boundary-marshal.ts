@@ -4,12 +4,14 @@ import type {
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import {
+    goDeclaredType,
     goUnionNames,
-    goUnionTypeName,
+    type ClaimedTypeNames,
     LM_WIRE_MAX_DEPTH,
     mapConcreteCase,
     wireDeep,
 } from '@/src/backend/boundary-wire.ts';
+import { goErrorType, goWireType } from '@/src/boundary/emit/wire-plan.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { goText } from './lower/code.ts';
 import { failureType, hotName } from './lower/hot.ts';
@@ -44,44 +46,9 @@ type Conversion = {
     body: Statement[];
 };
 
-function goWireType(plan: WireValuePlan): string {
-    switch (plan.kind) {
-        case 'unit':
-            return 'struct{}';
-        case 'bool':
-            return 'bool';
-        case 'u8':
-            return 'uint8';
-        case 'u32':
-            return 'uint32';
-        case 'int':
-            return 'int64';
-        case 'u64':
-            return 'uint64';
-        case 'float':
-            return 'float64';
-        case 'string':
-            return 'string';
-        case 'bytes':
-            return '[]byte';
-        case 'resource':
-            return 'uint64';
-        case 'record':
-            return `Lm_${plan.fingerprint}`;
-        case 'union':
-            return goUnionTypeName(plan.fingerprint);
-        case 'ref':
-            return plan.target === 'union'
-                ? goUnionTypeName(plan.fingerprint)
-                : `Lm_${plan.fingerprint}`;
-        case 'list':
-            return `[]${goWireType(plan.element)}`;
-    }
-}
-
 const goWireField = (plan: { hex: string }): string => `F_${plan.hex}`;
 
-function goZeroWire(plan: WireValuePlan): string {
+function goZeroWire(plan: WireValuePlan, names: ClaimedTypeNames): string {
     switch (plan.kind) {
         case 'unit':
             return 'struct{}{}';
@@ -94,7 +61,7 @@ function goZeroWire(plan: WireValuePlan): string {
             return 'nil';
         case 'record':
         case 'union':
-            return `${goWireType(plan)}{}`;
+            return `${goWireType(plan, names)}{}`;
         case 'ref':
             return 'nil';
         default:
@@ -166,7 +133,7 @@ function refHelper(
         helper,
         () => {
             const concrete = type(layoutId);
-            const wire = goWireType(plan);
+            const wire = goWireType(plan, marshal.boundary.typeNames);
             const signature =
                 direction === 'in'
                     ? `func ${helper}(value *${wire}, depth int) (${concrete}, bool)`
@@ -220,7 +187,7 @@ function wireHelper(
         helper,
         () => {
             const concrete = type(layoutId);
-            const wire = goWireType(plan);
+            const wire = goWireType(plan, marshal.boundary.typeNames);
             // A plan that involves recursion also takes the depth reached so far (a `ref` hop is one
             // level deeper); every other helper keeps its signature.
             const dp = wireDeep(plan) ? ', depth int' : '';
@@ -235,7 +202,7 @@ function wireHelper(
                 body.push({
                     head: `if depth >= ${use('lmWireMaxDepth')}`,
                     body: [
-                        `return ${direction === 'in' ? zero(layoutId) : goZeroWire(plan)}, false`,
+                        `return ${direction === 'in' ? zero(layoutId) : goZeroWire(plan, marshal.boundary.typeNames)}, false`,
                     ],
                 });
             convert(low, marshal, plan, { layoutId, direction, concrete, wire, body });
@@ -484,8 +451,11 @@ function convertUnion(
     const { tagValue, type } = low.names;
     if (layout(layoutId).kind !== 'union')
         return unsupported('A wire union needs a concrete union layout');
-    const names = goUnionNames(plan);
-    const fail = `return ${direction === 'in' ? low.code.zero(layoutId) : goZeroWire(plan)}, false`;
+    const names = goUnionNames(
+        plan,
+        goDeclaredType(marshal.boundary.typeNames, 'union', plan.fingerprint),
+    );
+    const fail = `return ${direction === 'in' ? low.code.zero(layoutId) : goZeroWire(plan, marshal.boundary.typeNames)}, false`;
     plan.cases.forEach((entry, caseIndex) => {
         const wireCase = names.cases[caseIndex]!;
         const mapped =
@@ -606,10 +576,12 @@ function convertWrapped(
         }
     } else {
         const value0 = wireVar(marshal, 'payload');
-        body.push(`if value.tag != ${tag} { return ${goZeroWire(plan)}, false }`);
+        body.push(
+            `if value.tag != ${tag} { return ${goZeroWire(plan, marshal.boundary.typeNames)}, false }`,
+        );
         if (boxed) {
             body.push(
-                `if value.v0 == nil { return ${goZeroWire(plan)}, false }`,
+                `if value.v0 == nil { return ${goZeroWire(plan, marshal.boundary.typeNames)}, false }`,
                 `${value0} := *value.v0`,
             );
         } else {
@@ -958,7 +930,8 @@ function exportError(
     body: Statement[],
 ): void {
     const alias = entry.outcomeAlias;
-    const { cases, fingerprint } = entry.signature.errors;
+    const { errors } = entry.signature;
+    const { cases } = errors;
     const err = wireVar(marshal, 'error');
     const failed = wireVar(marshal, 'failed');
     body.push(`${result}, ${err}, ${failed} := ${call}`);
@@ -966,7 +939,7 @@ function exportError(
     const ok = wireVar(marshal, 'ok');
     body.push(
         `if ${failed} {`,
-        `\tvar ${wireErr} LmE_${fingerprint}`,
+        `\tvar ${wireErr} ${goErrorType(errors, marshal.boundary.typeNames)}`,
         ...(cases.some((casePlan) => casePlan.payload.length > 0) ? [`\tvar ${ok} bool`] : []),
         `\tswitch ${err}.tag {`,
     );
