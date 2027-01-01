@@ -1324,6 +1324,7 @@ export function lowerTypedUnit(
             loans: new Set(),
         };
         given = new Map();
+        const key = n.key ? pattern(n.key) : undefined;
         const element = pattern(n.pat);
         pass(n, body);
         body.result = unitValue(body, n).id;
@@ -1338,8 +1339,10 @@ export function lowerTypedUnit(
         if (n.pat.type === 'lens') {
             const loan = loanAt(n);
             walkedLoans.add(loan.id).add(loanAt(n.source).id);
-            lensParameters.unshift({ place: loan.place, pattern: element, as: visit.args[0]! });
+            const as = visit.args[key ? 1 : 0]!;
+            lensParameters.unshift({ place: loan.place, pattern: element, as });
         } else body.cleanup.push(...drops(element));
+        if (key) body.cleanup.push(...drops(key));
         for (const { place, as } of [...lensParameters].reverse())
             if (as.tag === 'flow')
                 body.cleanup.push({ kind: 'restored', slot: { place, path: [] }, type: as.write });
@@ -1355,6 +1358,7 @@ export function lowerTypedUnit(
             type: visit,
             captures: captures.map(({ place, from }) => ({ place, type: from.type })),
             parameters: [
+                ...(key ? [{ pattern: key }] : []),
                 ...(n.pat.type === 'lens' ? [] : [{ pattern: element }]),
                 ...lensParameters.map((p) => ({ pattern: p.pattern, lensPlace: p.place })),
             ],
@@ -1439,6 +1443,13 @@ export function lowerTypedUnit(
             pass(n, into);
             into.cleanup.push(...drops(bound));
         };
+        /** Bind the key of a `for k, x`, ahead of the element, to what `value` gives. */
+        const keyOn = (into: IRBlock, value: () => IRValue): void => {
+            if (!n.key) return;
+            const bound = pattern(n.key);
+            bind(into, n, value(), bound);
+            into.cleanup.push(...drops(bound));
+        };
         /** Run the body with the lens `value` as what the header binds. */
         const lendOn = (into: IRBlock, value: IRValue): void => {
             const view = loanAt(n);
@@ -1446,6 +1457,22 @@ export function lowerTypedUnit(
             pass(n, into);
             into.cleanup.push({ kind: 'release', loan: view.id });
         };
+        // A vector is counted through, and a list only where its header binds the index.
+        const counter = newPlace('loop-counter');
+        const literal = (into: IRBlock, value: bigint): IRValue =>
+            emit(into, n, { op: 'constant', value: encodeInt(value) }, irPlain(int));
+        const copy = specialize(nativeDefinition('dup'), [int]);
+        const read = (into: IRBlock, slot: SlotRef): IRValue =>
+            emit(into, n, { op: 'scalar-read', slot, copy }, irPlain(int));
+        const startCounting = () =>
+            bind(setup, n, literal(setup, 0n), { kind: 'bind', slot: counter, type: int });
+        const count = (into: IRBlock) =>
+            put(
+                into,
+                counter,
+                native(into, '+', [read(into, counter), literal(into, 1n)], irPlain(int), int),
+                int,
+            );
         /** The source of a loop that does not name its type has a variable for one. */
         const type = irCon(builtIn, ...(builtIn === 'Range' ? [] : [element]));
         /** Set up what the loop goes over, giving how a pass gets at it, whole. */
@@ -1479,14 +1506,20 @@ export function lowerTypedUnit(
 
         if (builtIn === 'List') {
             const list = hold(source);
+            if (n.key) {
+                startCounting();
+                setup.cleanup.push({ kind: 'drop-place', slot: counter });
+            }
             if (mode !== 'owned') {
                 if (mode === 'shared') madeShared.push(list.slot.place);
                 const lensed = lensOf(element);
                 const item: IRValue = { id: `${e.id}/v${next++}`, type: lensed };
                 types.set(item.id, lensed);
                 const whole = list.lens(setup);
+                keyOn(body, () => read(body, counter));
                 if (lent) lendOn(body, item);
                 else passOn(body, shareOf(n, item, element, body));
+                if (n.key) count(body);
                 answer(body, true);
                 return run(body, { list: whole.id, element: item });
             }
@@ -1500,8 +1533,10 @@ export function lowerTypedUnit(
             const first = pattern(n.pat);
             const after = emit(body, n, { op: 'move', slot: rest }, irPlain(type));
             put(body, list.slot, after, irUnit());
+            keyOn(body, () => read(body, counter));
             pass(n, body);
             body.cleanup.push(...drops(first), { kind: 'drop-place', slot: rest });
+            if (n.key) count(body);
             answer(body, true);
             const nothing = emit(
                 stop,
@@ -1535,13 +1570,7 @@ export function lowerTypedUnit(
         }
 
         // The others count from one bound to another.
-        const counter = newPlace('loop-counter');
         const limit = newPlace('loop-limit');
-        const literal = (into: IRBlock, value: bigint): IRValue =>
-            emit(into, n, { op: 'constant', value: encodeInt(value) }, irPlain(int));
-        const copy = specialize(nativeDefinition('dup'), [int]);
-        const read = (into: IRBlock, slot: SlotRef): IRValue =>
-            emit(into, n, { op: 'scalar-read', slot, copy }, irPlain(int));
         if (builtIn === 'Range') {
             const [bounds] =
                 nominalCase(imports, type as SemanticType & { tag: 'con' }, builtIn) ??
@@ -1571,7 +1600,7 @@ export function lowerTypedUnit(
             );
             // Nothing writes a shared vector, so the lenses of it that a pass takes only read.
             if (mode === 'shared') madeShared.push(vector.slot.place);
-            bind(setup, n, literal(setup, 0n), { kind: 'bind', slot: counter, type: int });
+            startCounting();
             const size = specialize(nativeDefinition('size'), [element]);
             const callee = emit(setup, n, { op: 'global', instance: size }, irPlain(size.type));
             const length = emit(
@@ -1587,6 +1616,8 @@ export function lowerTypedUnit(
                     replaceability ?? irCon(replaceable === false ? FIXED_NAME : REPLACEABLE_NAME)
                 );
             };
+            // The counter is the index, also of an element taken from the reversed vector.
+            keyOn(body, () => read(body, counter));
             if (mode === 'owned') {
                 const whole = vector.lens(body);
                 const pop = specialize(nativeDefinition('[:pop:]'), [element, replaceable(whole)]);
@@ -1621,12 +1652,7 @@ export function lowerTypedUnit(
                 else passOn(body, shareOf(n, item, element, body));
             }
         }
-        put(
-            body,
-            counter,
-            native(body, '+', [read(body, counter), literal(body, 1n)], irPlain(int), int),
-            int,
-        );
+        count(body);
         const test = block(n);
         const stop = block(n);
         answer(body, true);
@@ -1955,7 +1981,6 @@ export function lowerTypedUnit(
             case 'index':
                 return fail('Vector syntax is expanded before lowering', n);
             case 'for':
-                if (n.key) return fail('Keyed loops are not lowered', n);
                 return forLoop(n, b);
             case 'case': {
                 if (n.value.type === 'lens')

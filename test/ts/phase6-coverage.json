@@ -2078,8 +2078,29 @@
         ],
         "deferred": {}
     },
+    "for-loop-samples.ts:keyedLoopSamples": {
+        "claimed": [
+            "keyed shared loops over a vector and a list",
+            "keyed move loops, whose index is the one before the vector is reversed",
+            "keyed lens loops, which read and write a vector, a list and a slice",
+            "keyed loops whose elements are taken apart, and whose index a pass keeps",
+            "a throw part way through a keyed list move loop, and an empty one"
+        ],
+        "deferred": {}
+    },
+    "for-loop-samples.ts:keyedWalkerSamples": {
+        "claimed": [
+            "keyed loops in every mode over a type with keys of its own",
+            "keyed loops in a function with no signature, over a type with keys of its own",
+            "a key that is a tuple, beside one that is ignored"
+        ],
+        "deferred": {}
+    },
     "for-loop-samples.ts:walkerSamples": {
         "claimed": [
+            "keyed loops in every mode over a type with keys of its own",
+            "keyed loops in a function with no signature, over a type with keys of its own",
+            "a key that is a tuple, beside one that is ignored",
             "lenses on the elements of a vector in a record, by index",
             "two lists that each call exchanges",
             "a walker given a new value for each element, with text in it",
@@ -2133,6 +2154,11 @@
     },
     "for-loop-samples.ts:builtInLoopSamples": {
         "claimed": [
+            "keyed shared loops over a vector and a list",
+            "keyed move loops, whose index is the one before the vector is reversed",
+            "keyed lens loops, which read and write a vector, a list and a slice",
+            "keyed loops whose elements are taken apart, and whose index a pass keeps",
+            "a throw part way through a keyed list move loop, and an empty one",
             "text, lists and records from outside, read in each pass and after the loop",
             "a parameter that passes keep, where there may be no pass",
             "text bound in a pass, which the passes of an inner loop keep",

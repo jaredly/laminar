@@ -4,8 +4,9 @@ import { eachParameter } from '../core/semantic.ts';
 import {
     pickedByUses,
     validateWhereClause,
+    walkerName,
     walkerNames,
-    walkers,
+    keyedWalkerNames,
     type WalkMode,
 } from './where-clauses.ts';
 import type { Diagnostic } from '../diagnostics.ts';
@@ -29,7 +30,8 @@ import { EffectAndThrowChecker } from './infer/effects.ts';
 import { NominalResolver } from './infer/nominal.ts';
 import {
     builtInSource,
-    headers,
+    header,
+    noKey,
     storesNone,
     walkerType,
     writeClause,
@@ -1115,7 +1117,7 @@ export class Inferencer implements InferVisitContext {
         });
     }
     /** Ask for the member that walks `receiver` as the header of a loop does. */
-    requireWalker(mode: WalkMode, receiver: Ty, whole: Ty, at: Spot): Walk {
+    requireWalker(mode: WalkMode, keyed: boolean, receiver: Ty, whole: Ty, at: Spot): Walk {
         const arrow = () => ({
             needs: this.solver.fresh(),
             throws: this.effects.throws.freshRow(at.loc),
@@ -1125,6 +1127,7 @@ export class Inferencer implements InferVisitContext {
             mode,
             receiver,
             whole,
+            ...(keyed ? { key: this.solver.fresh() } : {}),
             element: this.solver.fresh(),
             replaceable: this.solver.fresh(),
             env: this.solver.fresh(),
@@ -1141,10 +1144,15 @@ export class Inferencer implements InferVisitContext {
             throwsItself: [],
             performsItself: [],
         };
-        const member = walkers[mode];
+        const member = walkerName(mode, keyed);
         // Two loops over one type that is not known yet go over the same elements.
         for (const { walk: earlier } of this.pendingMethods)
-            if (earlier?.mode === mode && this.sameReceiver(earlier.receiver, receiver)) {
+            if (
+                earlier?.mode === mode &&
+                !!earlier.key === keyed &&
+                this.sameReceiver(earlier.receiver, receiver)
+            ) {
+                if (walk.key) this.solver.unify(earlier.key!, walk.key, at.loc);
                 this.solver.unify(earlier.element, walk.element, at.loc);
                 break;
             }
@@ -1162,14 +1170,13 @@ export class Inferencer implements InferVisitContext {
     private walkBuiltIn(walk: Walk, name: string): void {
         const { mode, walker, at } = walk;
         const source = builtInSource(name)!;
+        if (walk.key && !source.key) this.error('unsatisfied-method', at.loc, noKey(name));
         if (!source.modes.includes(mode))
             this.error('unsatisfied-method', at.loc, storesNone(name));
         const type = this.solver.shape(walk.receiver);
-        this.solver.unify(
-            walk.element,
-            source.element(type.tag === 'con' ? type.args : []),
-            at.loc,
-        );
+        const args = type.tag === 'con' ? type.args : [];
+        if (walk.key) this.solver.unify(walk.key, source.key!(args), at.loc);
+        this.solver.unify(walk.element, source.element(args), at.loc);
         this.oneArrow(walk);
         walk.found = 'built-in';
         walk.evidence.definition = name;
@@ -1247,8 +1254,12 @@ export class Inferencer implements InferVisitContext {
                     // In the group's own variables, as every other use of a name is.
                     const member = this.scope.get(name)?.scheme;
                     try {
-                        // A `Range` has no walker for the headers that lend elements.
-                        if (!member && walkerNames.has(c.member) && builtInSource(owner))
+                        // A `Range` has no walker for the headers that lend elements, or that bind a key.
+                        const builtIn =
+                            !member && walkerNames.has(c.member) ? builtInSource(owner) : undefined;
+                        if (builtIn && keyedWalkerNames.has(c.member) && !builtIn.key)
+                            this.error('unknown-member', loc, noKey(owner));
+                        if (builtIn && !keyedWalkerNames.has(c.member))
                             this.error('unknown-member', loc, storesNone(owner));
                         if (!member) this.unknownMember(owner, c.member, loc);
                         const required = this.solver.prune(wanted);
@@ -1330,7 +1341,7 @@ export class Inferencer implements InferVisitContext {
     }
     private neededBy(walk: Walk | undefined): string {
         return walk
-            ? `. A \`${headers[walk.mode]}\` loop goes over its source with that member`
+            ? `. A \`${header(walk.mode, !!walk.key)}\` loop goes over its source with that member`
             : '';
     }
     /**

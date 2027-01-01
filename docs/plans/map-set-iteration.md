@@ -106,7 +106,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 - Tests: each header parses, with a tuple pattern as key and as element; `mut` or `~` on a key is
   rejected; formatting round-trips.
 
-### Phase 2: Keyed walkers: checking and built-in lowering (complex)
+### Phase 2: Keyed walkers: checking and built-in lowering (complex) — done
 
 - `where-clauses.ts`: the four names, chosen by mode and by whether there is a key. `walkerType`
   (`infer/walkers.ts`) takes a key. `infer/visit/for.ts` binds it as a shared value.

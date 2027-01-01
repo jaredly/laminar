@@ -1,6 +1,6 @@
 import { itemValues, names, type ArmPat, type Linear, type Lens, type Term } from './ast.ts';
 import { taskStart } from './task-library.ts';
-import { walkMode, walkers } from './where-clauses.ts';
+import { walkMode, walkerName } from './where-clauses.ts';
 
 /** Preserve value/lens positions through nested calls; a lens callee is still a value use. */
 export function captureUses(
@@ -106,8 +106,9 @@ export function captureUses(
             case 'for':
                 // `start..end` is known to be a `Range`, which no member here walks.
                 if (!(n.source.type === 'constructor' && n.source.name === 'Range')) {
-                    loops.add(walkers[walkMode(n)]);
-                    candidates.add(walkers[walkMode(n)]);
+                    const walker = walkerName(walkMode(n), !!n.key);
+                    loops.add(walker);
+                    candidates.add(walker);
                 }
                 term(n.source, scope);
                 linear(n.body, bind(n.key ? bind(scope, n.key) : scope, n.pat));

@@ -37,6 +37,8 @@ export type Walk = {
     receiver: Ty;
     /** Whether the lens on the source may replace it whole. */
     whole: Ty;
+    /** What the header binds before the element, if it binds a key. */
+    key?: Ty;
     element: Ty;
     /** Whether the lens on an element may replace it whole. */
     replaceable: Ty;
@@ -58,10 +60,21 @@ export type Walk = {
 
 type Parts = Pick<
     Walk,
-    'mode' | 'receiver' | 'whole' | 'element' | 'replaceable' | 'env' | 'envReplaceable' | 'view'
+    | 'mode'
+    | 'receiver'
+    | 'whole'
+    | 'key'
+    | 'element'
+    | 'replaceable'
+    | 'env'
+    | 'envReplaceable'
+    | 'view'
 > & { visit: Arrow; walker: Arrow };
 
-/** The type of the walker for `mode`, as a `where` clause writes it. */
+/**
+ * The type of the walker for `mode`, as a `where` clause writes it. A keyed walker gives `visit` a
+ * key ahead of the element, which is shared in every mode.
+ */
 export function walkerType(p: Parts): Ty & { tag: 'fn' } {
     const passed = (type: Ty, replaceable: Ty): FlowTy => {
         switch (p.mode) {
@@ -85,7 +98,17 @@ export function walkerType(p: Parts): Ty & { tag: 'fn' } {
         [
             passed(p.receiver, p.whole),
             ...carried(),
-            plain(arrow([passed(p.element, p.replaceable), ...carried()], p.visit), SHARED),
+            plain(
+                arrow(
+                    [
+                        ...(p.key ? [plain(p.key, SHARED)] : []),
+                        passed(p.element, p.replaceable),
+                        ...carried(),
+                    ],
+                    p.visit,
+                ),
+                SHARED,
+            ),
         ],
         p.walker,
     );
@@ -98,21 +121,44 @@ export const headers: Record<WalkMode, string> = {
     read: 'for ~x in ~...',
     write: 'for mut ~x in ~...',
 };
+/** As `headers`, with a key where `keyed`. */
+export const header = (mode: WalkMode, keyed: boolean): string =>
+    keyed ? headers[mode].replace('for ', 'for k, ') : headers[mode];
 
 /**
  * The built-in types a loop may go over, with what each holds. A loop that names one of them needs
  * no member. The members that anything else uses are made from this table, in `walker-library.ts`.
  */
-const builtInSources: Record<string, { modes: readonly WalkMode[]; element: (t: Ty[]) => Ty }> = {
+const builtInSources: Record<
+    string,
+    {
+        modes: readonly WalkMode[];
+        element: (t: Ty[]) => Ty;
+        /** The type of what `for k, x` binds to `k`, for a type that has one. */
+        key?: (t: Ty[]) => Ty;
+    }
+> = {
     Range: { modes: ['shared', 'owned'], element: () => con('Int') },
-    Vector: { modes: ['shared', 'owned', 'read', 'write'], element: ([of]) => of! },
-    List: { modes: ['shared', 'owned', 'read', 'write'], element: ([of]) => of! },
+    Vector: {
+        modes: ['shared', 'owned', 'read', 'write'],
+        element: ([of]) => of!,
+        key: () => con('Int'),
+    },
+    List: {
+        modes: ['shared', 'owned', 'read', 'write'],
+        element: ([of]) => of!,
+        key: () => con('Int'),
+    },
 };
 export const builtInSource = (name: string) =>
     Object.hasOwn(builtInSources, name) ? builtInSources[name] : undefined;
 /** Why the built-in type `name` cannot be gone over by a header that lends its elements. */
 export const storesNone = (name: string): string =>
     `A \`${name}\` stores no elements, so there is nothing for a lens to be of: write \`${headers.shared}\``;
+
+/** Why no header can bind a key over the built-in type `name`. */
+export const noKey = (name: string): string =>
+    `A \`${name}\` has no keys, so a loop over it binds the element alone: write \`${headers.shared}\``;
 
 /**
  * `clause`, which a signature lacks, as it would be written there. `variables` has what the names in
