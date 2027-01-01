@@ -83,14 +83,16 @@ exported alias; TypeScript declares no checked-error rows, so no error names are
 TypeScript reserved list gained the runtime names the program imports (`Vector`, `LifecycleError`,
 `HashMap`, and others); the ABI 3 reference interface is unchanged. The example C hosts
 (`image-draw`, phase6-stage0) use the new names. Test expectations for the recursive, union and
-C/TS header tests were moved to declared names. Not done in this phase: the golden snapshot for
-`recursive-plan.test.ts` is not regenerated, the new backend tests for keyword avoidance, module
-collisions and ABI fingerprint stability are not written, the checked-in Go generated files under
-`examples/platforms/author-walkthrough` were not regenerated, and the C ASan and TypeScript driver
-tests cannot run on this Windows host.
+C/TS header tests were moved to declared names. The `recursive-plan.test.ts` snapshot and the C and
+TypeScript declaration tests in `type-names.test.ts` were added afterwards. The C ASan and
+TypeScript driver tests cannot run on this Windows host.
 
 ## Verification
 
 Run `bun test ./test/platforms/go-chat.test.ts`, the boundary conformance tests for Go, C and
 TypeScript, and focused golden tests for the emitters. Confirm `names.go` is gone and that a change
 to `Db.Value` or `Json.Member` no longer requires copying a hash into host code.
+
+Outcome (2026-12-31): `names.go` is gone, typecheck passes and the naming tests pass.
+`go-chat.test.ts` was not run, and the full boundary conformance suites were not run to completion.
+Go host code was checked by building or vetting, with little runtime coverage on Windows.

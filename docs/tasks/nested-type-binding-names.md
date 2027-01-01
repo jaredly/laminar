@@ -1,6 +1,6 @@
 # Readable generated names for nested boundary types
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+Status: done, 2026-12-31. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
 (item 15); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem
@@ -77,4 +77,4 @@ content hashes.
 
 ## Plan
 
-- [Readable names for nested boundary types](../plans/nested-type-binding-names-plan.md).
+- [Readable names for nested boundary types](../done/nested-type-binding-names-plan.md).

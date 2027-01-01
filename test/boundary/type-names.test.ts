@@ -14,6 +14,9 @@ import {
 } from '@/src/backend/boundary-wire.ts';
 import type { SourceName, ValidatedBoundary } from '@/src/boundary/types.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
+import { generateC } from '@/src/backends/c/boundary-bindings.ts';
+import { generateTsBindings } from '@/src/backends/ts/boundary-bindings.ts';
+import { planTsBoundary } from '@/src/backends/ts/boundary-plan.ts';
 
 /** A boundary with one hosted `(mut T) => mut T` operation per entry of `operations`. */
 function boundaryOf(
@@ -252,5 +255,49 @@ describe('type name claiming', () => {
         claimTypeNames('go', { aggregates: [union('u', alias('Switch'))], errors: [] }, reserved);
         expect(reserved.has('Switch')).toBe(true);
         expect(reserved.has('Switch_On')).toBe(true);
+    });
+});
+
+describe('C and TypeScript declarations', () => {
+    const fixture = () => {
+        const module = (name: string, field: string) =>
+            `type ${name} = {}\nimpl ${name} {\n    alias Error = {${field}: Int}\n    get :: (Error) => Error\n    fn get(value) { value }\n}`;
+        const built = buildFixture({
+            modules: {
+                '/app/A.lm': module('A', 'a'),
+                '/app/B.lm': module('B', 'b'),
+                '/app/main.lm': 'import A\nimport B\nfn main() { () }\n()',
+            },
+            operations: ['A', 'B'].map((name) => ({
+                module: `/app/${name}.lm`,
+                name: `${name}.get`,
+                ownerId: 'fixture',
+            })),
+        });
+        const result = validateFixture(built);
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics));
+        return result.value;
+    };
+
+    it('qualifies one short name from two modules, with no fingerprint names', () => {
+        const boundary = fixture();
+        const plans = compileBoundary(boundary, { optimization: { optimize: false } });
+        const header = generateC(boundary, plans.c).header;
+        expect(header).toContain('lm_t_AError');
+        expect(header).toContain('lm_t_BError');
+        expect(header).not.toMatch(/lm_t_[0-9a-f]{16}/);
+        const ts = generateTsBindings(planTsBoundary(boundary))!;
+        expect(ts).toContain('export type AError =');
+        expect(ts).toContain('export type BError =');
+        expect(ts).not.toMatch(/LmT_[0-9a-f]{16}/);
+    });
+
+    it('suffixes a TypeScript name that the runtime already uses', () => {
+        const boundary = boundaryOf('    alias Channel = {a: Int}', { row: 'Db.Channel' });
+        const names = claimTypeNames('ts', plansOf(boundary), new Set());
+        expect(spelled(names.records)).toEqual(['DbChannel']);
+        const ts = generateTsBindings(planTsBoundary(boundary))!;
+        expect(ts).toContain('export type DbChannel =');
+        expect(ts).not.toContain('export type Channel =');
     });
 });
