@@ -1,9 +1,9 @@
 // Shared descriptions for the builtins that source programs can name. Signatures come from the
 // existing scheme tables, so there is one typing authority and one place for prose.
 import { builtinSourceBindings } from './builtin-modules.ts';
-import { headers } from './infer/walkers.ts';
+import { header } from './infer/walkers.ts';
 import { walkerMemberSpellings } from './walker-library.ts';
-import { walkers } from './where-clauses.ts';
+import { keyedWalkers, walkers, type WalkMode } from './where-clauses.ts';
 import { bundledMembers } from '../bundled-members.ts';
 import { builtinTypes, preludeTypes } from './builtins.ts';
 import {
@@ -111,13 +111,15 @@ const descriptions: Readonly<Record<string, string>> = {
     ...Object.fromEntries(
         walkerMemberSpellings.map((name) => {
             const [owner, member] = name.split('.');
-            const mode = (['shared', 'owned', 'read', 'write'] as const).find(
-                (mode) => walkers[mode] === member,
-            )!;
-            const source = `\`${headers[mode]}\` loop over a \`${owner}\``;
+            const modes: readonly WalkMode[] = ['shared', 'owned', 'read', 'write'];
+            const keyed = Object.values(keyedWalkers).includes(member as never);
+            const mode = modes.find((mode) => (keyed ? keyedWalkers : walkers)[mode] === member)!;
+            const source = `\`${header(mode, keyed)}\` loop over a \`${owner}\``;
             return [
                 name,
-                `Calls \`visit\` on each element in order, as a ${source} runs its body.`,
+                keyed
+                    ? `Calls \`visit\` on each key and element in order, as a ${source} runs its body.`
+                    : `Calls \`visit\` on each element in order, as a ${source} runs its body.`,
             ];
         }),
     ),

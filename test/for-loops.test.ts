@@ -10,6 +10,7 @@ import {
     builtInLoopSamples,
     cancelledBuiltInLoop,
     cancelledWalkerLoop,
+    keyedGenericSamples,
     walkerSamples,
 } from './backend/for-loop-samples.ts';
 
@@ -20,7 +21,7 @@ for (const sample of builtInLoopSamples)
 // TypeScript and JavaScript are in for-loop-ts-js.test.ts.
 for (const backend of new Set(['reference', ...selectedBackends(), 'wasm'] as const)) {
     if (backend === 'linear' || backend === 'ts') continue;
-    for (const sample of walkerSamples)
+    for (const sample of [...walkerSamples, ...keyedGenericSamples])
         it(`${backend}: ${sample.name}`, () => expectRun(backend, sample.source, sample), 60_000);
     if (runsAsync(backend))
         it(

@@ -119,7 +119,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   vector, slice and list; a move loop's index is the original one, though the vector is reversed; a
   user tree with its own keys; `rejects` for a keyed `Range` loop, a written key and a missing clause.
 
-### Phase 3: Keyed walkers: library and generic functions (simple)
+### Phase 3: Keyed walkers: library and generic functions (simple) — done
 
 - `walker-library.ts`: the keyed members of `Vector` and `List`.
 - `specialize/walkers.ts` and `method-evidence.ts` should need no change for a `visit` with one more

@@ -145,6 +145,29 @@ const backends = (['reference', 'ts', 'wasm', 'native', 'go'] as const).filter(
     (name) => name === 'reference' || name === 'ts' || name === 'wasm' || backendAvailable(name),
 );
 
+describe('keyed walkers of Vector and List', () => {
+    const keyed = ['walkKeyedShared', 'walkKeyedOwned', 'walkKeyed', 'walkKeyedMut'];
+    it('ships each keyed walker of Vector and List with a tooltip that says it passes a key', () => {
+        for (const owner of ['Vector', 'List'])
+            for (const member of keyed) {
+                const info = builtinInfoByName(`${owner}.${member}`);
+                expect(info?.kind).toBe('function');
+                expect(info?.description).toContain('key and element');
+            }
+        expect(builtinInfoByName('Range.walkKeyedShared')).toBeUndefined();
+    });
+    it('completes the keyed walkers after the owner, and not the plain ones as keyed', () => {
+        const text = 'fn work() { Vector.walk }\n';
+        const analysis = standalone(text);
+        const unit = analysis.units[0]!;
+        const names = completionAt(analysis, unit, text.indexOf('Vector.walk') + 'Vector.'.length)
+            .map(({ name }) => name)
+            .filter((name) => name.startsWith('walk'));
+        for (const member of keyed) expect(names).toContain(member);
+        expect(names).toContain('walkShared');
+    });
+});
+
 describe('List members', () => {
     it('ships map, filterMap, all and tryMap with the same tooltips as native members', () => {
         for (const name of ['List.map', 'List.filterMap', 'List.all', 'List.tryMap']) {

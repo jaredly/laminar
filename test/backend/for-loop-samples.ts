@@ -287,6 +287,57 @@ fn g(l: List(String)) { try { f(dup(~l)) } catch { Stop(s) -> s } }
     },
 ];
 
+/**
+ * Generic functions with keyed loops (docs/plans/map-set-iteration.md, phase 3), given a vector, a
+ * list and a user type. The functions have no signature, or a written clause for a keyed walker.
+ */
+export const keyedGenericSamples = [
+    {
+        name: 'an unsigned keyed function given a vector, a list and a user type with keys of its own',
+        source: `fn show(c) { let mut out = ""
+  for i, x in c { out = "\${dup(~out)}\${i}\${x} " }
+  out }
+fn again(c) { show(c) }
+type Pair = [Pair(String, Int)]
+impl Pair { fn walkKeyedShared(p: Pair, mut ~env, ~view, visit) { match p {
+    Pair.Pair(k, v) -> visit(k, v, ~env, ~view) } } }
+{ let a = again([:"a", "b":])
+  let b = show(["z"])
+  let c = show(Pair.Pair("k", 7))
+  "\${a}|\${b}|\${c}" }`,
+        expected: '0a 1b |0z |k7 ',
+    },
+    {
+        name: 'a keyed write clause on a generic function, given a vector and a list',
+        source: `bump :: (mut ~c) => () where [c.walkKeyedMut : (mut ~c, mut ~env, ~view, (Int, mut ~Int, mut ~env, ~view) => mut ()) => mut ()]
+fn bump(mut ~c) { for i, mut ~x in ~c { x = dup(~x) + i } }
+fn show(c) { let mut out = ""
+  for i, x in c { out = "\${dup(~out)}\${i}:\${x} " }
+  out }
+{ let mut v = [:10, 20, 30:]
+  let mut l = [1, 2]
+  bump(~v)
+  bump(~l)
+  "\${show(v)}|\${show(l)}" }`,
+        expected: '0:10 1:21 2:32 |0:1 1:3 ',
+    },
+];
+
+/** A keyed walk of a vector of `n` elements by a function that is not given a signature. */
+export const keyedLongWalks = (n: number) => [
+    {
+        name: 'a keyed walk of a vector of a million, by an unsigned function',
+        source: `fn total(c) { let mut n = 0
+  for i, x in c { n = dup(~n) + x + i }
+  n }
+fn bump(mut ~c) { for i, mut ~x in ~c { x = dup(~x) + 1 } }
+{ let mut v = Vector.array(${n}, 2)
+  bump(~v)
+  total(v) }`,
+        expected: 3 * n + (n * (n - 1)) / 2,
+    },
+];
+
 /** Loops over user types, which call a walker and need nothing of a target but functions. */
 export const walkerSamples = [
     ...lastCallWalks(20),
