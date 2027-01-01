@@ -15,6 +15,11 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
   times each. **Go** calls `strconv.FormatFloat` and builds the layout with string concatenation.
 - **Direct Wasm has no routine of its own.** `format_number` is a host import, answered with JS
   `String(n)` in `wasm/run.ts`. The task describes it as a separate implementation.
+- **Direct Wasm formats integers in the host too** (`format_int`, `format_word`), and joins the parts of
+  an interpolation two at a time. Each `Int` or `U64` in an interpolation costs about 650 ns.
+- **C gives a digit too many for some values.** The shortest text of `2^-24` is
+  `5.960464477539063e-8`, and `builder_number` gives `5.9604644775390625e-8`: `snprintf` rounds the
+  exact half to even, and that 16-digit text does not read back. Phase 5 fixes it.
 - The generated platform loader (`wasm/loader.ts`) answers `format_number` with
   `JSON.stringify(encodeNumber(n))`, so interpolating NaN, an infinity or `-0` there would give an
   object such as `{"number":"NaN"}`. This is from reading the code and has not been run. Phase 7
@@ -29,10 +34,13 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
 ## Design decisions
 
 1. **Ryu with small tables.** Full tables are about 10 KB of `U64` pairs. The small-table variant
-   computes each entry from about 60 stored words for one or two extra multiplications. Grisu needs
-   a fallback for the inputs it cannot decide, and Dragonbox is harder to port and check.
-2. **Integer fast path.** An integral value below `2^53` takes its digits from the bits with one
-   shift and no table.
+   computes each entry from 74 stored words (`5^0` to `5^27`, and 128 bits of every 28th power) for
+   three extra multiplications. One table serves positive and negative powers. It needs no stored
+   corrections: the test proves, for every binary exponent, that the error never reaches a digit.
+   Digits are dropped 8, 4, 2 and 1 at a time rather than singly. Grisu needs a fallback for the
+   inputs it cannot decide, and Dragonbox is harder to port and check.
+2. **Integer fast path.** An integral value below `2^53` is truncated to an `Int`, which is
+   interpolated. It needs no bits, shift or table.
 3. **A new bundled module, `laminar:float-display`, with no public spelling.** It has two functions:
    `display` (`Number::toString`) and `literal` (source form: `.0` on an integral value, and
    `-0.0`). `Float.toString` from the [number parsing plan](number-parse-and-format.md) is
@@ -95,21 +103,29 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
   Wasm: four 32 by 32 bit multiplications. Reference and TS: `BigInt`.
 - Vectors in `src/backend/runtime-spec.ts`. Run `bun test ./test/backend-runtime-spec.test.ts`.
 
-### 3. The formatter (complex)
+### 3. The formatter (complex) — done
 
 - Write `src/frontend/float-display-library.ts`: classification from the bits, the integer fast
   path, Ryu digit generation, and layout.
 - Neither function may have an error, effect or dependency row, or interpolation of a Float would
-  gain one. Catch the `NegativeShift` and `DivisionByZero` of non-literal counts and divisors in
-  the source. Check what that costs in the C and Go output. If it shows, have the checker drop the
-  error for a count or divisor it can prove safe, as it does for a literal divisor.
+  gain one. As built, no shift or division has a count or divisor that is not a literal: a variable
+  power of ten is divided by through a `match` whose arms divide by literals. The one `try` is around
+  `Float.trunc`, for `IntConversion`. So the checker needed no change.
 - `test/float-display.test.ts` compiles the library source as an ordinary program, with no compiler
   linking, on reference, TS, C, Go and Wasm. Expected text comes from `String(x)`: the vectors now
   in `test/backend-text.test.ts`, every power of two and of ten with its neighbours, subnormals,
   values needing 17 digits, halfway cases, and a few thousand fixed-seed random bit patterns. Split
   them into chunks so that no one program gets slow to compile.
-- The Go build currently fails on a program that interpolates `-0.0` (`"math" imported and not
-  used`). Fix that first if it is still there.
+- The Go build failed (`"math" imported and not used`) on a program that discards a pure value whose
+  code names a package, such as `let _ = "${-0.0}"`. An interpolation that is used was fine. Imports
+  are now kept only if the finished text names them.
+- The test needs `--ints exact` in TypeScript: with the default integers, truncating a Float of
+  `2^53` or more is fatal. TypeScript does not compile the library otherwise.
+- Called as an ordinary function on the phase 1 sets (small integers, typical decimals, extreme
+  magnitudes, random bits; rough ns for each value, on a noisy machine): Go 37, 229, 334, 378; C 605,
+  708, 690, 905 and 271, 554, 699, 712 in two runs; Wasm 888, 2958, 3593, 3436. Go and C are inside
+  the gate. Wasm is not, apart from small integers, which are just inside. About 2800 ns of the last
+  is the text of integers and the joining of parts, not the digits.
 
 ### 4. Demand linking (complex)
 
@@ -125,7 +141,8 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
 ### 5. Switch C (simple)
 
 - The `f64` cases of interpolation, assertion display and `print_number` call the recorded function.
-- Delete `builder_number`. `builder_float_literal` goes too, replaced by `literal`.
+- Delete `builder_number`. `builder_float_literal` goes too, replaced by `literal`. In
+  `test/float-display.test.ts`, remove the exception for `2^-24` in the assertion program.
 - Update `test/c/functions.test.ts`, which names the helpers. Run the C runtime-spec tests, the
   phase 3 test and the leak counters, then the benchmark.
 
@@ -142,6 +159,8 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
 - Interpolation and assertion display call the compiled function.
 - Remove the `format_number` and `display_float` imports from `lower/module.ts`, `run.ts`,
   `loader.ts` and the fake hosts under `test/wasm/`.
+- Format `Int` and `U64` inside the module, and allocate the text of an interpolation once. Without
+  this the gate cannot be met: see the measurements in phase 3.
 - Interpolation can now allocate many intermediate strings inside the module. Check that the arena
   reclaims them in a long output loop.
 - Add the platform loader test for NaN, infinities and `-0`. Run the benchmark.
