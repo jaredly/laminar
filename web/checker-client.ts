@@ -34,8 +34,12 @@ export type CheckerWorkerErrorEvent = {
     error?: unknown;
 };
 
-/** Longest one request may take before the checker is restarted. */
-export const checkerTimeoutMs = 10_000;
+/**
+ * Longest one request may take before the checker is restarted. This is for a check that will never
+ * end, not a slow one: a restart drops the caches, so the next request is slower still. A large
+ * application needs well over 10 seconds to check and show as direct Wasm.
+ */
+export const checkerTimeoutMs = 60_000;
 
 /** An inspection that carries only an error, for when the checker could not produce one. */
 export function failedInspection(error: string): Inspection {
