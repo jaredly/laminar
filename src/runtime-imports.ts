@@ -997,6 +997,10 @@ const tsImports = new Set([
     'stringStripPrefix',
     'stringToUtf8',
     'stringFromUtf8',
+    'stringBuilderNew',
+    'stringBuilderAppend',
+    'stringBuilderTake',
+    'stringBuilderByteCount',
     'print',
     'getInput',
 ]);

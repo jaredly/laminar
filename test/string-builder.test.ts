@@ -6,24 +6,22 @@ import { requirements } from '../src/frontend/constraints.ts';
 import { builtinInfoByName } from '../src/frontend/builtin-docs.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
+import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
+import { LaminarUncaught, resultProtocol, StringBuilder } from '../src/backends/ts/runtime.ts';
+import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
 import { emitWasm } from '../src/backends/wasm/emit.ts';
 import { goTarget, wasmTarget, type TargetConfig } from '../src/backend/target.ts';
 import { optimizeTypedProgram } from '../src/optimized-ir/optimize.ts';
 import { formatReplValue, runReplCell } from '../src/repl.ts';
 import {
     backendAvailable,
+    canonical,
     executionEnabled,
     expectRun,
     type BackendName,
 } from './backend/backends.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import {
-    checkSource,
-    CompileError,
-    compileLinear,
-    compileTs,
-    firstCode,
-} from './backend/checked-source.ts';
+import { checkSource, CompileError, compileLinear, firstCode } from './backend/checked-source.ts';
 import {
     builderSamples,
     displayable,
@@ -41,7 +39,7 @@ const withBuilder = (binding: 'let' | 'let mut', body: string) => `{
 }`;
 
 /** The backends that implement the natives. */
-const backends: readonly BackendName[] = ['reference', 'native'];
+const backends: readonly BackendName[] = ['reference', 'ts', 'native'];
 /** C runs where it is selected, and the others always. */
 const runs = (name: BackendName) =>
     name === 'native' ? executionEnabled(name) : backendAvailable(name);
@@ -56,6 +54,39 @@ for (const backend of backends)
             expectRun(backend, source, { expected }),
         );
     });
+
+describe('string builders in TypeScript for a browser page', () => {
+    it.each([
+        ...displayable.map(
+            ([name, value]) => [name, interpolationSample(value), [true, true, true]] as const,
+        ),
+        ...builderSamples,
+        reportedBuilder,
+    ])('%s', (_, source, expected) => {
+        const program = checkSource(checkedEntry(source));
+        for (const ints of ['default', 'exact'] as const) {
+            const compiled = compileTsJavaScript(program, { debug: true, ints });
+            expect(canonical(resultProtocol(compiled.program.main()))).toEqual(
+                canonical(returned(expected)),
+            );
+        }
+    });
+
+    it('gives the REPL its text', () => {
+        const value = new StringBuilder();
+        value.append('a"');
+        expect(tsValueToReplValue(value, builder)).toBe('a"');
+        expect(() => tsValueToReplValue('a', builder)).toThrow('StringBuilder');
+    });
+
+    it('describes one in an error that nothing catches', () => {
+        const value = new StringBuilder();
+        value.append('a"');
+        expect(new LaminarUncaught({ tag: 'Full', items: [value] }).message).toBe(
+            String.raw`Full(StringBuilder("a\""))`,
+        );
+    });
+});
 
 it('means the same once optimized', () => {
     for (const [, source, expected] of builderSamples)
@@ -212,7 +243,6 @@ describe('a backend without string builders refuses them', () => {
         ]);
     };
     it.each([
-        ['ts', 'unsupported-import', () => compileTs(checkSource(source))],
         ['go', 'unsupported-import', () => emitGo(concrete(goTarget('test')))],
         ['wasm', 'unsupported-import', () => emitWasm(concrete(wasmTarget({})))],
         ['linear', 'unsupported-linear', () => compileLinear(source)],

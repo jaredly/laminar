@@ -175,7 +175,13 @@ export function scalarLowering(
         else if (n === 'stringStripPrefix') e = `stringStripPrefix(${a},${b})`;
         else if (n === 'stringToUtf8') e = `rt.toUtf8(${a})`;
         else if (n === 'stringFromUtf8') e = `rt.fromUtf8(rt.read(${a}),${exact})`;
-        else if (n === 'print') e = `(rt.print(${a}),null)`;
+        else if (n === 'stringBuilderNew') e = 'new StringBuilder()';
+        else if (n === 'stringBuilderAppend') e = `rt.appendText(${a},scalarDisplay(${b}))`;
+        else if (n === 'stringBuilderTake') e = `rt.takeText(${a})`;
+        else if (n === 'stringBuilderByteCount') {
+            const bytes = `rt.read(${a}).bytes`;
+            e = exact ? `BigInt(${bytes})` : bytes;
+        } else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (createsHashTable(n)) {
             if (t.result.tag !== 'plain' || t.result.value.tag !== 'con')
                 return fail('Hash table result type');

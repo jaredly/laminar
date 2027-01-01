@@ -1,6 +1,7 @@
 /** Platform-neutral runtime for generated TypeScript. Never imports the evaluator. */
 import { LaminarThrow, LaminarTrap } from '../../runtime/errors.ts';
 import { OpenTable } from '../../open-table.ts';
+import { maxCollectionBytes } from '../../resource-limits.ts';
 import { decodeUtf8, encodeUtf8 } from '../../scalars.ts';
 import { hashStructural, type StructuralHashValue } from '../../structural-hash.ts';
 
@@ -26,6 +27,32 @@ export class HashSet<K> {
     readonly table: OpenTable<K, null>;
     constructor(table: OpenTable<K, null>) {
         this.table = table;
+    }
+}
+
+/** Mutable, owned text and its length in UTF-8 bytes. */
+export class StringBuilder {
+    text = '';
+    bytes = 0;
+    append(added: string): void {
+        const bytes = this.bytes + stringByteCount(added);
+        if (bytes > maxCollectionBytes)
+            trap('resource-limit', 'string builder exceeds the supported collection size');
+        this.text += added;
+        this.bytes = bytes;
+    }
+    /** Gives the text, and leaves the builder empty. */
+    take(): string {
+        const { text } = this;
+        this.text = '';
+        this.bytes = 0;
+        return text;
+    }
+    copy(): StringBuilder {
+        const copied = new StringBuilder();
+        copied.text = this.text;
+        copied.bytes = this.bytes;
+        return copied;
     }
 }
 
@@ -228,6 +255,7 @@ function describeUncaught(value: unknown): string {
         return (
             'Set([' + Array.from(value.table, ({ key }) => describeUncaught(key)).join(', ') + '])'
         );
+    if (value instanceof StringBuilder) return 'StringBuilder(' + JSON.stringify(value.text) + ')';
     if (value instanceof Char) return "'" + String.fromCodePoint(value.code) + "'";
     if (Array.isArray(value)) return '(' + value.map(describeUncaught).join(', ') + ')';
     if (value && typeof value === 'object') {
@@ -613,6 +641,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
         if (value instanceof HashMap) return new HashMap(value.table.copy(copy, copy)) as T;
         if (value instanceof HashSet) return new HashSet(value.table.copy(copy, () => null)) as T;
+        if (value instanceof StringBuilder) return value.copy() as T;
         // A handle is shared, like a host resource, never duplicated.
         if (isHandle(value)) return value;
         if (value instanceof Char) return value;
@@ -901,7 +930,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         if (value === EMPTY) return null;
         if (value instanceof Vector || value instanceof HashMap || value instanceof HashSet)
             return value;
-        if (value instanceof Char || isHandle(value)) return value;
+        if (value instanceof Char || value instanceof StringBuilder || isHandle(value))
+            return value;
         if (isSpine(value)) return rebuildSpine(value, logical);
         if (Array.isArray(value)) return value.map(logical);
         if (value !== null && typeof value === 'object')
@@ -1796,6 +1826,12 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 ? { tag: 'Ok', items: [decoded.text] }
                 : { tag: 'Err', items: [{ offset: int(decoded.offset, exact) as Offset }] };
         },
+        appendText: <W>(receiver: Lens<StringBuilder, W>, text: string): null => {
+            checkFull(receiver.peek()).append(text);
+            return null;
+        },
+        takeText: <W>(receiver: Lens<StringBuilder, W>): string =>
+            checkFull(receiver.peek()).take(),
         copy,
         dispose,
         closure,
@@ -1875,6 +1911,7 @@ function resultOf(value: unknown): unknown {
             resultProtocol(value),
         ]);
     if (value instanceof HashSet) return Array.from(value.table, ({ key }) => resultProtocol(key));
+    if (value instanceof StringBuilder) return value.text;
     if (value instanceof Char) return String.fromCodePoint(value.code);
     if (typeof value === 'number') {
         if (Number.isNaN(value)) return { number: 'NaN' };
