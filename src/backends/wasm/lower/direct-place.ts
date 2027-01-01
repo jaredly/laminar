@@ -1,6 +1,6 @@
-import { fieldAddress, loadField, storeField, type InlineField } from '../layout.ts';
+import { cellContext, fieldAddress, loadField, storeField, type InlineField } from '../layout.ts';
 import { add, drop, load, op, store } from '../runtime.ts';
-import { call, get, i32, iff, set, type Instruction as I } from '../syntax.ts';
+import { call, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import {
     children,
     layout,
@@ -667,6 +667,14 @@ export function genericDirectTokenLens(f: FunctionState, place: DirectPlace): I 
     if (place.path.length) return undefined;
     const base = place.base;
     if (base.kind === 'word-slot') return f.b.save(f.b.lens(0, base.address));
+    if (base.kind === 'scalar-storage') {
+        // A word slot holds a reference to a box, which is access code 0.
+        const typed = i32(cellContext(base.field));
+        const context = base.dynamic
+            ? ins('i32.mul', [typed, ins('i32.eqz', [base.dynamic])])
+            : typed;
+        return f.b.save(f.b.lens(0, base.address, 0, 0, context));
+    }
     return undefined;
 }
 
