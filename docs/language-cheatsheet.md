@@ -180,6 +180,9 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(~v, i, j)`,
   `Vector.slice(~v, start, end)`; initializer copyable; slice fixed. `Vector.slice`,
   `Vector.swapElements` and `fst` need `mut ~v`; read-only code uses `~v[i]` or destructuring.
+- Resize a `mut` vector: `v.push(x)`, `v.pop()` (`Option`), `v.unshift(x)`, `v.shift()` (`Option`),
+  `v.insert(i, x)`, `v.remove(i)` (both `IndexOutOfBounds`), `v.append(other)` (consumes `other`),
+  `v.truncate(n)`, `v.clear()`. `unshift`, `shift`, `insert`, `remove` are O(n).
 - `Map.insert(~m, key, value)` and `Map.remove(~m, key)` move out the previous value as an
   `Option`. `Map.get(~m, key)` copies the value. `Set.insert(~s, key)` and
   `Set.remove(~s, key)` return whether membership changed. Iterate over a copied list

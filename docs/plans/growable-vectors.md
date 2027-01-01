@@ -171,7 +171,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: every member on every backend, empty and boundary indexes, first-class use
   (`let f = Vector.pop`), dead code elimination for programs that use none.
 
-### Phase 7: docs and measurement (simple)
+### Phase 7: docs and measurement (simple) — docs and example written; not measured
 
 - Language guide ("Lists and vectors", the errors table), cheatsheet, `builtin-modules.md`, the
   backend feature matrix, and the `Vector` rows in `spikes/self-hosting.md`.

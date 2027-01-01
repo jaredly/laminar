@@ -1061,6 +1061,27 @@ instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. Bind a vector you will update wi
 shared vector can be read through `~v[i]` or `dup(~v[i])`, but `v[i] := value` needs `mut` storage.
 `Vector.slice` and `Vector.swapElements` take `mut ~v`.
 
+A vector can change length. Each member below takes the vector first, so it reads as a method
+call on a `mut` binding or a `mut ~` lens:
+
+| Member | Result | Errors | Cost |
+| --- | --- | --- | --- |
+| `v.push(x)` | `()` | none | amortized O(1) |
+| `v.pop()` | `Option(a)` | none | O(1) |
+| `v.unshift(x)` | `()` | none | O(n) |
+| `v.shift()` | `Option(a)` | none | O(n) |
+| `v.insert(i, x)` | `()` | `IndexOutOfBounds` | O(n) |
+| `v.remove(i)` | `a` | `IndexOutOfBounds` | O(n) |
+| `v.append(other)` | `()` | none | O(length of `other`) |
+| `v.truncate(length)` | `()` | none | O(elements dropped) |
+| `v.clear()` | `()` | none | O(n) |
+
+`insert` accepts `i` equal to the size. `append` consumes `other`. `truncate` to a length that is
+not shorter does nothing, and a negative length counts as 0. `truncate` and `clear` drop elements,
+so they do not take linear elements. A vector cannot be resized while an element, a slice or a loop
+holds it, and a slice cannot be resized. Capacity is not observable. See
+[`examples/vector-stack-queue.lm`](../examples/vector-stack-queue.lm).
+
 ## Records
 
 Records are structural and independent of field order: `{x: 1, y: true}`. Project with `r.x`,
@@ -1622,7 +1643,7 @@ The built-in labels are below. Each label has one payload type in every throws r
 | `InvalidCharCode(Int)` | `Char.fromCode` for a value that is not a Unicode scalar value |
 | `InvalidArrayLength(Int)` | `Vector.array` with a negative length, unless the length is a literal that is not negative |
 | `ResourceLimit(String)` | `Vector.array` with a length the backend cannot represent, raised before allocating |
-| `IndexOutOfBounds({index: Int, length: Int})` | `v[i]` and `Vector.swapElements` |
+| `IndexOutOfBounds({index: Int, length: Int})` | `v[i]`, `Vector.swapElements`, `Vector.insert` and `Vector.remove` |
 | `InvalidSlice({start: Int, end: Int, length: Int})` | `Vector.slice` |
 | `Panic(String)` | `panic`, which always raises it |
 | `AssertionFailed(String)` | `assert` and `assertEqual` |

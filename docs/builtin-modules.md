@@ -8,7 +8,7 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 
 | Type | Members | Previous global names |
 | --- | --- | --- |
-| `Vector` | `array`, `size`, `swapElements`, `slice` | same member names |
+| `Vector` | `array`, `size`, `swapElements`, `slice`, `push`, `pop`, `unshift`, `shift`, `insert`, `remove`, `append`, `truncate`, `clear` | `array`, `size`, `swapElements`, `slice` |
 | `Map` | `empty`, `size`, `isEmpty`, `contains`, `get`, `getOr`, `insert`, `remove`, `clear`, `keys`, `values`, `entries`, `fromList` | none |
 | `Set` | `empty`, `size`, `isEmpty`, `contains`, `insert`, `remove`, `clear`, `toList`, `fromList`, `union`, `intersection`, `difference` | none |
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` | `charList` |

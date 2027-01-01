@@ -166,7 +166,7 @@ The compiler creates about 960 maps and 660 sets. Laminar's builtins have neithe
 | Needed | Today |
 | --- | --- |
 | Map and set, with string keys | Can be written: the generic hash map probe works with a `where` clause |
-| Growable vector, sort, list helpers | Must be written; `Vector` has a fixed size |
+| Growable vector, sort, list helpers | `Vector` grows (`push`, `pop`, `insert` and so on); sort and list helpers must be written |
 | String slicing, indexing, search and bytes | Only `String.charList`, which allocates a list of every character |
 | Fast string building | Appending in a loop is quadratic on C and Go |
 | SHA-256, JSON | SHA-256 exists as a test; JSON exists as a prototype |
