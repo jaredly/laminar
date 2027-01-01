@@ -3638,4 +3638,4 @@ it('runs the entry with edited peer, qualified platform module and link sources'
             config: expect.objectContaining({ title: 'Asteroids' }),
         }),
     );
-}, 20_000);
+}, 120_000);

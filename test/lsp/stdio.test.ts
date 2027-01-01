@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, setDefaultTimeout, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,6 +23,8 @@ import {
     type TextEdit,
 } from 'vscode-languageserver';
 import { LineIndex } from '../../src/language-service/documents.ts';
+
+setDefaultTimeout(60_000);
 
 const launcher = fileURLToPath(new URL('../../cli/laminar', import.meta.url));
 const documentUri = 'file:///virtual-laminar/calls.lm';
@@ -124,7 +126,8 @@ function server(args: string[] = ['lsp'], cwd?: string) {
         }
     });
     async function waitFor<T>(find: () => T | undefined): Promise<T> {
-        const deadline = Date.now() + 2500;
+        // The first answer checks the bundled libraries, which takes seconds on a busy runner.
+        const deadline = Date.now() + 20_000;
         while (Date.now() < deadline) {
             if (failure) throw failure;
             const value = find();

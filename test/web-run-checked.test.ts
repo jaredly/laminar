@@ -133,13 +133,14 @@ it('a checked run survives structuredClone and rebuilds its source registry', ()
     expect(restored.hosted).toEqual(checked.hosted);
     expect(restored.platform).toBe(true);
 
-    // Custom source with no platform keeps its text as a string.
+    // A document with no platform has a registry too, and it comes back the same way.
     const plain = checkPlaygroundSource('1 + 1', {}, false);
-    expect(typeof plain.sources).toBe('string');
     const plainRun = structuredClone(
         checkedRunOf(plain, playgroundDocumentSummary('1 + 1', plain)),
     );
-    expect(restoreChecked(plainRun).sources).toBe('1 + 1');
+    expect((restoreChecked(plainRun).sources as SourceRegistry).list()).toEqual(
+        (plain.sources as SourceRegistry).list(),
+    );
 });
 
 it('the checker sends the checked program only for a document that will run', () => {
