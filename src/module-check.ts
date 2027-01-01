@@ -368,10 +368,11 @@ function analyzeFile(
     names: UnitNames,
     itemChecking: ItemChecking | undefined,
 ): UnitAnalysis {
-    const { check, authority, groupMemo } = program.split;
+    const { check, authority, groupMemo, parse } = program.split;
     const { values, types, outer, poisoned, importedValues, schemaImports } = imports;
     return analyzeUnit(unit.source, {
         sources: program.graph.sources,
+        parse,
         ...check,
         ...authority,
         ...(program.editor && { editor: true, typeErrors: 'strict' as const }),

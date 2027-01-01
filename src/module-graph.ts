@@ -50,6 +50,11 @@ export type ImportRequest = {
     sourceRoot: string;
     /** Where the importer writes the import, if it does. */
     loc?: number;
+    /**
+     * The compilation this import belongs to: one object per `loadModuleGraph` call. A host may
+     * remember what it learned about the files for that compilation only, never longer.
+     */
+    compilation?: object;
 };
 /** Implementations enforce exact requested spelling before canonicalizing aliases/symlinks. */
 export interface ModuleHost {
@@ -194,6 +199,7 @@ export function loadModuleGraph(
     parse: Parse = parseSource,
     editor = false,
 ) {
+    const compilation = {};
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];
     const unavailable = new Set<string>();
@@ -555,7 +561,12 @@ export function loadModuleGraph(
                 if (!target) {
                     target =
                         packageSource ??
-                        options.host!.load({ path: item.path, importer: source, sourceRoot });
+                        options.host!.load({
+                            path: item.path,
+                            importer: source,
+                            sourceRoot,
+                            compilation,
+                        });
                     resolved.set(key, target);
                 }
                 stack.push({ source, item });

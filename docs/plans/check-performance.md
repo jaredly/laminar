@@ -239,7 +239,7 @@ The pinned salts and keys in `test/__snapshots__/cache-keys.test.ts.snap` were n
 the test already fails on Windows at the base commit, and the new version changes the keys, so it
 needs re-recording where it passes (`--update-snapshots`).
 
-## Phase 4: module loading (simple)
+## Phase 4: module loading (simple) — done
 
 - `createFilesystemModuleHost` reads every parent directory of every import to verify letter case.
   Remember directory listings for the length of one compilation. The dev server and language server
@@ -299,3 +299,42 @@ an `observe` callback to follow that. It took about 0.4s of a roughly 9s native 
   one wrong. With `LAMINAR_VERIFY_IR` off, nothing does.
 - Lowering also runs during `check`, so compare `bench:check` before and after.
 
+
+Result: two changes.
+
+- The directory listings are remembered per compilation. `loadModuleGraph` creates one token per
+  call and passes it in each `ImportRequest` (`compilation`); `createFilesystemModuleHost` keeps
+  listings in a `WeakMap` keyed by that token. A request without a token reads the disk, as before.
+  A token lives only for its call, so the next compilation through the same host sees new files.
+  `test/modules.test.ts` covers one listing per directory per compilation, a file created between
+  two compilations through one host, and the letter-case rejection after that.
+- Parsing: counting `parseSource` calls per text during a cold `check` of `asteroids.lm` found 20
+  repeats, all from `elaborateSignature` in `src/frontend/unit-check.ts`, which parsed each
+  requirement signature directly. The unit checker now takes the session's `parse` (threaded from
+  `analyzeFile` in `src/module-check.ts`). The other callers (`usesDefaultPlatform`,
+  `headerItems`, `resolveRuntimeServices`, the module graph) already share the memo. Counts on a
+  cold check: before 48 parses of 28 distinct texts; after 28 parses, no repeats.
+
+Benchmark (`bun run bench:check`, run twice each; base `eb26abfe` from a `git archive` export in a
+temp directory, same session). The machine drifted by more than this phase changes:
+
+| App | Run | Base, run 1 / run 2 | Phase 4, run 1 / run 2 |
+| --- | --- | --- | --- |
+| asteroids | cold | 4.73 s / 7.03 s | 4.31 s / 4.29 s |
+| asteroids | warm | 3.02 s / 4.05 s | 3.91 s / 2.69 s |
+| empty | cold | 1.32 s / 1.55 s | 1.71 s / 1.26 s |
+| empty | warm | 0.95 s / 1.05 s | 1.19 s / 0.89 s |
+
+Within noise; this phase is not measurable here. It removes about 20 parses of short texts and a
+few hundred directory reads, which is less than the 0.3 s estimated above.
+
+Tests: `test/modules.test.ts` (17 pass; the three failures are the symlink EPERM test, and two
+tests that inject `/project` paths that resolve to `C:/project` on Windows, all failing the same
+way on the base). `test/module-check-outcomes`, `test/module-integration`, `test/module-scopes`,
+`test/where-modules`, `test/language-service/*` (five files), `test/dev/host-check`,
+`test/bundled-snapshot`, `test/parse-memo`, `test/platforms/check-context-cli`,
+`test/platforms/assembly-defaults`, `test/platforms/package-check`, `test/checker-cache`,
+`test/internal-faults`, `test/entry` all pass. `test/dev/session.test.ts` has three failures that
+also fail on the base. `test/import-rules.test.ts` has two failures, on files this phase does not
+touch (`boundary-wire.ts`, `place-semantics.ts`, the C and Go `equality.ts`/`maps.ts` cycles,
+and the WASM `tables.ts`/`values.ts` cycle), so they were not caused by it.

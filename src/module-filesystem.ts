@@ -16,15 +16,31 @@ const filesystem: ModuleFilesystem = {
     readFile: (path) => readFileSync(path, 'utf8'),
 };
 
+/**
+ * Directory listings, remembered for one compilation. Every import checks the letter case of each
+ * directory on its path, so a compilation lists the same directories again and again. A listing
+ * is kept only while its compilation runs: the dev server and language server must see files
+ * created or renamed between compilations.
+ */
+const listingsByCompilation = new WeakMap<object, Map<string, readonly string[]>>();
+
 export function createFilesystemModuleHost(fs: ModuleFilesystem = filesystem): ModuleHost {
     return {
-        load({ path, importer, sourceRoot }: ImportRequest) {
+        load({ path, importer, sourceRoot, compilation }: ImportRequest) {
             const filename = resolve(importFilename(path, importer.path, sourceRoot));
             let checked = parse(filename).root;
+            const listings = compilation && listingsOf(compilation);
+            const listDirectory = (dir: string): readonly string[] => {
+                const held = listings?.get(dir);
+                if (held) return held;
+                const entries = fs.readdir(dir);
+                listings?.set(dir, entries);
+                return entries;
+            };
             try {
                 const components = filename.slice(checked.length).split(/[\\/]/).filter(Boolean);
                 for (const component of components) {
-                    const entries = fs.readdir(checked);
+                    const entries = listDirectory(checked);
                     if (!entries.includes(component)) {
                         const actual = entries.find(
                             (e) => e.toLowerCase() === component.toLowerCase(),
@@ -52,4 +68,13 @@ export function createFilesystemModuleHost(fs: ModuleFilesystem = filesystem): M
             }
         },
     };
+}
+
+function listingsOf(compilation: object): Map<string, readonly string[]> {
+    let listings = listingsByCompilation.get(compilation);
+    if (!listings) {
+        listings = new Map();
+        listingsByCompilation.set(compilation, listings);
+    }
+    return listings;
 }
