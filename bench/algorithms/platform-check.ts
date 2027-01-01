@@ -4,34 +4,35 @@
  * this helper so reference execution uses the same checked program shape.
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { goTarget } from '@/src/backend/target.ts';
+import { toModulePath } from '@/src/module-path.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 
-const directory = new URL('.', import.meta.url).pathname;
-const platformRoot = join(directory, 'platform');
-const read = (name: string) => readFileSync(join(platformRoot, name), 'utf8');
+const directory = toModulePath(fileURLToPath(new URL('.', import.meta.url)));
+const platformRoot = `${directory}platform`;
+const read = (name: string) => readFileSync(`${platformRoot}/${name}`, 'utf8');
 const contract = {
-    id: join(platformRoot, 'platform.lm'),
-    path: join(platformRoot, 'platform.lm'),
+    id: `${platformRoot}/platform.lm`,
+    path: `${platformRoot}/platform.lm`,
     text: read('platform.lm'),
 };
 const config = {
-    id: join(platformRoot, 'platform.json'),
-    path: join(platformRoot, 'platform.json'),
+    id: `${platformRoot}/platform.json`,
+    path: `${platformRoot}/platform.json`,
     text: read('platform.json'),
 };
 const host = new MemoryModuleHost({
     [contract.path]: contract.text,
     [config.path]: config.text,
-    [join(platformRoot, 'Console.lm')]: read('Console.lm'),
+    [`${platformRoot}/Console.lm`]: read('Console.lm'),
 });
 
 /** The verified program for a corpus source (concatenated `io.lm` + workload). */
 export function checkBenchmarkSource(source: string): TypedProgram {
-    const path = join(directory, 'laminar', 'main.lm');
+    const path = `${directory}laminar/main.lm`;
     return preparePlatformProject({
         root: { id: path, path, text: source },
         contract,

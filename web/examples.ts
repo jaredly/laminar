@@ -1,4 +1,11 @@
-import { createExampleCatalog, type ExamplePlatformManifest } from './example-catalog.ts';
+import { bundledPlaygroundFiles } from './bundled-platform-files.ts';
+import { generatedBrowserHosts } from './browser-platforms.generated.ts';
+import {
+    createExampleCatalog,
+    examplePlatformManifests,
+    readExampleFile,
+    type PlaygroundExample,
+} from './example-catalog.ts';
 
 // Vite tracks these globs in development and embeds the source in production builds.
 const examples = import.meta.glob<string>('../examples/**/*.lm', {
@@ -11,14 +18,16 @@ const benchmarks = import.meta.glob<string>('../bench/algorithms/laminar/**/*.lm
     import: 'default',
     eager: true,
 });
-// Manifest metadata only decides which source files are picker entries.
-const platformManifests = import.meta.glob<ExamplePlatformManifest>(
-    '../examples/**/platform.json',
-    {
-        import: 'default',
-        eager: true,
-    },
+export const playgroundExamples = createExampleCatalog(
+    examples,
+    benchmarks,
+    examplePlatformManifests(bundledPlaygroundFiles),
+    new Set(generatedBrowserHosts.map(({ id }) => id)),
 );
 
-export const playgroundExamples = createExampleCatalog(examples, benchmarks, platformManifests);
+/** The editor's base text for a file in the original project's membership. */
+export function exampleFileSource(example: PlaygroundExample, path: string): string | undefined {
+    return readExampleFile(bundledPlaygroundFiles, example, path);
+}
+
 export { exampleGroups } from './example-catalog.ts';
