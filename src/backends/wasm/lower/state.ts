@@ -863,19 +863,18 @@ export function ref(f: FunctionState, slot: SlotRef): LensValue {
             lens = lensValue(f.b.lens(6, lens.pointer, n, 0, projectionContext(field)));
             current = next;
         } else if (l.kind === 'union') {
-            // A one-case union splits into its payload, so a step into a constructor of
-            // several items names one of them.
+            // A one-case union splits into its payload, so a step past its only case names
+            // an item of a constructor that has several.
             const only = l.fields.length === 1 ? l.fields[0] : undefined;
             const payload = only && 'layout' in only ? only.layout : undefined;
-            const items =
-                payload && layout(f.low, payload).kind === 'record' ? children(f.low, payload) : [];
             const variant = l.fields[n];
-            const next =
-                items.length > 1
-                    ? items[n]
-                    : variant && 'layout' in variant && variant.layout
-                      ? variant.layout
-                      : undefined;
+            const next = variant
+                ? 'layout' in variant && variant.layout
+                    ? variant.layout
+                    : undefined
+                : payload && layout(f.low, payload).kind === 'record'
+                  ? children(f.low, payload)[n]
+                  : undefined;
             if (!next) unsupported(`Union case ${n} has no payload layout`);
             lens = lensValue(f.b.lens(6, lens.pointer, n, 0, unionStepContext));
             current = next;
