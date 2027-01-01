@@ -785,7 +785,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
                   },
               );
     /** A pointer to the part `key` of `value`, which a path has already been walked to. */
-    const slot =<R, W = R>(value: unknown, key: string | number): Lens<R, W> =>
+    const slot = <R, W = R>(value: unknown, key: string | number): Lens<R, W> =>
         value === null || typeof value !== 'object' || !Object.hasOwn(value, key)
             ? trap('projection', 'Projection into missing storage')
             : value instanceof PartItems
