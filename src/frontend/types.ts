@@ -1421,6 +1421,8 @@ export class Solver {
         loc = 0,
         /** Quantified variables that stay open in a rigid instance. */
         flexible?: ReadonlySet<number>,
+        /** What to report if a type that has to be `Droppable` is linear. */
+        refusal?: [code: string, message: string],
     ): { type: Ty; constraints: MethodRequirement[]; arguments: Map<number, Ty> } {
         const vars = new Map(
             s.quantified.map((id) => [
@@ -1463,12 +1465,14 @@ export class Solver {
                 b.predicate,
                 value,
                 loc,
-                b.predicate === 'Droppable' && s.heldAcrossThrow?.includes(b.parameter)
-                    ? [
-                          'linear-live-at-throw',
-                          'This holds the value across a call that may throw, or be cancelled as it waits, so it cannot be linear. A signature in which that call throws nothing, as in `={e, []}>`, would allow it',
-                      ]
-                    : undefined,
+                b.predicate === 'Droppable' && refusal
+                    ? refusal
+                    : b.predicate === 'Droppable' && s.heldAcrossThrow?.includes(b.parameter)
+                      ? [
+                            'linear-live-at-throw',
+                            'This holds the value across a call that may throw, or be cancelled as it waits, so it cannot be linear. A signature in which that call throws nothing, as in `={e, []}>`, would allow it',
+                        ]
+                      : undefined,
             );
         }
         const { body, constraints = [] } = splitMethods(type, s.constraints);

@@ -1,4 +1,5 @@
 import { lensName, openLens, parameterLensMode, readOnlyPart } from './infer/lens-mode.ts';
+import { vectorLinearRefusals } from './vector-library.ts';
 import { isHostService } from '../host-services.ts';
 import { eachParameter } from '../core/semantic.ts';
 import {
@@ -525,6 +526,8 @@ export class Inferencer implements InferVisitContext {
             scheme,
             false,
             (node as { loc: number }).loc,
+            undefined,
+            vectorLinearRefusals.get(name),
         );
         const target = constructor ? undefined : this.group.byName.get(name);
         // A use within the group has the variables of the member itself.

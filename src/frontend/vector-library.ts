@@ -21,28 +21,26 @@ export const vectorMemberSpellings = [
     'Vector.clear',
 ] as const;
 
-export const vectorLibrarySource = `// Moves the elements of a vector onto the front of a list, last first, so the list keeps
-// their order.
-fn drainToList(mut ~v: mut ~Vector(a), mut acc: List(a)) {
-    if Vector.size(~v) == 0 {
-        acc
-    } else {
-        let mut x = vectorTakeLast(~v)
-        drainToList(~v, [x, ...acc])
-    }
-}
+/** Why a member that cannot take linear elements refuses them, by its spelling. */
+export const vectorLinearRefusals: ReadonlyMap<string, [code: string, message: string]> = new Map([
+    [
+        'Vector.insert',
+        [
+            'linear-live-at-throw',
+            '`Vector.insert` can throw while it holds the new element, so the elements cannot be linear',
+        ],
+    ],
+    [
+        'Vector.truncate',
+        ['linear-unconsumed', '`Vector.truncate` drops elements, so they cannot be linear'],
+    ],
+    [
+        'Vector.clear',
+        ['linear-unconsumed', '`Vector.clear` drops elements, so they cannot be linear'],
+    ],
+]);
 
-fn pushList(mut ~v: mut ~Vector(a), mut xs: List(a)) {
-    match xs {
-        mut [] -> ()
-        mut [x, ...rest] -> {
-            Vector.push(~v, x)
-            pushList(~v, rest)
-        }
-    }
-}
-
-// Drops elements from the end until at most \`length\` are left.
+export const vectorLibrarySource = `// Drops elements from the end until at most \`length\` are left.
 fn dropFrom(mut ~v: mut ~Vector(a), length: Int) {
     let size = Vector.size(~v)
     if size > length && size > 0 {
@@ -99,14 +97,16 @@ impl Vector {
             throw IndexOutOfBounds({index: i, length: size})
         } else {
             vectorMove(~v, i, size - 1)
-            vectorTakeLast(~v)
+            let mut taken = vectorTakeLast(~v)
+            taken
         }
     }
 
     // Move every element of \`other\` to the end, in order.
     fn append(mut ~v: mut ~Vector(a), mut other: Vector(a)) {
-        let mut source = other
-        pushList(~v, drainToList(~source, []))
+        for mut x in other {
+            Vector.push(~v, x)
+        }
     }
 
     // Keep at most the first \`length\` elements.
