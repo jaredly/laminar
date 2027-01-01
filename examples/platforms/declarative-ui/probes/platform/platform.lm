@@ -1,3 +1,4 @@
+// A minimal platform for the declarative UI scheduler probes.
 platform "local:declarative-ui-probe"
 requires { main :: () ={!Browser.Use, !Channel.Transfer, !Clock.Pause, !Async}> () }
 exposes [Browser, Channel, Clock, DomTree, Event]

@@ -51,7 +51,7 @@ test('dynamic inputs select all file-read consumers and standalone benchmark gat
                 './test/diagnostics-coverage.test.ts',
             ]),
         );
-    for (const path of ['examples/snake.lm', 'examples/server-pool.lm'])
+    for (const path of ['examples/programs/snake.lm', 'examples/servers/server-pool.lm'])
         expect(selectedTests(path)).toEqual(
             expect.arrayContaining([
                 './test/examples.test.ts',
@@ -226,7 +226,7 @@ test('snapshot owners and added tests are selected directly; mixed inputs form a
             { status: 'M', path: 'src/eval-typed.ts' },
             { status: 'M', path: 'test/__snapshots__/example.test.ts.snap' },
             { status: '?', path: 'test/new.test.ts' },
-            { status: 'A', path: 'examples/new.lm' },
+            { status: 'A', path: 'examples/language/new.lm' },
         ]);
         expect(plan.mode).toBe('selected');
         expect(plan.commands[0]).toEqual([
@@ -256,7 +256,7 @@ test('Bun import selection and explicit fixture selection execute current assert
             'test/unrelated.test.ts',
             "import {test} from 'bun:test'; test('unrelated sentinel', () => {throw Error('must not run')});",
         );
-        write('examples/snake.lm', '1');
+        write('examples/programs/snake.lm', '1');
         for (const path of [
             'test/examples.test.ts',
             'test/diagnostics-mutations.test.ts',
@@ -265,13 +265,13 @@ test('Bun import selection and explicit fixture selection execute current assert
         ])
             write(
                 path,
-                `import {expect,test} from 'bun:test'; import {readFileSync} from 'node:fs'; test('fixture', () => expect(readFileSync(${JSON.stringify(join(root, 'examples/snake.lm'))}, 'utf8')).toBe('1'));`,
+                `import {expect,test} from 'bun:test'; import {readFileSync} from 'node:fs'; test('fixture', () => expect(readFileSync(${JSON.stringify(join(root, 'examples/programs/snake.lm'))}, 'utf8')).toBe('1'));`,
             );
         git('add', '.');
         git('commit', '-qm', 'tests');
         // Both static code and a dynamically read fixture change together.
         write('src/leaf.ts', 'export const value = 1; // edit');
-        write('examples/snake.lm', '2');
+        write('examples/programs/snake.lm', '2');
         const plan = planChanges(root, 'HEAD');
         expect(plan.mode).toBe('selected');
         const outputs: string[] = [];

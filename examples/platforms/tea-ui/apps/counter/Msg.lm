@@ -1,3 +1,4 @@
+// The counter's messages.
 type Msg = [
     /// Add one.
     Increment

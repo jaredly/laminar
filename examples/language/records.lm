@@ -1,0 +1,9 @@
+// Borrowing the fields of a record and writing through one of them.
+{
+    let mut person = {name: "Lam", age: 5}
+    {
+        let {name, age} = ~person
+        name := "Yes"
+    }
+    person
+}

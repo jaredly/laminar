@@ -1,6 +1,6 @@
 # Lower mutual tail calls to loops in Go
 
-This plan implements [Mutual tail calls become loops](../tasks/mutual-tail-calls.md). A
+This plan implements [Mutual tail calls become loops](../done/tasks/mutual-tail-calls.md). A
 connection should be able to alternate between `guestLoop` and `roomLoop` without adding a Go
 stack frame or allocating dispatcher state on each transition.
 

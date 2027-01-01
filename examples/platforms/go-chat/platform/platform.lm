@@ -1,3 +1,4 @@
+// The chat server platform: WebSockets, rooms, a database and password hashing.
 platform "local:go-chat"
 requires {
     setup :: () ={Db.Error, !Db.Access, !Log.Write, !Async}> ()

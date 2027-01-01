@@ -1,5 +1,9 @@
 # Laminar compiler: usage, support and restrictions
 
+> **Historical.** For current commands, targets and options, see the
+> [command-line reference](../cli.md). Some of what this page describes has been removed, including the
+> `wasm32` (Emscripten) target, `--no-default-platform` and `--mode`.
+
 This is the user-facing summary of the compiler as of phase 7 of the
 [C code generation plan](c-codegen-plan.md). The design notes live in
 [the C backend](c-backend.md), [typed IR](typed-ir.md) and

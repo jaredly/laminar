@@ -560,7 +560,7 @@ user-written `is_eq` or `plus` would need operators to resolve through methods, 
 ## Type modules
 
 **Built**, as of 2026-12-01: see [current language rules](done/type-inference.md#type-modules-and-imports),
-[CLI and loading APIs](done/compiler.md#multi-file-programs), and the
+[loading files from the CLI](cli.md#programs-of-several-files), and the
 [completed plan](done/type-modules-plan.md). The examples below also explore future opacity.
 
 ### The rule

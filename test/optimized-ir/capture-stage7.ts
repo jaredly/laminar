@@ -29,7 +29,7 @@ export function captureReviewArtifacts() {
             '--target',
             'ts',
             '--runtime',
-            '../src/backends/ts/',
+            '../../src/backends/ts/',
         ]);
         // External-runtime CLI assembly has exactly two independent import lines.
         const [runtime, numeric, blank, ...body] = code.split('\n');
@@ -55,7 +55,7 @@ export function reviewMetrics(artifacts = captureReviewArtifacts()) {
 if (import.meta.main) {
     const artifacts = captureReviewArtifacts();
     for (const { name, code } of artifacts)
-        writeFileSync(join(root, `examples/${name}.lm.ts`), code);
+        writeFileSync(join(root, `examples/emitted/${name}.lm.ts`), code);
     writeFileSync(
         join(import.meta.dir, 'stage7-metrics.json'),
         run(

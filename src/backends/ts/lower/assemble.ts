@@ -1,13 +1,7 @@
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import type { IRFunction, IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import type { WireValuePlan } from '@/src/backend/boundary-plan.ts';
-import {
-    WIRE_HELPERS,
-    needsAdapter,
-    recursiveRecordsIn,
-    unionAdapters,
-    unionsIn,
-} from '../wire.ts';
+import { WIRE_HELPERS, needsAdapter, recordsIn, unionAdapters, unionsIn } from '../wire.ts';
 import { functionCode } from './instructions.ts';
 import { authoredDefinitionName, checksHost, tableKey, type TsModule } from './module.ts';
 import type { lowerExports } from './exports.ts';
@@ -180,7 +174,7 @@ function typeImportText(m: TsModule): string {
         for (const plan of [...entry.signature.parameters, entry.signature.result])
             if (needsAdapter(plan)) {
                 unionsIn(plan, publicTypes);
-                recursiveRecordsIn(plan, publicRecords);
+                recordsIn(plan, publicRecords);
             }
     }
     const importedTypes = [

@@ -1,5 +1,5 @@
+// Attempt: a dependency declares its own hosted operation (a fabricated native name).
 app { pf: platform "../../platform" }
 import ./Lib
 
-// Attempt: a dependency declares its own hosted operation (a fabricated native name).
 fn main() { Lib.write("x") }

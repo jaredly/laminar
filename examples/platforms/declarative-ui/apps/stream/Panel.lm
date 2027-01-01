@@ -1,1 +1,2 @@
+// What one stream panel shows.
 type Panel = {status: String, text: String, error: Option(String)}

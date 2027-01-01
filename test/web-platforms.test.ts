@@ -124,22 +124,24 @@ it('checks a platform example with a sibling module outside the platform package
 it('selects any bundled platform, relative to the document path or custom main.lm', () => {
     const demo = 'app { pf: platform "./platforms/demo-io" }';
     const server = 'app { pf: platform "./platforms/demo-net" }';
+    const nested = 'app { pf: platform "../platforms/demo-net" }';
     expect(selectedBundledPlatform(demo)).toBe('demo-io');
     expect(selectedBundledPlatform(server)).toBe('demo-net');
-    expect(selectedBundledPlatform(server, playgroundSourcePath('examples/server.lm'))).toBe(
-        'demo-net',
-    );
+    expect(
+        selectedBundledPlatform(nested, playgroundSourcePath('examples/servers/server.lm')),
+    ).toBe('demo-net');
     expect(selectedBundledPlatform('app { pf: platform "./platforms/missing" }')).toBeUndefined();
 });
 
 it('marks a bundled platform runnable only when the browser registry has its host', () => {
-    const path = playgroundSourcePath('examples/server.lm');
-    const text = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+    const path = playgroundSourcePath('examples/servers/server.lm');
+    const text = readFileSync(new URL('../examples/servers/server.lm', import.meta.url), 'utf8');
     const checked = checkPlaygroundSource(text, { path });
     expect(checked.hosted?.platform).toBe('local:demo-net');
     expect(browserPlatform(checked.hosted!.platform)).toBeUndefined();
     const demo = checkPlaygroundSource(
-        readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8'),
+        readFileSync(new URL('../examples/programs/mandelbrot.lm', import.meta.url), 'utf8'),
+        { path: playgroundSourcePath('examples/programs/mandelbrot.lm') },
     );
     expect(browserPlatform(demo.hosted!.platform)).toBeDefined();
 });
@@ -380,8 +382,8 @@ it('reports an edited root that uses a name its import does not provide, cached 
 });
 
 it('checks a platform with runtime slots (demo-net) the same from the cache as uncached', () => {
-    const path = playgroundSourcePath('examples/server.lm');
-    const text = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+    const path = playgroundSourcePath('examples/servers/server.lm');
+    const text = readFileSync(new URL('../examples/servers/server.lm', import.meta.url), 'utf8');
     const uncached = checkCounted(text, path, 'strict', true);
     const first = checkCounted(text, path, 'strict', false);
     const second = checkCounted(text, path, 'strict', false);

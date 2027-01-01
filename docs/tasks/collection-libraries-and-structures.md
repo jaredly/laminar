@@ -38,7 +38,7 @@ complexity and ownership behavior and no unnecessary compiler special cases.
   reuse), returns a new `List`, or both; whether it takes a comparator closure, an `Ordering`
   capability, or both; and whether the default is stable. Specify behavior for equal elements,
   NaN/float ordering (coordinating with
-  [ordering and comparators](ordering-and-comparators.md)), empty/singleton inputs, linear
+  [ordering and comparators](../done/tasks/ordering-and-comparators.md)), empty/singleton inputs, linear
   elements, allocation/scratch policy and checked errors from callbacks. Reuse the existing
   mergesort benchmark design rather than inventing a new algorithm without measurements.
 - **List/collection helpers.** Choose the initial set of helpers and callback contracts (pure vs
@@ -86,7 +86,7 @@ complexity and ownership behavior and no unnecessary compiler special cases.
 
 - [Growable vectors](../plans/growable-vectors.md) for in-place vector operations, queue growth
   helpers, and in-place sorting/walkers.
-- [Ordering and comparators](ordering-and-comparators.md) for sorting, priority queues and
+- [Ordering and comparators](../done/tasks/ordering-and-comparators.md) for sorting, priority queues and
   ordered collections.
 - [Map and Set plan](../done/map-and-set.md) for hash collections and, if implemented, their
-  [iteration](map-set-iteration.md) support for collection combinators.
+  [iteration](../done/tasks/map-set-iteration.md) support for collection combinators.

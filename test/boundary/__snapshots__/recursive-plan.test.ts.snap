@@ -217,40 +217,40 @@ struct lm_t_2eb8a09b5516a92c4a12d280c61d2f5f3f322ac617f325b150dade48cf962911 {
 exports[`recursive generated API spellings matches the declaration snapshots: go 1`] = `
 "// wire union be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67
 // cases: 1=Branch, 2=Leaf
-type LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67 struct {
+type HostTree struct {
 	Case uint32 // one-based case discriminator; zero is invalid
-	C1V0 []LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67 // Branch
+	C1V0 []HostTree // Branch
 	C2V0 int64 // Leaf
 }
 
 const (
-	LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Branch uint32 = 1 // Branch
-	LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Leaf uint32 = 2 // Leaf
+	HostTree__Tag_Branch uint32 = 1 // Branch
+	HostTree__Tag_Leaf uint32 = 2 // Leaf
 )
 
 // case 1: Branch
-func LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67_Branch(v0 []LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67) LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67 {
-	return LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67{Case: LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Branch, C1V0: v0}
+func HostTree_Branch(v0 []HostTree) HostTree {
+	return HostTree{Case: HostTree__Tag_Branch, C1V0: v0}
 }
-func LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Is_Branch(value LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67) bool {
-	return value.Case == LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Branch
+func HostTree__Is_Branch(value HostTree) bool {
+	return value.Case == HostTree__Tag_Branch
 }
-func LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Get_Branch(value LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67) (v0 []LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67, ok bool) {
-	if value.Case != LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Branch {
+func HostTree__Get_Branch(value HostTree) (v0 []HostTree, ok bool) {
+	if value.Case != HostTree__Tag_Branch {
 		return
 	}
 	return value.C1V0, true
 }
 
 // case 2: Leaf
-func LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67_Leaf(v0 int64) LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67 {
-	return LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67{Case: LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Leaf, C2V0: v0}
+func HostTree_Leaf(v0 int64) HostTree {
+	return HostTree{Case: HostTree__Tag_Leaf, C2V0: v0}
 }
-func LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Is_Leaf(value LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67) bool {
-	return value.Case == LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Leaf
+func HostTree__Is_Leaf(value HostTree) bool {
+	return value.Case == HostTree__Tag_Leaf
 }
-func LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Get_Leaf(value LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67) (v0 int64, ok bool) {
-	if value.Case != LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Tag_Leaf {
+func HostTree__Get_Leaf(value HostTree) (v0 int64, ok bool) {
+	if value.Case != HostTree__Tag_Leaf {
 		return
 	}
 	return value.C2V0, true
@@ -258,37 +258,37 @@ func LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__Get_L
 
 // wire union 1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf
 // cases: 1=End, 2=Link
-type LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf struct {
+type HostChain struct {
 	Case uint32 // one-based case discriminator; zero is invalid
 	C2V0 int64 // Link
-	C2V1 *LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf // Link
+	C2V1 *HostChain // Link
 }
 
 const (
-	LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_End uint32 = 1 // End
-	LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_Link uint32 = 2 // Link
+	HostChain__Tag_End uint32 = 1 // End
+	HostChain__Tag_Link uint32 = 2 // Link
 )
 
 // case 1: End
-func LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf_End() LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf {
-	return LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf{Case: LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_End}
+func HostChain_End() HostChain {
+	return HostChain{Case: HostChain__Tag_End}
 }
-func LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Is_End(value LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf) bool {
-	return value.Case == LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_End
+func HostChain__Is_End(value HostChain) bool {
+	return value.Case == HostChain__Tag_End
 }
-func LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Get_End(value LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf) bool {
-	return value.Case == LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_End
+func HostChain__Get_End(value HostChain) bool {
+	return value.Case == HostChain__Tag_End
 }
 
 // case 2: Link
-func LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf_Link(v0 int64, v1 *LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf) LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf {
-	return LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf{Case: LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_Link, C2V0: v0, C2V1: v1}
+func HostChain_Link(v0 int64, v1 *HostChain) HostChain {
+	return HostChain{Case: HostChain__Tag_Link, C2V0: v0, C2V1: v1}
 }
-func LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Is_Link(value LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf) bool {
-	return value.Case == LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_Link
+func HostChain__Is_Link(value HostChain) bool {
+	return value.Case == HostChain__Tag_Link
 }
-func LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Get_Link(value LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf) (v0 int64, v1 *LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf, ok bool) {
-	if value.Case != LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Tag_Link {
+func HostChain__Get_Link(value HostChain) (v0 int64, v1 *HostChain, ok bool) {
+	if value.Case != HostChain__Tag_Link {
 		return
 	}
 	return value.C2V0, value.C2V1, true
@@ -296,36 +296,36 @@ func LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__Get_L
 
 // wire union 9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e
 // cases: 1=X, 2=Y
-type LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e struct {
+type HostA struct {
 	Case uint32 // one-based case discriminator; zero is invalid
-	C2V0 *LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c // Y
+	C2V0 *HostB // Y
 }
 
 const (
-	LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_X uint32 = 1 // X
-	LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_Y uint32 = 2 // Y
+	HostA__Tag_X uint32 = 1 // X
+	HostA__Tag_Y uint32 = 2 // Y
 )
 
 // case 1: X
-func LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e_X() LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e {
-	return LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e{Case: LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_X}
+func HostA_X() HostA {
+	return HostA{Case: HostA__Tag_X}
 }
-func LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Is_X(value LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e) bool {
-	return value.Case == LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_X
+func HostA__Is_X(value HostA) bool {
+	return value.Case == HostA__Tag_X
 }
-func LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Get_X(value LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e) bool {
-	return value.Case == LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_X
+func HostA__Get_X(value HostA) bool {
+	return value.Case == HostA__Tag_X
 }
 
 // case 2: Y
-func LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e_Y(v0 *LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c) LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e {
-	return LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e{Case: LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_Y, C2V0: v0}
+func HostA_Y(v0 *HostB) HostA {
+	return HostA{Case: HostA__Tag_Y, C2V0: v0}
 }
-func LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Is_Y(value LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e) bool {
-	return value.Case == LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_Y
+func HostA__Is_Y(value HostA) bool {
+	return value.Case == HostA__Tag_Y
 }
-func LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Get_Y(value LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e) (v0 *LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c, ok bool) {
-	if value.Case != LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Tag_Y {
+func HostA__Get_Y(value HostA) (v0 *HostB, ok bool) {
+	if value.Case != HostA__Tag_Y {
 		return
 	}
 	return value.C2V0, true
@@ -333,44 +333,44 @@ func LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__Get_Y
 
 // wire union 0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c
 // cases: 1=W, 2=Z
-type LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c struct {
+type HostB struct {
 	Case uint32 // one-based case discriminator; zero is invalid
-	C1V0 []LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e // W
+	C1V0 []HostA // W
 }
 
 const (
-	LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_W uint32 = 1 // W
-	LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_Z uint32 = 2 // Z
+	HostB__Tag_W uint32 = 1 // W
+	HostB__Tag_Z uint32 = 2 // Z
 )
 
 // case 1: W
-func LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c_W(v0 []LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e) LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c {
-	return LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c{Case: LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_W, C1V0: v0}
+func HostB_W(v0 []HostA) HostB {
+	return HostB{Case: HostB__Tag_W, C1V0: v0}
 }
-func LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Is_W(value LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c) bool {
-	return value.Case == LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_W
+func HostB__Is_W(value HostB) bool {
+	return value.Case == HostB__Tag_W
 }
-func LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Get_W(value LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c) (v0 []LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e, ok bool) {
-	if value.Case != LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_W {
+func HostB__Get_W(value HostB) (v0 []HostA, ok bool) {
+	if value.Case != HostB__Tag_W {
 		return
 	}
 	return value.C1V0, true
 }
 
 // case 2: Z
-func LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c_Z() LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c {
-	return LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c{Case: LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_Z}
+func HostB_Z() HostB {
+	return HostB{Case: HostB__Tag_Z}
 }
-func LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Is_Z(value LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c) bool {
-	return value.Case == LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_Z
+func HostB__Is_Z(value HostB) bool {
+	return value.Case == HostB__Tag_Z
 }
-func LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Get_Z(value LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c) bool {
-	return value.Case == LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__Tag_Z
+func HostB__Get_Z(value HostB) bool {
+	return value.Case == HostB__Tag_Z
 }
 
 // wire record 2eb8a09b5516a92c4a12d280c61d2f5f3f322ac617f325b150dade48cf962911
-type Lm_2eb8a09b5516a92c4a12d280c61d2f5f3f322ac617f325b150dade48cf962911 struct {
-	F_6b696473 []Lm_2eb8a09b5516a92c4a12d280c61d2f5f3f322ac617f325b150dade48cf962911 // kids
+type HostRose struct {
+	F_6b696473 []HostRose // kids
 	F_76616c7565 int64 // value
 }
 "
@@ -380,89 +380,71 @@ exports[`recursive generated API spellings matches the declaration snapshots: ty
 "// Generated by Laminar's TypeScript boundary: the public API of structural union values.
 // Import these from a host module; the program converts them at the boundary.
 
-/** Recursive wire record 2eb8a09b5516a92c. */
-export type LmT_2eb8a09b5516a92c4a12d280c61d2f5f3f322ac617f325b150dade48cf962911 = { readonly kids: LmT_2eb8a09b5516a92c4a12d280c61d2f5f3f322ac617f325b150dade48cf962911[]; readonly value: number };
+/** Wire record 2eb8a09b5516a92c. */
+export type HostRose = { readonly kids: HostRose[]; readonly value: number };
 
 /** Wire union be6cbf682cdb5460: Branch | Leaf. */
-export type LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67 =
-    | { readonly tag: "Branch"; readonly items: readonly [LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67[]] }
+export type HostTree =
+    | { readonly tag: "Branch"; readonly items: readonly [HostTree[]] }
     | { readonly tag: "Leaf"; readonly items: readonly [number] };
-export const LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67 = {
+export const HostTree = {
     /** Case Branch (public discriminator 1). */
-    ["Branch"]: (v0: LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67[]): Extract<LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67, { readonly tag: "Branch" }> => ({ tag: "Branch", items: [v0] }),
+    ["Branch"]: (v0: HostTree[]): Extract<HostTree, { readonly tag: "Branch" }> => ({ tag: "Branch", items: [v0] }),
     /** Case Leaf (public discriminator 2). */
-    ["Leaf"]: (v0: number): Extract<LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67, { readonly tag: "Leaf" }> => ({ tag: "Leaf", items: [v0] }),
+    ["Leaf"]: (v0: number): Extract<HostTree, { readonly tag: "Leaf" }> => ({ tag: "Leaf", items: [v0] }),
 } as const;
-export const LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__is = {
-    ["Branch"]: (value: LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67): value is Extract<LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67, { readonly tag: "Branch" }> => value.tag === "Branch",
-    ["Leaf"]: (value: LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67): value is Extract<LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67, { readonly tag: "Leaf" }> => value.tag === "Leaf",
+export const HostTree__is = {
+    ["Branch"]: (value: HostTree): value is Extract<HostTree, { readonly tag: "Branch" }> => value.tag === "Branch",
+    ["Leaf"]: (value: HostTree): value is Extract<HostTree, { readonly tag: "Leaf" }> => value.tag === "Leaf",
 } as const;
-export const LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__tags = ["Branch", "Leaf"] as const;
+export const HostTree__tags = ["Branch", "Leaf"] as const;
 
 /** Wire union 1c9417c90d1ae245: End | Link. */
-export type LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf =
+export type HostChain =
     | { readonly tag: "End" }
-    | { readonly tag: "Link"; readonly items: readonly [number, LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf] };
-export const LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf = {
+    | { readonly tag: "Link"; readonly items: readonly [number, HostChain] };
+export const HostChain = {
     /** Case End (public discriminator 1). */
-    ["End"]: (): Extract<LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf, { readonly tag: "End" }> => ({ tag: "End" }),
+    ["End"]: (): Extract<HostChain, { readonly tag: "End" }> => ({ tag: "End" }),
     /** Case Link (public discriminator 2). */
-    ["Link"]: (v0: number, v1: LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf): Extract<LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf, { readonly tag: "Link" }> => ({ tag: "Link", items: [v0, v1] }),
+    ["Link"]: (v0: number, v1: HostChain): Extract<HostChain, { readonly tag: "Link" }> => ({ tag: "Link", items: [v0, v1] }),
 } as const;
-export const LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__is = {
-    ["End"]: (value: LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf): value is Extract<LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf, { readonly tag: "End" }> => value.tag === "End",
-    ["Link"]: (value: LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf): value is Extract<LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf, { readonly tag: "Link" }> => value.tag === "Link",
+export const HostChain__is = {
+    ["End"]: (value: HostChain): value is Extract<HostChain, { readonly tag: "End" }> => value.tag === "End",
+    ["Link"]: (value: HostChain): value is Extract<HostChain, { readonly tag: "Link" }> => value.tag === "Link",
 } as const;
-export const LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__tags = ["End", "Link"] as const;
+export const HostChain__tags = ["End", "Link"] as const;
 
 /** Wire union 9a9e239fef00259c: X | Y. */
-export type LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e =
+export type HostA =
     | { readonly tag: "X" }
-    | { readonly tag: "Y"; readonly items: readonly [LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c] };
-export const LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e = {
+    | { readonly tag: "Y"; readonly items: readonly [HostB] };
+export const HostA = {
     /** Case X (public discriminator 1). */
-    ["X"]: (): Extract<LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e, { readonly tag: "X" }> => ({ tag: "X" }),
+    ["X"]: (): Extract<HostA, { readonly tag: "X" }> => ({ tag: "X" }),
     /** Case Y (public discriminator 2). */
-    ["Y"]: (v0: LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c): Extract<LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e, { readonly tag: "Y" }> => ({ tag: "Y", items: [v0] }),
+    ["Y"]: (v0: HostB): Extract<HostA, { readonly tag: "Y" }> => ({ tag: "Y", items: [v0] }),
 } as const;
-export const LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__is = {
-    ["X"]: (value: LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e): value is Extract<LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e, { readonly tag: "X" }> => value.tag === "X",
-    ["Y"]: (value: LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e): value is Extract<LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e, { readonly tag: "Y" }> => value.tag === "Y",
+export const HostA__is = {
+    ["X"]: (value: HostA): value is Extract<HostA, { readonly tag: "X" }> => value.tag === "X",
+    ["Y"]: (value: HostA): value is Extract<HostA, { readonly tag: "Y" }> => value.tag === "Y",
 } as const;
-export const LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__tags = ["X", "Y"] as const;
+export const HostA__tags = ["X", "Y"] as const;
 
 /** Wire union 0d71f81c1afe0f53: W | Z. */
-export type LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c =
-    | { readonly tag: "W"; readonly items: readonly [LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e[]] }
+export type HostB =
+    | { readonly tag: "W"; readonly items: readonly [HostA[]] }
     | { readonly tag: "Z" };
-export const LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c = {
+export const HostB = {
     /** Case W (public discriminator 1). */
-    ["W"]: (v0: LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e[]): Extract<LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c, { readonly tag: "W" }> => ({ tag: "W", items: [v0] }),
+    ["W"]: (v0: HostA[]): Extract<HostB, { readonly tag: "W" }> => ({ tag: "W", items: [v0] }),
     /** Case Z (public discriminator 2). */
-    ["Z"]: (): Extract<LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c, { readonly tag: "Z" }> => ({ tag: "Z" }),
+    ["Z"]: (): Extract<HostB, { readonly tag: "Z" }> => ({ tag: "Z" }),
 } as const;
-export const LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__is = {
-    ["W"]: (value: LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c): value is Extract<LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c, { readonly tag: "W" }> => value.tag === "W",
-    ["Z"]: (value: LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c): value is Extract<LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c, { readonly tag: "Z" }> => value.tag === "Z",
+export const HostB__is = {
+    ["W"]: (value: HostB): value is Extract<HostB, { readonly tag: "W" }> => value.tag === "W",
+    ["Z"]: (value: HostB): value is Extract<HostB, { readonly tag: "Z" }> => value.tag === "Z",
 } as const;
-export const LmU_0d71f81c1afe0f5371fc764853aed22440a9e798abf56b6e2383eaa401b3dc8c__tags = ["W", "Z"] as const;
-
-// Readable aliases for the unions in each signature.
-export type LmHost0Arg0 = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67;
-export const LmHost0Arg0 = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67;
-export const LmHost0Arg0__is = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__is;
-export const LmHost0Arg0__tags = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__tags;
-export type LmHost0Arg1 = LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf;
-export const LmHost0Arg1 = LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf;
-export const LmHost0Arg1__is = LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__is;
-export const LmHost0Arg1__tags = LmU_1c9417c90d1ae245087b9225d9eb210005644dc952127f0e8c26d22cbc16d3cf__tags;
-export type LmHost0Arg2 = LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e;
-export const LmHost0Arg2 = LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e;
-export const LmHost0Arg2__is = LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__is;
-export const LmHost0Arg2__tags = LmU_9a9e239fef00259c16a7a60982eb729e9371020e01c0f4a940192923915f5d7e__tags;
-export type LmHost0Result = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67;
-export const LmHost0Result = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67;
-export const LmHost0Result__is = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__is;
-export const LmHost0Result__tags = LmU_be6cbf682cdb5460590f44d98b4877b9d6068c469b060bf2e7248c0ba9010e67__tags;
+export const HostB__tags = ["W", "Z"] as const;
 "
 `;

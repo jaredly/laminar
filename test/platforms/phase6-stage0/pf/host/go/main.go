@@ -9,7 +9,7 @@ import (
 	"spike/laminar_generated/bindings"
 )
 
-type dberr = bindings.LmE_62b2775265ee14710f06b09fa2ce4574b1396cb43aae6a14ab00ec08f400dcc3
+type dberr = bindings.DbError
 
 const (
 	errBusy       = 1

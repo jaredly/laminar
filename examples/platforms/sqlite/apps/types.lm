@@ -1,12 +1,11 @@
+// Storage classes and the strict typed reads: every column read names the class it expects, and
+// a mismatch is a checked `Misuse` that says which column. The one conversion is an integer read
+// as text, which is also how exact 64-bit values cross ts-node.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
 import pf.Sql
 import pf.Stmt
-
-// Storage classes and the strict typed reads: every column read names the class it expects, and
-// a mismatch is a checked `Misuse` that says which column. The one conversion is an integer read
-// as text, which is also how exact 64-bit values cross ts-node.
 
 fn describe(err) {
     match err {

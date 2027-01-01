@@ -1,3 +1,4 @@
+// `FsReport` on portable-cli, which has no `Fs`: rejected.
 app { pf: platform "../../portable-cli" }
 import ./FsReport
 

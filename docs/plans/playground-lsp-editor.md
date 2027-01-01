@@ -1,7 +1,7 @@
 # LSP editing for the web playground: implementation plan
 
 Implements the recommendation in [the editor spike](../spikes/playground-lsp-editor.md) for
-[the playground language server task](../tasks/playground-language-server.md): replace CodeJar with
+[the playground language server task](../done/tasks/playground-language-server.md): replace CodeJar with
 CodeMirror 6 and `@codemirror/lsp-client`, talking to the shared language server inside the
 existing checker worker.
 

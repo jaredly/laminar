@@ -14,7 +14,7 @@ steps is exactly what the author edited. The prose is in the
 | `step2` | `Env.get :: (String) ={Error, !Read}> String` with `Error = [Invalid(String), NotFound(String)]` | none |
 | `step3` | `Env.lookup :: (String) ={!Read}> [Found(String), Missing]` (the host builds a union) and `Env.describe :: ([Found(String), Missing]) ={!Read}> String` (the host inspects one) | none now; it needed platform unions first |
 
-The applications are in `apps/`. From `ts/`:
+The applications are in `apps/`. From the repository root:
 
 ```sh
 bun cli/laminar.ts run examples/platforms/author-walkthrough/apps/hello.lm --target ts       # step0

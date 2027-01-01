@@ -1,3 +1,4 @@
+// declarative-ui platform: actions, jobs and the paths that lend part of a model to a child.
 import Channel
 import Clock
 import Stream

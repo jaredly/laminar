@@ -406,8 +406,13 @@ describe('Direct Wasm inspection', () => {
     });
 
     it('rejects a bundled platform before lowering and names it', () => {
-        const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8');
-        const checked = checkPlaygroundSource(source);
+        const source = readFileSync(
+            new URL('../examples/programs/mandelbrot.lm', import.meta.url),
+            'utf8',
+        );
+        const checked = checkPlaygroundSource(source, {
+            path: playgroundSourcePath('examples/programs/mandelbrot.lm'),
+        });
         expect(checked.hosted?.platform).toBe('local:demo-io');
         let lowered = false;
         expect(() =>
@@ -416,7 +421,12 @@ describe('Direct Wasm inspection', () => {
             }),
         ).toThrow(/demo-io/);
         expect(lowered).toBe(false);
-        const result = inspectApplication(source, 'wasm');
+        const result = inspectApplication(
+            source,
+            'wasm',
+            true,
+            playgroundSourcePath('examples/programs/mandelbrot.lm'),
+        );
         expect(result.error).toContain('demo-io');
         expect(result.typed).toContain('typed-ir 1');
         expect(result.code).toBe('');
@@ -471,10 +481,14 @@ describe('Direct Wasm inspection', () => {
 });
 
 describe('platform applications emit native source', () => {
-    const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8');
+    const path = playgroundSourcePath('examples/programs/mandelbrot.lm');
+    const source = readFileSync(
+        new URL('../examples/programs/mandelbrot.lm', import.meta.url),
+        'utf8',
+    );
 
     it('emits C with the adapter bindings instead of a stub', () => {
-        const result = inspectApplication(source, 'c');
+        const result = inspectApplication(source, 'c', true, path);
         expect(result.error).toBeUndefined();
         expect(result.code).not.toContain('playground assembles none');
         expect(result.code).toContain('laminar_generated/bindings.h');
@@ -487,7 +501,7 @@ describe('platform applications emit native source', () => {
     });
 
     it('emits Go with the adapter bindings', () => {
-        const result = inspectApplication(source, 'go');
+        const result = inspectApplication(source, 'go', true, path);
         expect(result.error).toBeUndefined();
         expect(result.code).toContain('laminar_generated/bindings/bindings.go');
         expect(result.code).toContain('package ');
@@ -505,13 +519,13 @@ describe('platform applications emit native source', () => {
     });
 
     it('still checks and emits TypeScript for the same program', () => {
-        const result = inspectApplication(source, 'ts');
+        const result = inspectApplication(source, 'ts', true, path);
         expect(result.error).toBeUndefined();
         expect(result.code).not.toBe('');
     });
 
     it('keeps the explicit Direct Wasm refusal, naming the adapter and host limit', () => {
-        const result = inspectApplication(source, 'wasm');
+        const result = inspectApplication(source, 'wasm', true, path);
         expect(result.error).toContain('wasm-direct adapter');
         expect(result.error).toContain('--target wasm');
         expect(result.code).toBe('');
@@ -519,8 +533,8 @@ describe('platform applications emit native source', () => {
 });
 
 describe('compile-only platform applications', () => {
-    const path = playgroundSourcePath('examples/server.lm');
-    const server = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+    const path = playgroundSourcePath('examples/servers/server.lm');
+    const server = readFileSync(new URL('../examples/servers/server.lm', import.meta.url), 'utf8');
 
     it('check and emit without a browser host, relative to the document path', () => {
         const ts = inspectApplication(server, 'ts', true, path);
@@ -604,8 +618,16 @@ describe('highlights', () => {
     });
 
     it('keeps them in place for a bundled platform application', () => {
-        const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8');
-        const result = inspectApplication(source, 'wasm');
+        const source = readFileSync(
+            new URL('../examples/programs/mandelbrot.lm', import.meta.url),
+            'utf8',
+        );
+        const result = inspectApplication(
+            source,
+            'wasm',
+            true,
+            playgroundSourcePath('examples/programs/mandelbrot.lm'),
+        );
         // The backend refuses this platform, after the highlights are made.
         expect(result.error).toContain('demo-io');
         const found = named(source, result);

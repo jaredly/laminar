@@ -2,7 +2,7 @@
 
 Status: all phases are complete: phases 1 to 9, [Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex-complete)
 and phase 10 (docs). Task:
-[docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md). Phases 1 to 9 were written on
+[docs/done/tasks/simpler-pure-mode.md](tasks/simpler-pure-mode.md). Phases 1 to 9 were written on
 `codex/simpler-pure-mode` before read-only lenses, and Phase R carried them over that change.
 
 ## Goal

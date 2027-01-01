@@ -1,5 +1,5 @@
 // snake on the text-game platform: steer with w/a/s/d, quit with q.
-// A port of examples/snake.lm to the `local:text-game` contract. Food appears
+// A port of examples/programs/snake.lm to the `local:text-game` contract. Food appears
 // on a random free cell through the platform's Random.below operation; a fixed
 // LAMINAR_SEED makes a game replayable. The (-1, -1) sentinel is only possible
 // when the board is full, and then the game is over and every cell renders as
@@ -110,7 +110,7 @@ fn rowText(x: Int, y: Int, body: List((Int, Int)), food: (Int, Int)): String {
 }
 
 // One row per line, each terminated by a newline, exactly as Console.print did
-// in examples/snake.lm.
+// in examples/programs/snake.lm.
 fn rowsText(y: Int, body: List((Int, Int)), food: (Int, Int)): String {
     if y >= height() { "" } else { "${rowText(0, y, body, food)}\n${rowsText(y + 1, body, food)}" }
 }

@@ -1,1 +1,2 @@
+// The counter's state.
 type Model = {count: Int}

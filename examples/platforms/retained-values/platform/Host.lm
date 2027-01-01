@@ -1,3 +1,4 @@
+// retained-values platform: a hosted callback that takes a compound value.
 type Host = []
 
 // The one hosted operation: a callback that takes a compound value. The host receives the

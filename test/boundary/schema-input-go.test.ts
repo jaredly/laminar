@@ -116,10 +116,9 @@ function run(command: string, args: string[], cwd: string) {
 
 /** The generated Go record type behind `Schema.InputField` has a content hash name. */
 function fieldType(source: string): string {
-    const found =
-        /type (Lm_[0-9a-f]+) struct \{\n\tF_6b6579 string \/\/ key\n\tF_76616c7565 \*LmU_/.exec(
-            source,
-        )?.[1];
+    const found = /type (\w+) struct \{\n\tF_6b6579 string \/\/ key\n\tF_76616c7565 \*/.exec(
+        source,
+    )?.[1];
     if (!found) throw Error('No generated InputField record type');
     return found;
 }
@@ -136,7 +135,7 @@ import (
 	"host/laminar_generated/bindings"
 )
 
-type Input = bindings.LmEchoInputArg0
+type Input = bindings.SchemaInput
 type Field = bindings.${field}
 
 func must(ok bool, what string) {
@@ -165,25 +164,25 @@ func keys(entries []Field) string {
 }
 
 func sample() Input {
-	nested := bindings.LmEchoInputArg0_IRecord([]Field{
-		field("x", bindings.LmEchoInputArg0_IInteger("1")),
-		field("x", bindings.LmEchoInputArg0_IInteger("2")),
-		field("y", bindings.LmEchoInputArg0_IRecord([]Field{
-			field("z", bindings.LmEchoInputArg0_ISome(ptr(bindings.LmEchoInputArg0_ICase("Leaf", []Input{
-				bindings.LmEchoInputArg0_IString("payload"),
+	nested := bindings.SchemaInput_IRecord([]Field{
+		field("x", bindings.SchemaInput_IInteger("1")),
+		field("x", bindings.SchemaInput_IInteger("2")),
+		field("y", bindings.SchemaInput_IRecord([]Field{
+			field("z", bindings.SchemaInput_ISome(ptr(bindings.SchemaInput_ICase("Leaf", []Input{
+				bindings.SchemaInput_IString("payload"),
 			})))),
 		})),
 	})
-	return bindings.LmEchoInputArg0_IRecord([]Field{
-		field("beta", bindings.LmEchoInputArg0_IBool(true)),
-		field("alpha", bindings.LmEchoInputArg0_IList([]Input{
-			bindings.LmEchoInputArg0_IInteger("7"),
-			bindings.LmEchoInputArg0_ISome(ptr(nested)),
-			bindings.LmEchoInputArg0_INone(),
-			bindings.LmEchoInputArg0_IString("end"),
+	return bindings.SchemaInput_IRecord([]Field{
+		field("beta", bindings.SchemaInput_IBool(true)),
+		field("alpha", bindings.SchemaInput_IList([]Input{
+			bindings.SchemaInput_IInteger("7"),
+			bindings.SchemaInput_ISome(ptr(nested)),
+			bindings.SchemaInput_INone(),
+			bindings.SchemaInput_IString("end"),
 		})),
-		field("beta", bindings.LmEchoInputArg0_IString("dup")),
-		field("tail", bindings.LmEchoInputArg0_ICase("Done", nil)),
+		field("beta", bindings.SchemaInput_IString("dup")),
+		field("tail", bindings.SchemaInput_ICase("Done", nil)),
 	})
 }
 
@@ -199,14 +198,14 @@ func (h *host) OpEcho(a0 Input) bindings.LmOpEchoOutcome {
 }
 
 func checkOrder(value Input, top string, nested string, what string) {
-	entries, ok := bindings.LmEchoInputArg0__Get_IRecord(value)
+	entries, ok := bindings.SchemaInput__Get_IRecord(value)
 	must(ok, what+": a record")
 	must(keys(entries) == top, what+": top-level entry order and duplicates: "+keys(entries))
-	values, ok := bindings.LmEchoInputArg0__Get_IList(*entries[1].F_76616c7565)
+	values, ok := bindings.SchemaInput__Get_IList(*entries[1].F_76616c7565)
 	must(ok && len(values) == 4, what+": alpha list")
-	some, ok := bindings.LmEchoInputArg0__Get_ISome(values[1])
+	some, ok := bindings.SchemaInput__Get_ISome(values[1])
 	must(ok && some != nil, what+": nested Some")
-	nestedEntries, ok := bindings.LmEchoInputArg0__Get_IRecord(*some)
+	nestedEntries, ok := bindings.SchemaInput__Get_IRecord(*some)
 	must(ok, what+": nested record")
 	must(keys(nestedEntries) == nested, what+": nested entry order and duplicates: "+keys(nestedEntries))
 }

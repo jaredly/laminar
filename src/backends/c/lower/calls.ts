@@ -256,8 +256,12 @@ function nativeInPlace(
             !(isIntegerStorage(kind) && (op === '/' || op === '%'))) ||
         op === '~-' ||
         op === 'toFloat' ||
+        op === 'intMin' ||
+        op === 'intMax' ||
         op === 'charCode' ||
         floatFunctions.has(op) ||
+        op === 'floatToBits' ||
+        op === 'floatFromBits' ||
         op === 'not';
     return {
         expr:

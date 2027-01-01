@@ -1,3 +1,4 @@
+// tea-ui platform: the model/update/view loop.
 import Node
 import Snapshot
 import Ui

@@ -183,7 +183,7 @@ describe('cache keys: a platform project', () => {
         id: '/app/main.lm',
         path: '/app/main.lm',
         text: readFileSync(
-            new URL('../examples/guess-my-number.lm', import.meta.url),
+            new URL('../examples/programs/guess-my-number.lm', import.meta.url),
             'utf8',
         ).replace(/pf: platform "[^"]*"/, `pf: platform ${JSON.stringify(defaultPlatformId)}`),
     };

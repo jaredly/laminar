@@ -20,7 +20,7 @@ if (import.meta.main) {
     const captured = captureAggregateStage2();
     for (const name of aggregateNames)
         writeFileSync(
-            join(root, `examples/${name}.lm.ts`),
+            join(root, `examples/emitted/${name}.lm.ts`),
             run([
                 'cli/laminar.ts',
                 'emit',
@@ -30,7 +30,7 @@ if (import.meta.main) {
                 '--target',
                 'ts',
                 '--runtime',
-                '../src/backends/ts/',
+                '../../src/backends/ts/',
             ]),
         );
     writeFileSync(

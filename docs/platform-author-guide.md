@@ -1,16 +1,31 @@
 # Platform author guide
 
-Status: started in stage 1 of [platforms phase 6](done/platforms-plan-phase6.md). It covers the
-two boundaries a platform author needs first: what you can add with declarations and adapters
-alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
-(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Stage 8 added a section on distributing
-bundles (a lockfile, verification, diamond dependencies). The C Android profile added [Android C
-hosts and packaging](#android-c-hosts-and-packaging-c-android). The retained-value bindings work added
-[Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3), the reference interface
-(ABI 3) that `tea-ui` now uses, and later work
-[the same on C and Go](#passing-values-by-reference-on-c-and-go-abi-3). The runnable material is
-[`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
-CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
+This guide shows how to connect Laminar programs to host code in C, Go, TypeScript or WebAssembly. Read
+the sections up to [the second boundary](#the-second-boundary-unions-and-where-compiler-work-begins)
+first: they cover what you can add with declarations and adapters alone. The later sections are
+independent, so pick the ones that match your platform:
+
+- **Composing:** [restricting a platform](#restricting-a-platform),
+  [building one from others](#building-a-platform-from-others), and
+  [distributing one](#distributing-a-platform-or-library).
+- **Resources:** [vendored foreign code](#resources-and-vendored-foreign-code), and
+  [lending a host's resource](#lending-a-host-owned-resource-to-repeated-entries).
+- **Servers:** [a request handler](#a-single-backend-request-handler), and
+  [concurrent entries and callbacks](#concurrent-entries-and-host-triggered-callbacks).
+- **Holding a program's values in the host:**
+  [application types and a model](#application-supplied-types-and-a-host-held-model), and ABI 3 on
+  [TypeScript](#passing-values-by-reference-on-typescript-abi-3) and on
+  [C and Go](#passing-values-by-reference-on-c-and-go-abi-3).
+- **Games and browsers:** [a text game](#a-text-game-platform-frames-keys-and-a-host-clock),
+  [2D games](#a-2d-game-platform-c-first),
+  [Android](#android-c-hosts-and-packaging-c-android), and
+  [the playground](#browser-playground-support).
+
+To add one operation to a platform you already have, use
+[the checklist](#adding-the-next-operation-checklist). "Stage" and "phase" numbers in the text refer to
+the [plan](done/platforms-plan-phase6.md) this work followed. The runnable material is
+[`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md), which
+`test/platforms/phase6-extensibility.test.ts` checks in CI.
 
 Background: [the platforms plan](done/platforms-plan.md) (design),
 [host bindings API](host-bindings-api.md) and [assembly](host-bindings-assembly.md) (the
@@ -740,6 +755,41 @@ beside a `List(U8)`, and a list in a checked-error payload next to a real declar
 a missing toolchain is reported as `UNAVAILABLE` and never counted as parity, and
 `LAMINAR_REQUIRE_LIST_CONFORMANCE=1` makes it a failure. The per-profile suites (`lists`, `list-plan`,
 `c-lists`, `go-lists`, `ts-lists`) exercise malformed values, aliasing and cleanup.
+
+### Readable names for nested types
+
+A record, union or checked-error row that has a source name is declared under it in C, Go and
+TypeScript, so a nested type reads the way the Laminar program spells it. The name is built from its
+qualified source name: `Json.Member` is `JsonMember`, and a `Value` declared in module `Db` is `DbValue`
+when that name is free (see the collision rule below). In C the declarations are `lm_t_JsonMember`
+(record), `lm_u_JsonMember` (union, with its `lm_u_JsonMember_<Case>` constructors) and `lm_e_JsonMember`
+(error row). In Go they are `JsonMember`. In TypeScript, a union is `JsonMember` with a constructor
+object and `JsonMember__is` and `JsonMember__tags` companions, and a record is a plain exported type.
+
+The generated names follow these rules, the same in all three backends:
+
+- **Collisions.** A name that is already taken (a language keyword, a name the generated code or its
+  runtime uses, an ECMAScript global in TypeScript such as `Map` or `Error`, or another type's name)
+  is not used as it is. The type takes its module-qualified name, `<Name><Module>` (for example
+  `ValueDb` for `Db.Value`), and if that is also taken, `<Name><Module>2`, `<Name><Module>3`, and so on.
+  An error row whose name a record or union already holds takes `<Name>Row`.
+- **Canonical names and aliases.** Several source names can describe one shape (two modules each
+  declare `Value` with the same fields). One declaration owns the type and its helpers: a nominal
+  declaration if there is one, otherwise the lexicographically first qualified name. The other source
+  names are plain type aliases of it (`export type Other = Canonical;` in TypeScript, `type Other =
+  Canonical` in Go, `typedef Canonical Other;` in C). An alias has no constructors, predicates or tags of
+  its own; use the canonical name for those.
+- **Anonymous shapes.** A union with no source name, such as a structural union at a signature, keeps
+  the per-signature alias (`lm_<op>_arg0`, `Lm<Op>Arg0`, or the TypeScript equivalent) and the fingerprint
+  name underneath it. Recursive types without a name keep their fingerprint names too.
+- **The ABI is unchanged.** Names never enter a wire fingerprint, a field layout or a cache key for the
+  ABI. Renaming a source type (or adding one that collides) changes only the generated spelling, so a
+  host built against the old names must be recompiled, but the bytes crossing the boundary do not change.
+  Generated names are not stable identifiers across renames: copy them from the generated files, not
+  from a fingerprint.
+
+Read the exact spellings from `laminar_generated/bindings.h`, `laminar_generated/bindings/bindings.go` or
+`laminar_generated/bindings.ts`. Do not copy a `<fingerprint>` from them; read the name the header declares.
 
 ### Recursive types and nominal sums at the boundary
 
@@ -2381,7 +2431,7 @@ native C adapters are `c-native` (desktop SDL2, declared through `pkgConfig`) an
 `host/common/` and the same ABI 3 boundary; the contract is library-neutral, so Go and browser
 adapters can follow without changing applications. The plan is
 [2D game platform](done/2d-game-platform.md) and [Android shell for game-2d on the C
-backend](plans/game-2d-android-c.md).
+backend](done/game-2d-android-c.md).
 
 ```lm
 platform "local:game-2d"

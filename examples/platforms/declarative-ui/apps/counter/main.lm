@@ -1,3 +1,4 @@
+// A counter whose action publishes a change, sleeps 100 ms and publishes the reverse change.
 app { pf: platform "../../platform" }
 import ./Model
 import pf.Ui

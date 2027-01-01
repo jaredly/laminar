@@ -4,11 +4,12 @@ import type {
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import {
+    cDeclaredType,
     cUnionNames,
-    cUnionTypeName,
     mapConcreteCase,
     wireDeep,
 } from '@/src/backend/boundary-wire.ts';
+import { cWireType } from '@/src/boundary/emit/wire-plan.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { cText } from './lower/code.ts';
 import { unsupported } from './lower/layouts.ts';
@@ -43,38 +44,6 @@ type Conversion = {
     wtype: string;
     body: Statement[];
 };
-
-function cWireType(plan: WireValuePlan): string {
-    switch (plan.kind) {
-        case 'unit':
-        case 'bool':
-        case 'u8':
-            return 'uint8_t';
-        case 'u32':
-            return 'uint32_t';
-        case 'int':
-            return 'int64_t';
-        case 'u64':
-            return 'uint64_t';
-        case 'float':
-            return 'double';
-        case 'string':
-        case 'bytes':
-            return 'lm_view';
-        case 'resource':
-            return 'uint64_t';
-        case 'record':
-            return `lm_t_${plan.fingerprint}`;
-        case 'union':
-            return cUnionTypeName(plan.fingerprint);
-        case 'ref':
-            return plan.target === 'union'
-                ? cUnionTypeName(plan.fingerprint)
-                : `lm_t_${plan.fingerprint}`;
-        case 'list':
-            return `lm_l_${plan.fingerprint}`;
-    }
-}
 
 function cWireField(field: { hex: string }): string {
     return `f_${field.hex}`;
@@ -361,7 +330,7 @@ function refHelper(
     const cached = marshal.names.get(key);
     if (cached) return cached;
     const ctype = type(layoutId);
-    const wtype = cWireType(plan);
+    const wtype = cWireType(plan, marshal.boundary.typeNames);
     let name = `lm_${direction === 'in' ? 'from' : 'to'}_wire_ref_${plan.fingerprint}`;
     while (marshal.taken.has(name)) name += '_x';
     marshal.taken.add(name);
@@ -416,7 +385,7 @@ function wireHelper(
     const cached = marshal.names.get(key);
     if (cached) return cached;
     const ctype = type(layoutId);
-    const wtype = cWireType(plan);
+    const wtype = cWireType(plan, marshal.boundary.typeNames);
     let name = `lm_${direction === 'in' ? 'from' : 'to'}_wire_${plan.fingerprint}`;
     while (marshal.taken.has(name)) name += '_x';
     marshal.taken.add(name);
@@ -557,7 +526,7 @@ function convertList(
         plan.element.kind === 'ref'
             ? { plan: refTarget(marshal, plan.element), depth: 'depth + 1' }
             : { plan: plan.element, depth: 'depth' };
-    const items = { ...element, wire: cWireType(plan.element) };
+    const items = { ...element, wire: cWireType(plan.element, marshal.boundary.typeNames) };
     if (low.layouts.layout(to.layoutId).kind === 'vector') convertVector(low, marshal, items, to);
     else convertChain(low, marshal, items, to);
 }
@@ -783,7 +752,10 @@ function convertUnion(
     const { body, ctype, direction, layoutId, wtype } = to;
     if (layout(layoutId).kind !== 'union')
         return unsupported('A wire union needs a concrete union layout');
-    const names = cUnionNames(plan);
+    const names = cUnionNames(
+        plan,
+        cDeclaredType(marshal.boundary.typeNames, 'union', plan.fingerprint),
+    );
     const fail: Statement =
         direction === 'in' ? cc`*out = (${ctype}){0};` : cc`*out = (${wtype}){0};`;
     if (direction === 'out') body.push(fail);
@@ -1114,7 +1086,7 @@ export function addHostWrapper(
         /** Concrete arguments the host owns, which are dropped once it has returned. */
         const owned: { value: string; layout: string }[] = [];
         plan.signature.parameters.forEach((parameter, index) => {
-            const wire = cWireType(parameter);
+            const wire = cWireType(parameter, marshal.boundary.typeNames);
             const value = wireVar(marshal, 'wire');
             const helper = wireHelper(low, marshal, parameter, abi.arguments[index]!, 'out');
             const s = wireVar(marshal, 'status');

@@ -1,3 +1,4 @@
+// Library for the `lib-unknown-package` attempt: imports through an alias nobody granted.
 import host.Raw
 
 type Lib = {}

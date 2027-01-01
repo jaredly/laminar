@@ -1,0 +1,569 @@
+// A tour of lenses and the rest of the core language, written as `test` declarations. Translated
+// from flow.fl.
+app { pf: platform "../platforms/demo-io" }
+import pf.Console
+
+/**
+ * This is a translation of flow.fl to my syntax,
+ * along with some basic tests of the functions
+ */
+// ~a means the same as a/a,
+// so this has type `Float/Int -> ()`, modifying the integer it was passed in place.
+inc :: (mut ~Float) => mut ()
+fn inc(mut ~x) {x = x + 1}
+
+test "inc" {
+    let mut x = 5
+    inc(~x)
+    assertEqual(x, 6)
+}
+
+fst2 :: (mut (a, b)/(a', b)) => mut a/a'
+fn fst2(mut ~(x, y)) ~x
+
+fn snd(mut ~(x, y)) ~y
+
+test "nested lens" {
+    let mut x = (1, 2)
+    let mut z = {
+        let y = ~fst2(~x)
+        y := 5
+    }
+    assertEqual((z, x), (1, (5, 2)))
+}
+
+incFst :: (mut ~(Float, a)) => mut ()
+fn incFst(mut ~x) inc(~fst(~x))
+
+test "incfst" {
+    let mut x = (1, 4)
+    incFst(~x)
+    assertEqual(x, (2, 4))
+}
+
+idf :: (mut ~a) => mut ()
+fn idf(mut ~x) ()
+
+test "idf" {
+    let mut x = 2
+    idf(~x)
+    assertEqual(x, 2)
+}
+
+idl :: (mut a/b) => mut a/b
+fn idl(mut ~x) ~x
+
+test "idl" {
+    let mut x = 2
+    let mut z = {
+        let m = ~idl(~x)
+        m := 4
+    }
+    assertEqual((z, x), (2,4))
+}
+
+united :: (mut ~a) => mut ~()
+fn united(mut ~x) ~()
+
+test "united" {
+    let mut x = 2
+    let mut z = {
+        let m = ~united(~x)
+        m := ()
+    }
+    assertEqual((z, x), ((), 2))
+}
+
+fn gimme(mut initial) ~{
+    lens b <- initial
+    ()
+}
+
+test "gimme" {
+    let mut x = 2
+    let mut z = {
+        let m = ~gimme(5)
+        m := ()
+    }
+    assertEqual((z, x), (5,2))
+}
+
+/*
+This should fail, but doesn't.
+In my next rewrite, I'll have a more
+principled stance on variables.
+but right now I don't.
+// pollution
+{
+    let a = 1
+    let b = {
+        let c = 2
+        3
+    }
+    (a, b, c)
+}
+
+(1, 3, 2)
+*/
+test "ok" {
+    let mut m = ()
+    let mut n = {
+        let ok = ~{
+            lens b <- 5
+            m := b
+        }
+        ok := 10
+    }
+    assertEqual((m, n), (10,5))
+}
+
+swap :: (mut (a, b)/(c, d)) => mut (b, a)/(d, c)
+fn swap(mut ~(x, y)) ~(y, x)
+
+test "swap" {
+    let mut x = (1, 2)
+    {
+        let z = ~swap(~x)
+        incFst(~z)
+    }
+    assertEqual(x , (1,3))
+}
+
+test "incfst swap" {
+    let mut x = (1, 2)
+    {incFst(~swap(~x))}
+    assertEqual(x, (1,3))
+}
+
+united' :: (mut ~a) => mut ()
+fn united'(mut ~x) ()
+
+test "united2" {
+    let mut x = 1
+    united'(~x)
+    assertEqual(x, 1)
+}
+
+makeunit :: (()) => own ~()
+fn makeunit(()) ~()
+
+take :: (mut a/()) => mut a
+fn take(mut ~a) {a := ()}
+
+test "take" {
+    let mut x = 1
+    take(~x)
+    assertEqual(x, ())
+}
+
+map :: (mut (mut a) => mut b, mut a/b) => mut ()
+fn map(mut f, mut ~x) {x = f(x)}
+
+fn double(mut x) {(x * 2)}
+
+test "map double" {
+    let mut x = 10
+    map(double, ~x)
+    assertEqual(x, 20)
+}
+
+test "nothing" {
+    fn nothing() {4}
+    assertEqual(nothing(), 4)
+}
+
+test "multi" {
+    fn multi(mut a, mut b, mut c) {(a, b + c)}
+    assertEqual(multi(2, 3, 4), (2,7))
+}
+
+unmap :: (mut (mut a/b) => mut (), mut a) => mut b
+fn unmap(mut f, mut x) {
+    f(~x)
+    x
+}
+
+test "unmap" {assertEqual(unmap(inc, 5), 6)}
+
+test "swapp" {
+    let mut a = (1, 2)
+    let mut m = {
+        let x = ~swap(~a)
+        5
+    }
+    assertEqual((m, a), (5,(1,2)))
+}
+
+fn swap2(mut ~v) ~swap(~v)
+
+test "fst swap" {
+    let mut x = (1, 2)
+    inc(~fst(~swap2(~x)))
+    assertEqual(x, (1,3))
+}
+
+fcomp :: (mut (mut b/b') => mut c/c', mut (mut a/a') => mut b/b', mut a/a') => mut c/c'
+fn fcomp(mut g, mut f, mut ~x) {~g(~f(~x))}
+
+test "fcomp" {
+    let mut x = ((1, 2), 3)
+    fcomp(fst, fst, ~x) = 5
+    assertEqual(x, ((5,2),3))
+}
+
+over :: ((mut (mut a) => mut b), (mut (mut c/d) => mut a/b), mut c) => mut d
+fn over(mut f, mut g, mut x) {
+    map(f, ~g(~x))
+    x
+}
+
+test "over double" {
+    let mut x = (5, 2)
+    assertEqual(over(double, fst, (5, 2)), (10, 2))
+}
+
+// join :: ((a/a' => b/b'), (c/c' => d/d'), (a,c)/(a',c')) => (b,d)/(b',d')
+fn join(mut f, mut g, mut ~(x, y)) ~(f(~x), g(~y))
+
+// funcurry :: (a/a' -> b/b' -> c/c') -> (a, b)/(a', b') -> c/c'
+// fn funcurry(f, ~(x, y)) ~f(~(x, y))
+// This isn't actually interesting in my setup
+//
+// swapPair :: (a, b)/(b, a) -> ()
+fn swapPair(mut ~(x, y)) {y = x := y}
+
+test "swapPair" {
+    let mut x = (1, 2)
+    swapPair(~x)
+    assertEqual(x, (2,1))
+}
+
+/*
+// --------------------
+// Prelude
+// --------------------
+// The functions in this section are defined without function bodies.
+// They are implemented in Linear Haskell in `linear-base` or the prelude `FlowPrelude.hs`.
+// --------------------
+
+// In Linear Haskell, these actually have typeclass constraints on `a`.
+putStrLn :: String -> ~World -> ()
+print :: a -> ~World -> ()
+dup :: ~a -> a
+consume :: a -> ()
+
+// These file-management functions use built-in types for the real-world and file handles.
+openFile :: String -> ~World -> Handle
+truncateFile :: String -> ~World -> Handle
+readFile :: ~(World, Handle) -> String
+writeFile :: String -> ~(World, Handle) -> ()
+closeFile :: Handle -> ~World -> ()
+*/
+// --------------------
+// Stack-based evaluator
+// --------------------
+// In this section, we use flow typing to implement a stack-based evaluator.
+// We use flow parameters to model the state of the stack.
+// Instructions are integers (push the number to the stack)
+// or characters that have an effect on the stack, such as adding the top two numbers
+// or printing the topmost number.
+// --------------------
+// Pop an element from a list in-place.
+// pop :: ~(List Float) -> Float
+fn pop(mut ~xs) (
+    match xs {
+        mut [y, ...ys] -> {
+            xs = ys
+            y
+        }
+        [] -> {
+            xs = []
+            throw Nope
+        }
+    }
+)
+
+test "ok folks" {
+    try {
+        let mut x = [1, 2, 3]
+        pop(~x)
+        assertEqual(x, [2,3])
+    } catch {_ -> ()}
+}
+
+// Push an element onto a list in-place.
+// push :: Float -> ~(List Float) -> ()
+fn push(mut x, mut ~xs) {xs := [x, ...xs]}
+
+test "push" {
+    let mut x = [1, 2]
+    push(5, ~x)
+    assertEqual(x, [5,1,2])
+}
+
+// Making sure match on string works
+test "match on string" {
+    let mut x = "Hello"
+    assertEqual(match x {
+        "One" -> 5
+        "Hello" -> 10
+        _ -> 0
+    }, 10)
+}
+
+// exec :: List (Either Float Char) -> ~(List Float, World) -> ()
+fn exec(mut is, mut ~(stk, w)) (
+    match is {
+        [] -> ()
+        mut [Left(n), ...is] -> {
+            push(n, ~stk)
+            exec(is, ~(stk, w))
+        }
+        mut [Right("+"), ...is] -> {
+            push(pop(~stk) + pop(~stk), ~stk)
+            exec(is, ~(stk, w))
+        }
+        mut [Right("-"), ...is] -> {
+            push(pop(~stk) - pop(~stk), ~stk)
+            exec(is, ~(stk, w))
+        }
+        mut [Right("*"), ...is] -> {
+            push(pop(~stk) * pop(~stk), ~stk)
+            exec(is, ~(stk, w))
+        }
+        mut [Right("/"), ...is] -> {
+            push(pop(~stk) / pop(~stk), ~stk)
+            exec(is, ~(stk, w))
+        }
+        mut [Right("p"), ...is] -> {
+            Console.print("Ya ${pop(~stk)}")
+            exec(is, ~(stk, w))
+        }
+        mut [Right("d"), ...is] -> {
+            let mut x = pop(~stk)
+            push(dup(~x), ~stk)
+            push(x, ~stk)
+            exec(is, ~(stk, w))
+        }
+        mut [Right(x), ...is] -> {
+            // putStrLn("Unrecognised operation:", ~w)
+            Console.print(x)
+            exec(is, ~(stk, w))
+        }
+    }
+)
+
+fn run(mut is) {
+    let mut stk = []
+    let mut w = 0
+    exec(is, ~(stk, w))
+    stk
+}
+
+test "run 5 + 3" {
+    try {
+        assertEqual(run([Left(5), Left(3), Right("+")]), [8])
+    } catch {_ -> ()}
+}
+
+test "run 52 - 5 * 10" {
+    try {
+        assertEqual(run( [
+            Left(5), Left(10), Right("*"), Left(52), Right("-")
+        ] ), [2])
+    } catch {_ -> ()}
+}
+
+// --------------------
+// Examples from "From Linearity to Borrowing", Wagner et al.
+// (https://dl.acm.org/doi/10.1145/3764117)
+// --------------------
+//
+// First we need to establish some basic functions on lists.
+// negate :: Bool -> Bool
+fn negate(mut b) (
+    match b {
+        true -> false
+        false -> true
+    }
+)
+
+test "negate" {assertEqual(negate(true), false)}
+
+// Consumes the input.
+// length' :: List String -> Float
+fn length'(mut xs) (
+    match xs {
+        [] -> 0
+        mut [y, ...ys] -> {
+            // drop(y)
+            1 + length'(ys)
+        }
+    }
+)
+
+test "length" {assertEqual(length'([1, 2, 3]), 3)}
+
+// length :: ~List a -> Float
+fn length(mut ~xs) (
+    match ~xs {
+        [] -> 0
+        [y, ...ys] -> 1 + length(~ys)
+    }
+)
+
+test "length ~" {
+    let mut x = [1, 2, 3]
+    assertEqual((length(~x), x), (3, [1, 2, 3]))
+}
+
+
+split :: (mut Char, mut List(Char)) => mut (List(Char), List(Char))
+fn split(mut c, mut xs) (
+    match xs {
+        [] -> {
+            ([], [])
+        }
+        mut [x, ...xs] -> (
+            match (dup(~x) == dup(~c)) {
+                true -> {
+                    ([], xs)
+                }
+                false -> {
+                    let mut (y, z) = split(c, xs)
+                    ([x, ...y], z)
+                }
+            }
+        )
+    }
+)
+
+splitMany :: (mut Char, mut List(Char)) => mut List(List(Char))
+fn splitMany(mut c, mut xs) (
+    match split(dup(~c), xs) {
+        mut (word, []) -> {
+            [word]
+        }
+        mut (word, tail) -> [word, ...splitMany(c, tail)]
+    }
+)
+
+// words :: String -> List String
+fn words(mut text) splitMany(' ', text)
+
+// lines :: String -> List String
+fn lines(mut text) splitMany('\n', text)
+
+// fileWords :: ~(World, Handle) -> Float
+fn fileWords(mut ~(w, f)) length'(words(String.charList(#readFile(~(w, f)))))
+
+// fileLines :: ~(World, Handle) -> Float
+fn fileLines(mut ~(w, f)) length'(lines(String.charList(#readFile(~(w, f)))))
+
+// avg :: ~World -> ()
+fn avg(mut fileName, mut ~w) {
+    let mut f = #openFile(fileName, ~w)
+    #putStrLn(
+        "This source file has the following average number of words per line:", ~w
+    )
+    Console.print("Avg ${fileWords(~(w, f)) / fileLines(~(w, f))}")
+    #closeFile(f, ~w)
+}
+
+// We run into call stack issues
+// {
+//     let w = 0
+//     avg("example.txt", ~w)
+//     // logs()
+// }
+
+fn aside(mut ~(a, b)) ~{
+    lens c <- (a + b)
+    a = 2
+    b = 3
+    c
+}
+
+// fn useFile(name, ~w) ~{
+//     lens (fd, w2) <- (#openFile(name, ~w), w)
+//     closeFile(fd)
+//     w := w2
+// }
+//
+// {
+//     let ops = []
+//     let text = {
+//         let (file, ops2) = ~useFile("example.txt", ~ops)
+//         readFile(~(ops2, file))
+//     }
+//     (text, ops)
+// }
+//
+// ("two\nthree four five\nsix seven height nine", [])
+
+/*
+
+// --------------------
+// Examples from "Capturing Types", Boruch-Gruszecki et al.
+// (https://dl.acm.org/doi/pdf/10.1145/3618003)
+// --------------------
+
+// This is the usingFile combinator from "Capturing Types".
+// Since this compiler targets Linear Haskell, we can't implement
+// the `withFile` combinator from our paper exactly as written,
+// since we have to take into account the state of the real world here.
+usingFile :: String -> (~(World, Handle) -> a) -> ~World -> a
+usingFile x f ~w = {
+  let h = truncateFile x ~w
+  let a = f ~(w, h)
+  closeFile h ~w
+  a
+}
+
+fileDemo :: ~World -> ()
+fileDemo = usingFile "out.txt" (writeFile "Hello, world!")
+
+goodFileUsage :: String -> ~World -> ()
+goodFileUsage s = usingFile "good.txt" (writeFile s)
+
+// This is an example of bad resource usage from "Capturing Types".
+// In flow typing, this doesn't compile, as expected
+// (uncomment to see the compiler's error messages).
+// badFileUsage :: String -> ~World -> ()
+// badFileUsage s ~w = usingFile "good.txt" (\~(w, f) -> \() -> writeFile s ~(w, f)) ~w ()
+
+// --------------------
+// Main function
+// Uncomment one of the lines below to run one of the included demos.
+// --------------------
+
+main :: ~World -> ()
+main = execDemo
+// main = avg
+// main = fileDemo
+// main = goodFileUsage "This program uses files correctly."
+
+execDemo :: ~World -> ()
+execDemo ~w =
+  let stack = []
+  // A program to evaluate (2 + 6)^2 and print the result.
+  // Here, 'd' means "duplicate the top element of the stack",
+  // and 'p' means "print the top element of the stack".
+  let instrs = [Left 2, Left 6, Right '+', Right 'd', Right '*', Right 'p']
+  exec instrs ~(stack, w)
+  putStrLn "Final stack was:" ~w
+  print stack ~w
+  */
+fn range(mut n) {
+    match n {
+        0 -> []
+        mut n -> [dup(~n), ...range(n - 1)]
+    }
+}
+
+fn main() {
+    match range(10) {
+        mut [first, ..._] -> Console.print("range(10) starts at ${first}")
+        [] -> Console.print("empty")
+    }
+}

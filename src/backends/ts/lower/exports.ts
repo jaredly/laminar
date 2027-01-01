@@ -310,12 +310,12 @@ function printExport(
     const given = referenceSignature
         ? referenceSignature.result
         : publicResult
-          ? tsWireType(publicResult)
+          ? tsWireType(publicResult, false, m.options.boundary?.typeNames)
           : result;
     const wrapper = `${options.reference ? '' : 'export '}${async ? 'async ' : ''}function ${publicName}${chosen || !parameters.length ? '' : `<${parameters.map(name).join(', ')}>`}(${fn.args
         .map(
             (a, k) =>
-                `${publicParameters[k]}: ${referenceSignature ? referenceSignature.parameters[k]! : borrowedHandle(m, a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true) : flow(subFlow(a))}`,
+                `${publicParameters[k]}: ${referenceSignature ? referenceSignature.parameters[k]! : borrowedHandle(m, a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true, m.options.boundary?.typeNames) : flow(subFlow(a))}`,
         )
         .join(', ')}): ${async ? `Promise<${given}>` : given} { ${body} }`;
     return {

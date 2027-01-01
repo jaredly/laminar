@@ -1,4 +1,4 @@
-// Replay a game. Edit the list of squares below or use ../tic-tac-toe.lm to play interactively.
+// Replay a game. Edit the list of squares below or use ../programs/tic-tac-toe.lm to play interactively.
 
 type Cell = [Empty, X, O]
 // the nine places on the board, left to right and top to bottom

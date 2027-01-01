@@ -1,10 +1,3 @@
-app { pf: platform "../platform" }
-
-import ./asteroids/Hud
-import ./asteroids/Ship
-import ./asteroids/TouchPad
-import ./asteroids/Game
-
 // Asteroids with flocking space-boids, on the game-2d platform. It is also a stress test.
 //
 // Shoot asteroids for points; big ones split in two. Every asteroid destroyed gives birth to a
@@ -29,6 +22,12 @@ import ./asteroids/Game
 //   Grid      finds what is near a boid
 //   Space     the wrapping screen
 //   Dice      ranged random numbers
+app { pf: platform "../platform" }
+
+import ./asteroids/Hud
+import ./asteroids/Ship
+import ./asteroids/TouchPad
+import ./asteroids/Game
 
 type State = {game: Game, pad: TouchPad, quit: Bool, faults: Int, frameMs: Float}
 

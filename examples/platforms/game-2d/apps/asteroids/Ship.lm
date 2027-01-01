@@ -1,3 +1,4 @@
+// The player's ship: turning, thrust, firing and drawing.
 import pf.Draw
 import ./Bullet
 import ./Pool

@@ -1,22 +1,13 @@
-// Stage 3 assembly: stage declared host inputs and generated files in a fresh directory, invoke
-// only the selected profile's tools with argument arrays, verify the inventory, then publish the
-// artifact atomically into an absent/empty destination.
+// Stage 3 assembly: write declared host inputs and generated files into the destination, invoke
+// only the selected profile's tools with argument arrays, verify the inventory, then write the
+// artifact description and mark the destination complete.
 //
 // Generation (`emitBoundary`) remains pure. `writeEmittedArtifact` stages an emitted inventory
 // without invoking a foreign compiler; `assembleArtifact` builds a native executable. Profile-
 // specific staging, tool invocation, flags and identity live behind `AssemblyDriver`; this file
 // enforces path safety, collisions, inventory verification, caching and publishing.
-import {
-    lstatSync,
-    mkdirSync,
-    mkdtempSync,
-    readdirSync,
-    readFileSync,
-    renameSync,
-    rmdirSync,
-    writeFileSync,
-} from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { stableHash } from '@/src/stable-hash.ts';
 import {
     diag,
@@ -54,6 +45,12 @@ import {
 } from './inputs.ts';
 import { computeAssemblyFingerprint } from './fingerprint.ts';
 import { restoreAssemblyCache, storeAssemblyCache } from './cache.ts';
+import {
+    INCOMPLETE_FILE_NAME,
+    claimDestination,
+    completeDestination,
+    destinationProblem,
+} from './destination.ts';
 import {
     collidesWithReserved,
     findPathCollisions,
@@ -178,43 +175,14 @@ function materialize(
         ...collisions.map((problem) => ({ code: problem.code, message: problem.message })),
     );
     for (const entry of entries) {
-        if (entry.stagedPath === ARTIFACT_FILE_NAME) {
+        if ([ARTIFACT_FILE_NAME, INCOMPLETE_FILE_NAME].includes(entry.stagedPath)) {
             problems.push({
                 code: 'assembly/output-collision',
-                message: 'No input may produce artifact.json',
+                message: `No input may produce ${entry.stagedPath}`,
             });
         }
     }
     return { entries, problems, state: contribution.state ?? {} };
-}
-
-function destinationProblem(destination: string): string | undefined {
-    try {
-        const stat = lstatSync(destination);
-        if (!stat.isDirectory()) return 'destination exists and is not a directory';
-        if (readdirSync(destination).length > 0) return 'destination exists and is not empty';
-        return undefined;
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-        return `cannot inspect destination: ${(error as Error).message}`;
-    }
-}
-
-function publish(stage: string, destination: string): string | undefined {
-    const problem = destinationProblem(destination);
-    if (problem) return problem;
-    try {
-        try {
-            lstatSync(destination);
-            rmdirSync(destination);
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        }
-        renameSync(stage, destination);
-        return undefined;
-    } catch (error) {
-        return `cannot publish artifact: ${(error as Error).message}`;
-    }
 }
 
 function inventoryStage(
@@ -227,7 +195,7 @@ function inventoryStage(
         const absolute = relative === '.' ? stage : join(stage, relative);
         for (const name of readdirSync(absolute).sort()) {
             const child = relative === '.' ? name : `${relative}/${name}`;
-            if (child === ARTIFACT_FILE_NAME) continue;
+            if (child === ARTIFACT_FILE_NAME || child === INCOMPLETE_FILE_NAME) continue;
             const stat = lstatSync(join(stage, child));
             if (stat.isSymbolicLink()) {
                 diagnostics.push(
@@ -462,16 +430,15 @@ function assembleInternal(
         mode === 'emit' || toolFree || (toolchain?.cacheable === true && !untrackedInputs);
     const cacheStatus = !cacheEnabled ? 'disabled' : !cacheEligible ? 'bypassed' : 'miss';
 
-    // 3. Stage into a fresh sibling directory.
-    let stage: string;
+    // 3. Claim the destination, which is built in place.
+    const stage = destination;
     try {
-        mkdirSync(dirname(destination), { recursive: true });
-        stage = mkdtempSync(join(dirname(destination), '.laminar-assemble-'));
+        claimDestination(destination);
     } catch (error) {
         return failure([
             diag(
                 'assembly/destination',
-                `Cannot create staging directory: ${(error as Error).message}`,
+                `Cannot write the destination: ${(error as Error).message}`,
                 'publish',
             ),
         ]);
@@ -484,8 +451,7 @@ function assembleInternal(
             stage,
         );
         if (restored) {
-            const problem = publish(stage, destination);
-            if (problem) return failure([diag('assembly/publish', problem, 'publish')], stage);
+            completeDestination(destination);
             return {
                 ok: true,
                 value: {
@@ -618,9 +584,7 @@ function assembleInternal(
             );
         writeFileSync(join(stage, ARTIFACT_FILE_NAME), serializeArtifactDescription(checked.value));
 
-        const publishProblem = publish(stage, destination);
-        if (publishProblem)
-            return failure([diag('assembly/publish', publishProblem, 'publish')], stage);
+        completeDestination(destination);
 
         if (cacheEnabled && cacheEligible)
             storeAssemblyCache(
@@ -709,11 +673,11 @@ export function writeLibrarySourceArtifact(options: LibrarySourceOptions): Assem
             diagnostics.push(diag(normalized.code, normalized.message, 'validation'));
             continue;
         }
-        if (normalized === ARTIFACT_FILE_NAME) {
+        if (normalized === ARTIFACT_FILE_NAME || normalized === INCOMPLETE_FILE_NAME) {
             diagnostics.push(
                 diag(
                     'assembly/output-collision',
-                    'A library source may not produce artifact.json',
+                    `A library source may not produce ${normalized}`,
                     'validation',
                 ),
             );
@@ -727,15 +691,14 @@ export function writeLibrarySourceArtifact(options: LibrarySourceOptions): Assem
         diagnostics.push(diag(collision.code, collision.message, 'validation'));
     if (diagnostics.length) return failure(diagnostics);
 
-    let stage: string;
+    const stage = destination;
     try {
-        mkdirSync(dirname(destination), { recursive: true });
-        stage = mkdtempSync(join(dirname(destination), '.laminar-assemble-'));
+        claimDestination(destination);
     } catch (error) {
         return failure([
             diag(
                 'assembly/destination',
-                `Cannot create staging directory: ${(error as Error).message}`,
+                `Cannot write the destination: ${(error as Error).message}`,
                 'publish',
             ),
         ]);
@@ -783,9 +746,7 @@ export function writeLibrarySourceArtifact(options: LibrarySourceOptions): Assem
                 stage,
             );
         writeFileSync(join(stage, ARTIFACT_FILE_NAME), serializeArtifactDescription(checked.value));
-        const publishProblem = publish(stage, destination);
-        if (publishProblem)
-            return failure([diag('assembly/publish', publishProblem, 'publish')], stage);
+        completeDestination(destination);
         return {
             ok: true,
             value: {

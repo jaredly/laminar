@@ -182,12 +182,10 @@ function run(command: string, args: string[], cwd: string) {
  * Option(Int), Option(Chain) (the pointer a link holds) and the checked-error type.
  */
 function declaredTypes(source: string) {
-    const tree = /func (LmU_[0-9a-f]+)_Branch\(v0 \[\]\1\)/.exec(source)?.[1];
-    const rec = /LmOpRecOutcome = Outcome\[(Lm_[0-9a-f]+), /.exec(source)?.[1];
-    const optInt = /LmOpListOptOutcome = Outcome\[\[\](LmU_[0-9a-f]+), /.exec(source)?.[1];
-    const optChain = /func LmEchoChainArg0_Link\(v0 int64, v1 \*(LmU_[0-9a-f]+)\)/.exec(
-        source,
-    )?.[1];
+    const tree = /func (\w+)_Branch\(v0 \[\]\1\)/.exec(source)?.[1];
+    const rec = /LmOpRecOutcome = Outcome\[(\w+), /.exec(source)?.[1];
+    const optInt = /LmOpListOptOutcome = Outcome\[\[\](\w+), /.exec(source)?.[1];
+    const optChain = /func LookupChain_Link\(v0 int64, v1 \*(\w+)\)/.exec(source)?.[1];
     const error = /LmOpFailingOutcome = Outcome\[\w+, (\w+)\]/.exec(source)?.[1];
     if (!tree || !rec || !optInt || !optChain || !error)
         throw Error('generated declarations not found');
@@ -219,8 +217,8 @@ type OptStr = bindings.LmEchoMaybeArg0
 type OptOptStr = bindings.LmEchoNestArg0
 type OptInt = bindings.${t.optInt}
 type Rec = bindings.${t.rec}
-type Choice = bindings.LmEchoChoiceArg0
-type Chain = bindings.LmEchoChainArg0
+type Choice = bindings.LookupChoice
+type Chain = bindings.LookupChain
 type OptChain = bindings.${t.optChain}
 type HostErr = bindings.${t.error}
 
@@ -258,13 +256,13 @@ func treeOf(o OptTree) Tree {
 	return t
 }
 
-func end() Chain { return bindings.LmEchoChainArg0_End() }
+func end() Chain { return bindings.LookupChain_End() }
 
 // linkTo is a link whose option holds next.
 func linkTo(v int64, next Chain) Chain {
 	n := next
 	opt := bindings.${t.optChain}_Some(&n)
-	return bindings.LmEchoChainArg0_Link(v, &opt)
+	return bindings.LookupChain_Link(v, &opt)
 }
 
 // chainOf builds n links (1..n from the outside in) above a bottom value: n+1 chain values in all.
@@ -281,10 +279,10 @@ func chainOf(n int, bottom Chain) Chain {
 func links(c Chain) int {
 	n := 0
 	for {
-		if bindings.LmEchoChainArg0__Is_End(c) {
+		if bindings.LookupChain__Is_End(c) {
 			return n
 		}
-		v, opt, ok := bindings.LmEchoChainArg0__Get_Link(c)
+		v, opt, ok := bindings.LookupChain__Get_Link(c)
 		if !ok {
 			return -1
 		}
@@ -592,7 +590,7 @@ func main() {
 
 	// ---- an option in a union payload ----
 	{
-		for _, c := range []Choice{bindings.LmEchoChoiceArg0_Broke(none()), bindings.LmEchoChoiceArg0_Broke(some("x")), bindings.LmEchoChoiceArg0_Fine(3)} {
+		for _, c := range []Choice{bindings.LookupChoice_Broke(none()), bindings.LookupChoice_Broke(some("x")), bindings.LookupChoice_Fine(3)} {
 			instance := start(&host{})
 			out := instance.EchoChoice(bindings.LmEchoChoiceArgs{A0: c})
 			must(out.Status == bindings.StatusOk && same(out.Value, c), "union with an option payload")
@@ -715,7 +713,7 @@ func main() {
 	{
 		// A link whose option is None ends the chain on its own.
 		opt := bindings.${t.optChain}_None()
-		tail := bindings.LmEchoChainArg0_Link(1, &opt)
+		tail := bindings.LookupChain_Link(1, &opt)
 		out := echoChain(tail)
 		must(out.Status == bindings.StatusOk && links(out.Value) == 1, "a None link ends the chain")
 		h := &host{}
@@ -764,18 +762,18 @@ func main() {
 		input := chainOf(6, end())
 		out := instance.RunChain(bindings.LmRunChainArgs{A0: input})
 		must(out.Status == bindings.StatusOk && links(out.Value) == 6, "chain alias status")
-		_, inOpt, _ := bindings.LmEchoChainArg0__Get_Link(input)
-		_, gotOpt, _ := bindings.LmEchoChainArg0__Get_Link(h.gotChain)
-		_, givenOpt, _ := bindings.LmEchoChainArg0__Get_Link(h.givenChain)
-		_, outOpt, _ := bindings.LmEchoChainArg0__Get_Link(out.Value)
+		_, inOpt, _ := bindings.LookupChain__Get_Link(input)
+		_, gotOpt, _ := bindings.LookupChain__Get_Link(h.gotChain)
+		_, givenOpt, _ := bindings.LookupChain__Get_Link(h.givenChain)
+		_, outOpt, _ := bindings.LookupChain__Get_Link(out.Value)
 		must(inOpt != gotOpt, "the host's option is not the caller's")
 		must(givenOpt != outOpt, "the result's option is not the host's")
 		// Walk and overwrite every link the host owns, then compare.
 		for c := input; ; {
-			if bindings.LmEchoChainArg0__Is_End(c) {
+			if bindings.LookupChain__Is_End(c) {
 				break
 			}
-			_, opt, _ := bindings.LmEchoChainArg0__Get_Link(c)
+			_, opt, _ := bindings.LookupChain__Get_Link(c)
 			next, _ := bindings.${t.optChain}__Get_Some(*opt)
 			*opt = bindings.${t.optChain}_None()
 			c = *next
@@ -856,7 +854,7 @@ func main() {
 		invalid(out.Status, out.Failure, "a bad element in a list of options")
 		finish(instance)
 		instance = start(&host{})
-		choice := instance.EchoChoice(bindings.LmEchoChoiceArgs{A0: bindings.LmEchoChoiceArg0_Broke(OptStr{Case: 3})})
+		choice := instance.EchoChoice(bindings.LmEchoChoiceArgs{A0: bindings.LookupChoice_Broke(OptStr{Case: 3})})
 		invalid(choice.Status, choice.Failure, "a bad option in a union payload")
 		finish(instance)
 
@@ -876,17 +874,17 @@ func main() {
 
 		var badLink Chain
 		opt := bindings.${t.optChain}_Some(nil)
-		badLink = bindings.LmEchoChainArg0_Link(1, &opt)
+		badLink = bindings.LookupChain_Link(1, &opt)
 		instance = start(&host{})
 		chainOut := instance.EchoChain(bindings.LmEchoChainArgs{A0: badLink})
 		invalid(chainOut.Status, chainOut.Failure, "a Some with a nil pointer under a link")
 		finish(instance)
 		instance = start(&host{})
-		nilLink := instance.EchoChain(bindings.LmEchoChainArgs{A0: bindings.LmEchoChainArg0_Link(1, nil)})
+		nilLink := instance.EchoChain(bindings.LmEchoChainArgs{A0: bindings.LookupChain_Link(1, nil)})
 		invalid(nilLink.Status, nilLink.Failure, "a link with a nil option")
 		finish(instance)
 		instance = start(&host{})
-		deepChain := instance.EchoChain(bindings.LmEchoChainArgs{A0: chainOf(40, bindings.LmEchoChainArg0_Link(41, nil))})
+		deepChain := instance.EchoChain(bindings.LmEchoChainArgs{A0: chainOf(40, bindings.LookupChain_Link(41, nil))})
 		invalid(deepChain.Status, deepChain.Failure, "a nil option 40 links down")
 		finish(instance)
 	}
@@ -912,7 +910,7 @@ func main() {
 		invalid(badOut.Status, badOut.Failure, "a host option with a bad tag")
 		finish(instance)
 
-		h = &host{mode: "preset", presetChain: bindings.LmEchoChainArg0_Link(1, nil)}
+		h = &host{mode: "preset", presetChain: bindings.LookupChain_Link(1, nil)}
 		instance = start(h)
 		chain := instance.RunChain(bindings.LmRunChainArgs{A0: end()})
 		invalid(chain.Status, chain.Failure, "a host chain with a nil option")
@@ -954,7 +952,7 @@ describe('Go options: generated declarations', () => {
         const program = file(emitted, 'program');
         const declared = declaredTypes(bindings);
         // A link holds its Option(Chain) by pointer, and the Some payload is a pointer to Chain.
-        const chain = /type LmEchoChainArg0 = (LmU_[0-9a-f]+)/.exec(bindings)![1]!;
+        const chain = 'LookupChain';
         expect(bindings).toContain(`v1 *${declared.optChain}`);
         expect(bindings).toContain(`C2V0 *${chain}`);
         // Option(Tree) holds Tree by value: the recursion inside Tree is a slice.

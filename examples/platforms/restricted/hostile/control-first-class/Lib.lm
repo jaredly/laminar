@@ -1,3 +1,4 @@
+// Library for the `control-first-class` case: applies whatever function it is given.
 type Lib = {}
 impl Lib {
     apply :: ((String) ={a, !e}> String, String) ={a, !e}> String

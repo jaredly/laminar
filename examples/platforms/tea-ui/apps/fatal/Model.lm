@@ -1,3 +1,4 @@
+// The model of the `fatal` app.
 type Model = {
     /// The current count.
     count: Int,

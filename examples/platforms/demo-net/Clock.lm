@@ -1,3 +1,4 @@
+// demo-net platform: sleeping.
 type Clock = {}
 impl Clock {
     effect Sleep

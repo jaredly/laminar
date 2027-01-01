@@ -1,3 +1,6 @@
+// `Busy`: a second connection to the same file holds the write lock. Run it with a file
+// database as the first argument (a `:memory:` database has no other connection to collide
+// with). The driver connection is the first; `Db.withSecond` opens the second.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -5,10 +8,6 @@ import pf.Query
 import pf.Sql
 import pf.Stmt
 import pf.Value
-
-// `Busy`: a second connection to the same file holds the write lock. Run it with a file
-// database as the first argument (a `:memory:` database has no other connection to collide
-// with). The driver connection is the first; `Db.withSecond` opens the second.
 
 fn describe(err) {
     match err {

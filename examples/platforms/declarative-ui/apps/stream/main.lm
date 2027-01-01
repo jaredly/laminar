@@ -1,3 +1,5 @@
+// Reads an HTTP response as it streams in, while the rest of the UI stays usable. Opening it
+// again, cancelling or removing the panel stops the old job. Start apps/stream/serve.ts first.
 app { pf: platform "../../platform" }
 import ./Model
 import ./Panel

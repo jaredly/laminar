@@ -1077,6 +1077,29 @@ const sqrt: RawNativeSpec = {
     run: ({ values }) => op('f64.sqrt', values[0]!),
 };
 
+/**
+ * `floatToBits`: the reinterpreted bits, with every NaN replaced by the canonical quiet NaN. The
+ * operand is saved once, since it is read twice.
+ */
+const floatToBits: RawNativeSpec = {
+    accepts: (kinds, result) => kinds.length === 1 && kinds[0] === 'f64' && result === 'u64',
+    run: ({ b, values }) => {
+        const x = b.save(values[0]!, 'f64');
+        return op(
+            'select',
+            i64(0x7ff8000000000000n),
+            op('i64.reinterpret_f64', x),
+            op('f64.ne', x, x),
+        );
+    },
+};
+
+/** `floatFromBits`: the Float with the given bits, which is a reinterpretation. */
+const floatFromBits: RawNativeSpec = {
+    accepts: (kinds, result) => kinds.length === 1 && kinds[0] === 'u64' && result === 'f64',
+    run: ({ values }) => op('f64.reinterpret_i64', values[0]!),
+};
+
 /** `sin` and `cos`: no instruction computes them, so a module that calls one imports it. */
 function hostMath(name: 'sin' | 'cos'): RawNativeSpec {
     return {
@@ -1204,6 +1227,12 @@ const heapsizeRaw: RawNativeSpec = {
     run: () => i64(0n),
 };
 
+/** `intMin` and `intMax`: the bounds of a 64-bit Int. */
+const intBound = (value: bigint): RawNativeSpec => ({
+    accepts: (kinds, result) => kinds.length === 0 && result === 'i64',
+    run: () => i64(value),
+});
+
 /** `==`, `!=` and `assertEqual` compare with the layout of the first argument. */
 function equalValues({ low, argLayouts, a, c }: NativeCall): I {
     return call(equality(low, argLayouts[0]), a, c);
@@ -1301,7 +1330,11 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['assert', boxed(assert)],
     ['panic', boxed(panic)],
     ['not', raw(not)],
+    ['intMin', raw(intBound(-(1n << 63n)))],
+    ['intMax', raw(intBound((1n << 63n) - 1n))],
     ['toFloat', raw(toFloat)],
+    ['floatToBits', raw(floatToBits)],
+    ['floatFromBits', raw(floatFromBits)],
     ['charCode', raw(charCode)],
     ['charFromCode', raw(charFromCode)],
     ['round', raw(rounding('round'))],

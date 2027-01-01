@@ -80,6 +80,10 @@ const descriptions: Readonly<Record<string, string>> = {
     charFromCode: 'The `Char` with a Unicode scalar value; throws on an invalid scalar.',
     toFloat: 'The nearest `Float` to an `Int`.',
     sqrt: 'The square root of a `Float`; NaN below zero.',
+    floatToBits:
+        'The IEEE-754 bits of a `Float` as a `U64`. Every NaN gives 0x7FF8000000000000, so NaN payloads are not preserved.',
+    floatFromBits:
+        'The `Float` whose IEEE-754 bits are the given `U64`. NaN payloads are not preserved.',
     sin: 'The sine of an angle in radians. The last digits may differ between backends.',
     cos: 'The cosine of an angle in radians. The last digits may differ between backends.',
     'Int.abs':
@@ -91,6 +95,43 @@ const descriptions: Readonly<Record<string, string>> = {
     'Float.max': 'The greater of two `Float`s. NaN if either is NaN, and 0.0 is greater than -0.0.',
     'Float.fromInteger':
         'The nearest `Float` to a whole number of any type, a `U64` past the greatest `Int` included.',
+    'Float.parse':
+        'The `Float` that a whole string spells, rounded to nearest with ties to even: a decimal number with an optional `-`, fraction and exponent, or `NaN`, `Infinity` or `-Infinity`. `None` if it is anything else or rounds past the greatest finite `Float`.',
+    'Float.toString':
+        'The text of a `Float` as interpolation prints it, except that `-0.0` is `-0`. `Float.parse` reads it back.',
+    ...Object.fromEntries(
+        (['Int', 'U8', 'U32', 'U64'] as const).flatMap((type) => {
+            const text = type === 'Int' ? 'digits after an optional `-`' : 'digits';
+            const article = type === 'Int' ? 'an' : 'a';
+            const range =
+                type === 'Int'
+                    ? ' Default TypeScript integers hold only `-(2^53 - 1)` to `2^53 - 1`.'
+                    : '';
+            return [
+                [
+                    `${type}.parse`,
+                    `The \`${type}\` that a whole string of decimal ${text} spells; \`None\` if it is anything else or out of range.${range}`,
+                ],
+                [
+                    `${type}.parseHex`,
+                    `The \`${type}\` that a whole string of hexadecimal ${text}, in either case and without a prefix, spells; \`None\` if it is anything else or out of range.${range}`,
+                ],
+                [
+                    `${type}.parseBinary`,
+                    `The \`${type}\` that a whole string of binary ${text}, without a prefix, spells; \`None\` if it is anything else or out of range.${range}`,
+                ],
+                [`${type}.toString`, `The decimal digits of ${article} \`${type}\`.`],
+                [
+                    `${type}.toHex`,
+                    `The lowercase hexadecimal digits of ${article} \`${type}\`, without a prefix.`,
+                ],
+                [
+                    `${type}.toBinary`,
+                    `The binary digits of ${article} \`${type}\`, without a prefix.`,
+                ],
+            ];
+        }),
+    ),
     round: 'The nearest `Int` to a `Float`, rounding halves toward positive infinity.',
     floor: 'The greatest `Int` no greater than a `Float`.',
     ceil: 'The least `Int` no less than a `Float`.',

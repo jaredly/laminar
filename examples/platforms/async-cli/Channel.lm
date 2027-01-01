@@ -1,3 +1,4 @@
+// async-cli platform: channels between tasks.
 type Channel = {}
 impl Channel {
     effect Transfer

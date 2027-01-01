@@ -1,6 +1,6 @@
 # Functions in programs that use tasks
 
-Status: complete (phases 1 to 3). Implements the task [`docs/tasks/functions-in-task-programs.md`](../tasks/functions-in-task-programs.md).
+Status: complete (phases 1 to 3). Implements the task [`docs/done/tasks/functions-in-task-programs.md`](tasks/functions-in-task-programs.md).
 
 ## Goal
 
@@ -187,7 +187,7 @@ consumer-supplied JS function and returns a captured closure the consumer calls 
     rejected with `boundary/suspending` naming the effect; host-supplied JS functions are called
     through the call bridge and work the same;
   - update the "Availability and what stays out" residual-task sentence accordingly.
-- Update `docs/tasks/functions-in-task-programs.md` status to complete with a link to this plan.
+- Update `docs/done/tasks/functions-in-task-programs.md` status to complete with a link to this plan.
 
 Mark phase complete and add an "As built" note when done. After all phases: run format,
 typecheck, targeted tests, then move the plan to `docs/done/`.
@@ -204,7 +204,7 @@ byte-for-byte because its doc comments embed each workspace's temp path; its fun
 are asserted instead.) `docs/platform-author-guide.md` now states the effect-row admission rule,
 the `unexpected-suspend` trap, the `boundary/suspending` rejection naming the effect, and that
 host-supplied JS functions work through the call bridge, in both the Functions and Availability
-sections. `docs/tasks/functions-in-task-programs.md` is absent from this worktree (untracked in the
+sections. `docs/done/tasks/functions-in-task-programs.md` is absent from this worktree (untracked in the
 main checkout), so its status was not updated here. Test runs for the conformance function suites,
 `function-values.test.ts` and `retained-values-calls.test.ts` pass on both profiles.
 

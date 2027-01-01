@@ -25,7 +25,8 @@ import {
 import { noFinish, read } from './storage.ts';
 
 export function lowerConstant(f: FunctionState, i: Of<'constant'>): Lowered {
-    const expr = literal(f.low, i.value, i.out.layout);
+    // The locals mention what this needs, if it is still there when they are placed.
+    const expr = literal(f.low, i.value, i.out.layout, () => {});
     f.constants.add(String(expr));
     if (i.value === null || isEncodedChar(i.value) || isEncodedWord(i.value))
         return { expr, unnamed: true };

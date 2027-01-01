@@ -76,8 +76,18 @@ speed and size, and number-heavy output loops are common in examples and benchma
 - The benchmark meets the stated factor on every target, with the compiler optimizations that got it there
   recorded here.
 
+## Related work
+
+- [Number parsing, formatting, and float bit access](../done/number-parse-and-format.md): `Float.toString`
+  routes through interpolation, so a Laminar formatter here would replace it. `Float.toBits` is now
+  available to such a formatter.
+
 ## Depends on
 
 - [Runtime-spec conformance tables](../done/shared-backend-core.md) (phase 2 of shared-backend-core), which
   provide the vector harness for every target.
 - Whatever primitives the algorithm turns out to need (see Scope).
+
+## Plan
+
+[`Number::toString` in Laminar](../plans/number-to-string-in-laminar.md).

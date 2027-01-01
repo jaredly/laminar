@@ -95,7 +95,8 @@ export function startModule(
     const started = hot && startHot(hot, program, (boundary ?? reference)!.packageName);
     const scheduler = !!reference?.scheduler;
     const work = scheduler ? onInstance({ hot: started }, 'work') : undefined;
-    const names = new Names(layouts, hot && hotReserved, published, work);
+    const avoid = [...(hot ? hotReserved : []), ...(boundary?.takenNames ?? [])];
+    const names = new Names(layouts, avoid, published, work);
     return {
         layouts,
         names,

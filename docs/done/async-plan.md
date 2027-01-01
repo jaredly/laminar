@@ -1,6 +1,6 @@
 # Plan: `!Async`, `async f()` and tasks that cancel
 
-Status: done, 2026-12-26. From [async syntax](../tasks/async-syntax.md). Generators are a
+Status: done, 2026-12-26. From [async syntax](tasks/async-syntax.md). Generators are a
 [separate task](../tasks/generators.md) for after this lands.
 
 ## Goal

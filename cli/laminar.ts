@@ -1307,7 +1307,7 @@ async function main(argv: string[]): Promise<number> {
             // before probing any Android toolchain.
             if (!bundled && target === 'android' && args.command === 'run') {
                 const { loadAndroidAppConfig } =
-                    await import('../src/backends/c/android-config.ts');
+                    await import('../src/backends/c/android-config-load.ts');
                 if (loadAndroidAppConfig(canonical).artifact === 'aab')
                     throw new CompileError(
                         'usage',

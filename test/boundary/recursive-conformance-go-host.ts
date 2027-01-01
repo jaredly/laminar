@@ -21,11 +21,11 @@ import (
 
 const maxDepth = ${LM_WIRE_MAX_DEPTH}
 
-type Tree = bindings.LmRunTreeArg0
-type Chain = bindings.LmRunChainArg0
-type NodeA = bindings.LmRunMutualArg0
-type NodeB = bindings.LmRunSideArg0
-type Msg = bindings.LmRunMsgArg0
+type Tree = bindings.LookupTree
+type Chain = bindings.LookupChain
+type NodeA = bindings.LookupA
+type NodeB = bindings.LookupB
+type Msg = bindings.LookupMsg
 type Node = bindings.LmRunViewArg0
 type HostErr = bindings.${t.error}
 
@@ -40,14 +40,14 @@ func must(ok bool, what string) {
 	}
 }
 
-func leaf(n int64) Tree         { return bindings.LmRunTreeArg0_Leaf(n) }
-func branch(kids ...Tree) Tree  { return bindings.LmRunTreeArg0_Branch(kids) }
+func leaf(n int64) Tree         { return bindings.LookupTree_Leaf(n) }
+func branch(kids ...Tree) Tree  { return bindings.LookupTree_Branch(kids) }
 
 func showTree(t Tree) string {
-	if v, ok := bindings.LmRunTreeArg0__Get_Leaf(t); ok {
+	if v, ok := bindings.LookupTree__Get_Leaf(t); ok {
 		return strconv.FormatInt(v, 10)
 	}
-	kids, _ := bindings.LmRunTreeArg0__Get_Branch(t)
+	kids, _ := bindings.LookupTree__Get_Branch(t)
 	parts := make([]string, len(kids))
 	for i, k := range kids {
 		parts[i] = showTree(k)
@@ -59,9 +59,9 @@ func showTree(t Tree) string {
 func nestedBranches(t Tree) (int, int64) {
 	n := 0
 	for {
-		kids, ok := bindings.LmRunTreeArg0__Get_Branch(t)
+		kids, ok := bindings.LookupTree__Get_Branch(t)
 		if !ok {
-			v, isLeaf := bindings.LmRunTreeArg0__Get_Leaf(t)
+			v, isLeaf := bindings.LookupTree__Get_Leaf(t)
 			if !isLeaf {
 				return -1, 0
 			}
@@ -84,10 +84,10 @@ func nested(b int, bottom Tree) Tree {
 }
 
 func chainOf(n int) Chain {
-	c := bindings.LmRunChainArg0_End()
+	c := bindings.LookupChain_End()
 	for i := n; i >= 1; i-- {
 		next := c
-		c = bindings.LmRunChainArg0_Link(int64(i), &next)
+		c = bindings.LookupChain_Link(int64(i), &next)
 	}
 	return c
 }
@@ -95,9 +95,9 @@ func chainOf(n int) Chain {
 func chainLinks(c Chain) int {
 	n := 0
 	for {
-		v, next, ok := bindings.LmRunChainArg0__Get_Link(c)
+		v, next, ok := bindings.LookupChain__Get_Link(c)
 		if !ok {
-			if !bindings.LmRunChainArg0__Is_End(c) {
+			if !bindings.LookupChain__Is_End(c) {
 				return -1
 			}
 			return n
@@ -111,28 +111,28 @@ func chainLinks(c Chain) int {
 }
 
 func showA(a NodeA) string {
-	if v, ok := bindings.LmRunMutualArg0__Get_X(a); ok {
+	if v, ok := bindings.LookupA__Get_X(a); ok {
 		return "X(" + strconv.FormatInt(v, 10) + ")"
 	}
-	b, ok := bindings.LmRunMutualArg0__Get_Y(a)
+	b, ok := bindings.LookupA__Get_Y(a)
 	must(ok && b != nil, "mutual A case")
 	return "Y(" + showB(*b) + ")"
 }
 
 func showB(b NodeB) string {
-	if bindings.LmRunSideArg0__Is_Z(b) {
+	if bindings.LookupB__Is_Z(b) {
 		return "Z"
 	}
-	a, ok := bindings.LmRunSideArg0__Get_W(b)
+	a, ok := bindings.LookupB__Get_W(b)
 	must(ok && a != nil, "mutual B case")
 	return "W(" + showA(*a) + ")"
 }
 
 func showMsg(m Msg) string {
-	if s, ok := bindings.LmRunMsgArg0__Get_Add(m); ok {
+	if s, ok := bindings.LookupMsg__Get_Add(m); ok {
 		return "Add(" + s + ")"
 	}
-	if n, ok := bindings.LmRunMsgArg0__Get_Remove(m); ok {
+	if n, ok := bindings.LookupMsg__Get_Remove(m); ok {
 		return "Remove(" + strconv.FormatInt(n, 10) + ")"
 	}
 	return "Done"
@@ -162,10 +162,10 @@ type host struct {
 }
 
 func inc(t Tree) Tree {
-	if v, ok := bindings.LmRunTreeArg0__Get_Leaf(t); ok {
+	if v, ok := bindings.LookupTree__Get_Leaf(t); ok {
 		return leaf(v + 1)
 	}
-	kids, _ := bindings.LmRunTreeArg0__Get_Branch(t)
+	kids, _ := bindings.LookupTree__Get_Branch(t)
 	copied := make([]Tree, len(kids))
 	for i, k := range kids {
 		copied[i] = inc(k)
@@ -173,7 +173,7 @@ func inc(t Tree) Tree {
 	if len(copied) == 0 {
 		copied = nil
 	}
-	return bindings.LmRunTreeArg0_Branch(copied)
+	return bindings.LookupTree_Branch(copied)
 }
 
 func (h *host) OpTree(a0 Tree) bindings.LmOpTreeOutcome {
@@ -244,11 +244,11 @@ func treeClobbered() {
 	result := instance.RunTree(bindings.LmRunTreeArgs{A0: input})
 	must(result.Status == bindings.StatusOk, "tree status")
 	// The program's argument and the host's result are copies: mutate the host's values.
-	kids, _ := bindings.LmRunTreeArg0__Get_Branch(input)
+	kids, _ := bindings.LookupTree__Get_Branch(input)
 	kids[0] = leaf(-1)
-	hostKids, _ := bindings.LmRunTreeArg0__Get_Branch(h.given)
+	hostKids, _ := bindings.LookupTree__Get_Branch(h.given)
 	hostKids[0] = leaf(-2)
-	resultKids, _ := bindings.LmRunTreeArg0__Get_Branch(result.Value)
+	resultKids, _ := bindings.LookupTree__Get_Branch(result.Value)
 	must(&resultKids[0] != &hostKids[0], "the result does not alias the host's slice")
 	say("tree [1 [] [2 [3]] 4] -> %s\n", showTree(result.Value))
 	say("tree host storage freed and producer released after the call: result intact\n")
@@ -272,10 +272,10 @@ func treeWide() {
 	instance := start(&host{})
 	result := instance.RunTree(bindings.LmRunTreeArgs{A0: branch(kids...)})
 	must(result.Status == bindings.StatusOk, "wide tree status")
-	got, _ := bindings.LmRunTreeArg0__Get_Branch(result.Value)
+	got, _ := bindings.LookupTree__Get_Branch(result.Value)
 	must(len(got) == n, "wide tree length")
-	first, _ := bindings.LmRunTreeArg0__Get_Leaf(got[0])
-	last, _ := bindings.LmRunTreeArg0__Get_Leaf(got[n-1])
+	first, _ := bindings.LookupTree__Get_Leaf(got[0])
+	last, _ := bindings.LookupTree__Get_Leaf(got[n-1])
 	say("tree %d leaves -> %d leaves, first %d, last %d\n", n, len(got), first, last)
 	finish(instance)
 }
@@ -296,7 +296,7 @@ func treeNested(branches int) {
 
 func treeCyclic() {
 	kids := make([]Tree, 1)
-	cyclic := bindings.LmRunTreeArg0_Branch(kids)
+	cyclic := bindings.LookupTree_Branch(kids)
 	kids[0] = cyclic
 	instance := start(&host{})
 	result := instance.RunTree(bindings.LmRunTreeArgs{A0: cyclic})
@@ -332,7 +332,7 @@ func chainCase(name string, links int, grow bool) {
 
 func chainCyclic() {
 	var self Chain
-	self = bindings.LmRunChainArg0_Link(1, &self)
+	self = bindings.LookupChain_Link(1, &self)
 	instance := start(&host{})
 	result := instance.RunChain(bindings.LmRunChainArgs{A0: self})
 	if refused(result.Status, result.Failure) {
@@ -347,20 +347,20 @@ func mutualCase(shape int) {
 	var a NodeA
 	switch shape {
 	case 0:
-		a = bindings.LmRunMutualArg0_X(7)
+		a = bindings.LookupA_X(7)
 	case 1:
-		b := bindings.LmRunSideArg0_Z()
-		a = bindings.LmRunMutualArg0_Y(&b)
+		b := bindings.LookupB_Z()
+		a = bindings.LookupA_Y(&b)
 	case 2:
-		x := bindings.LmRunMutualArg0_X(8)
-		b := bindings.LmRunSideArg0_W(&x)
-		a = bindings.LmRunMutualArg0_Y(&b)
+		x := bindings.LookupA_X(8)
+		b := bindings.LookupB_W(&x)
+		a = bindings.LookupA_Y(&b)
 	default:
-		x := bindings.LmRunMutualArg0_X(9)
-		b1 := bindings.LmRunSideArg0_W(&x)
-		a1 := bindings.LmRunMutualArg0_Y(&b1)
-		b2 := bindings.LmRunSideArg0_W(&a1)
-		a = bindings.LmRunMutualArg0_Y(&b2)
+		x := bindings.LookupA_X(9)
+		b1 := bindings.LookupB_W(&x)
+		a1 := bindings.LookupA_Y(&b1)
+		b2 := bindings.LookupB_W(&a1)
+		a = bindings.LookupA_Y(&b2)
 	}
 	instance := start(&host{})
 	result := instance.RunMutual(bindings.LmRunMutualArgs{A0: a})
@@ -372,10 +372,10 @@ func mutualCase(shape int) {
 func sideCase(w bool) {
 	var b NodeB
 	if w {
-		x := bindings.LmRunMutualArg0_X(5)
-		b = bindings.LmRunSideArg0_W(&x)
+		x := bindings.LookupA_X(5)
+		b = bindings.LookupB_W(&x)
 	} else {
-		b = bindings.LmRunSideArg0_Z()
+		b = bindings.LookupB_Z()
 	}
 	instance := start(&host{})
 	result := instance.RunSide(bindings.LmRunSideArgs{A0: b})
@@ -395,8 +395,8 @@ func msgCase(m Msg) {
 func viewCase() {
 	root := bindings.LmRunViewArg0_Column([]Node{
 		bindings.LmRunViewArg0_Text("title"),
-		bindings.LmRunViewArg0_Button("add", bindings.LmRunMsgArg0_Add("milk")),
-		bindings.LmRunViewArg0_Column([]Node{bindings.LmRunViewArg0_Button("remove", bindings.LmRunMsgArg0_Remove(7))}),
+		bindings.LmRunViewArg0_Button("add", bindings.LookupMsg_Add("milk")),
+		bindings.LmRunViewArg0_Column([]Node{bindings.LmRunViewArg0_Button("remove", bindings.LookupMsg_Remove(7))}),
 		bindings.LmRunViewArg0_Column(nil),
 	})
 	instance := start(&host{})
@@ -442,9 +442,9 @@ func main() {
 	}
 	sideCase(true)
 	sideCase(false)
-	msgCase(bindings.LmRunMsgArg0_Add("milk"))
-	msgCase(bindings.LmRunMsgArg0_Done())
-	msgCase(bindings.LmRunMsgArg0_Remove(7))
+	msgCase(bindings.LookupMsg_Add("milk"))
+	msgCase(bindings.LookupMsg_Done())
+	msgCase(bindings.LookupMsg_Remove(7))
 	viewCase()
 	chainCase("chain", 0, false)
 	chainCase("chain", 5, false)

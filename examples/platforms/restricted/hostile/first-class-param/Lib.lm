@@ -1,3 +1,4 @@
+// Library for the `first-class-param` attempt: promises to call only a pure callback.
 import pf.Fs
 
 type Lib = {}

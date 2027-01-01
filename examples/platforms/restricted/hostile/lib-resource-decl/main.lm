@@ -1,5 +1,5 @@
+// Attempt: a dependency declares a platform-style opaque resource.
 app { pf: platform "../../platform" }
 import ./Handle
 
-// Attempt: a dependency declares a platform-style opaque resource.
 fn main() { () }

@@ -1,3 +1,4 @@
+// Creates a table, inserts a row and reads it back.
 app { core: platform "../platform" }
 import core.Db
 import core.Query

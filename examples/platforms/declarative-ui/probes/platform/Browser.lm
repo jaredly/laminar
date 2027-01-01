@@ -1,3 +1,4 @@
+// Probe platform: presenting, events and a trace the test reads.
 import DomTree
 import Event
 

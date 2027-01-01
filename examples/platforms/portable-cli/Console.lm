@@ -1,3 +1,4 @@
+// portable-cli platform: line output.
 type Console = {}
 impl Console {
     effect Stdout

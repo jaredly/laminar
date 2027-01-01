@@ -61,7 +61,7 @@ const frames = (output: string) => output.split('\x1b[H\x1b[2J').slice(1);
 
 it('snake: eats the food, then runs into the wall', () => {
     // Seed 3 puts the first food at (7, 1); the snake starts at (5, 5) heading right.
-    const { output } = play('snake.lm', 'wwwwdd');
+    const { output } = play('programs/snake.lm', 'wwwwdd');
     expect(frames(output)[0]).toContain('score: 0');
     expect(output).toContain('game over, score 1\n');
     // the food shows until it is eaten
@@ -69,22 +69,22 @@ it('snake: eats the food, then runs into the wall', () => {
 });
 
 it('snake: q quits with the current score', () => {
-    expect(play('snake.lm', 'wq').output).toContain('game over, score 0\n');
+    expect(play('programs/snake.lm', 'wq').output).toContain('game over, score 0\n');
 });
 
 it('snake: a turn onto the neck is ignored', () => {
     // 'a' while heading right would reverse; the snake keeps going right until it crashes.
-    const { output } = play('snake.lm', 'aaaa');
+    const { output } = play('programs/snake.lm', 'aaaa');
     expect(output).toContain('game over, score 0\n');
     expect(output).toContain('ooO');
 });
 
 it('tic-tac-toe: X wins down the left column', () => {
-    expect(play('tic-tac-toe.lm', '1\n2\n4\n5\n7\n').output).toContain('X wins!');
+    expect(play('programs/tic-tac-toe.lm', '1\n2\n4\n5\n7\n').output).toContain('X wins!');
 });
 
 it("guess-my-number: finds the number from the player's answers", () => {
-    const { output } = play('guess-my-number.lm', 'higher\nhigher\nlower\nlower\nmatch\n');
+    const { output } = play('programs/guess-my-number.lm', 'higher\nhigher\nlower\nlower\nmatch\n');
     expect(output).toContain('My guess is 50');
     expect(output).toContain('found it after 4 steps\n');
 });
@@ -92,7 +92,7 @@ it("guess-my-number: finds the number from the player's answers", () => {
 it('mandelbrot: writes a well-formed bmp', () => {
     // A small image keeps the run short. Ten pixels of 24-bit colour are 30 bytes, so each row is
     // padded to 32.
-    const { cwd } = play('mandelbrot.lm', '', 3, (text) => {
+    const { cwd } = play('programs/mandelbrot.lm', '', 3, (text) => {
         const edited = text
             .replace(/fn width\(\) \{ \d+ \}/, 'fn width() { 10 }')
             .replace(/fn height\(\) \{ \d+ \}/, 'fn height() { 8 }');
@@ -119,7 +119,7 @@ it('mandelbrot: writes a well-formed bmp', () => {
 });
 
 it('unions: handles shapes that were never declared', () => {
-    expect(evaluate('unions.lm').result).toEqual([
+    expect(evaluate('language/unions.lm').result).toEqual([
         10,
         12,
         { kind: 'variant', name: 'Square', items: [6] },
@@ -128,7 +128,7 @@ it('unions: handles shapes that were never declared', () => {
 });
 
 it('errors: catches, cleans up on the way out, and passes errors through', () => {
-    expect(play('errors.lm').output.split('\n')).toEqual([
+    expect(play('language/errors.lm').output.split('\n')).toEqual([
         '42',
         '0',
         'not a number: x',
@@ -144,7 +144,7 @@ it('errors: catches, cleans up on the way out, and passes errors through', () =>
 });
 
 it('readonly-lenses: a read-only renderer draws mutable and shared state', () => {
-    expect(play('readonly-lenses.lm').output).toBe(
+    expect(play('language/readonly-lenses.lm').output).toBe(
         'tick 1, score 1\ntick 2, score 3\ntick 10, score 100\ntick 2, score 3\n',
     );
 });

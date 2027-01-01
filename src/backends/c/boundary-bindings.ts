@@ -11,54 +11,25 @@ import type {
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import {
+    cDeclaredType,
     commentSafe,
-    cRecordTypeName,
     cUnionNames,
-    cUnionTypeName,
+    type ClaimedTypeNames,
 } from '@/src/backend/boundary-wire.ts';
+import { cWireType } from '@/src/boundary/emit/wire-plan.ts';
 import type { EntryPolicy, ValidatedBoundary } from '@/src/boundary/types.ts';
 import { poolFunctions, poolGrow, poolTypes } from './pool.ts';
-
-const wireCType = (plan: WireValuePlan): string => {
-    switch (plan.kind) {
-        case 'unit':
-        case 'bool':
-        case 'u8':
-            return 'uint8_t';
-        case 'u32':
-            return 'uint32_t';
-        case 'int':
-            return 'int64_t';
-        case 'u64':
-            return 'uint64_t';
-        case 'float':
-            return 'double';
-        case 'string':
-        case 'bytes':
-            return 'lm_view';
-        case 'resource':
-            return 'uint64_t';
-        case 'record':
-            return cRecordTypeName(plan.fingerprint);
-        case 'union':
-            return cUnionTypeName(plan.fingerprint);
-        case 'ref':
-            return plan.target === 'union'
-                ? cUnionTypeName(plan.fingerprint)
-                : cRecordTypeName(plan.fingerprint);
-        case 'list':
-            return `lm_l_${plan.fingerprint}`;
-    }
-};
 
 /**
  * The type of a record field, union payload item or constructor parameter. A back-reference to a
  * recursive nominal is a pointer to its (forward-declared, still incomplete) struct; the host owns
  * the pointee for the call, and a present value is never NULL. A list element is not a slot: the
- * list already points at its elements, so `wireCType` of a `ref` is right there.
+ * list already points at its elements, so `cWireType` of a `ref` is right there.
  */
-const slotCType = (plan: WireValuePlan): string =>
-    plan.kind === 'ref' ? `const ${wireCType(plan)} *` : `${wireCType(plan)} `;
+const slotCType = (plan: WireValuePlan, typeNames?: ClaimedTypeNames): string =>
+    plan.kind === 'ref'
+        ? `const ${cWireType(plan, typeNames)} *`
+        : `${cWireType(plan, typeNames)} `;
 
 const cComment = (text: string): string =>
     `/* ${text.replace(/\*\//g, '* /').replace(/[\r\n]+/g, ' ')} */`;
@@ -69,8 +40,8 @@ const cComment = (text: string): string =>
  * keep a reserved byte so the struct is never empty in strict C11. Constructors zero the whole
  * value first, so inactive storage is deterministic; nothing here allocates or copies a view.
  */
-const unionDeclaration = (union: WireUnionPlan): string[] => {
-    const names = cUnionNames(union);
+const unionDeclaration = (union: WireUnionPlan, typeNames?: ClaimedTypeNames): string[] => {
+    const names = cUnionNames(union, cDeclaredType(typeNames, 'union', union.fingerprint));
     const T = names.type;
     return [
         '',
@@ -85,7 +56,10 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
             const member = names.cases[index]!;
             const fields = entry.payload.length
                 ? entry.payload
-                      .map((payload, item) => `${slotCType(payload)}${member.items[item]};`)
+                      .map(
+                          (payload, item) =>
+                              `${slotCType(payload, typeNames)}${member.items[item]};`,
+                      )
                       .join(' ')
                 : 'uint8_t reserved;';
             return `        struct { ${fields} } ${member.member};${cComment(entry.name)}`;
@@ -102,11 +76,14 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
             const member = names.cases[index]!;
             const parameters = entry.payload.length
                 ? entry.payload
-                      .map((payload, item) => `${slotCType(payload)}${member.items[item]}`)
+                      .map(
+                          (payload, item) =>
+                              `${slotCType(payload, typeNames)}${member.items[item]}`,
+                      )
                       .join(', ')
                 : 'void';
             const outputs = entry.payload
-                .map((payload, item) => `${slotCType(payload)}*out${item}`)
+                .map((payload, item) => `${slotCType(payload, typeNames)}*out${item}`)
                 .join(', ');
             return [
                 '',
@@ -148,7 +125,7 @@ const unionAliasDeclarations = (plan: CBoundaryOptions): string[] => {
     return plan.unionAliases.flatMap((alias) => {
         const union = unions.get(alias.fingerprint);
         if (!union) return [];
-        const real = cUnionNames(union);
+        const real = cUnionNames(union, cDeclaredType(plan.typeNames, 'union', union.fingerprint));
         const readable = cUnionNames(union, alias.name);
         return [
             '',
@@ -174,21 +151,29 @@ const unionAliasDeclarations = (plan: CBoundaryOptions): string[] => {
  * be NULL only when `length` is zero. The fingerprint names the element type, not the container,
  * so `List(t)` and `Vector(t)` share the declaration.
  */
-const listDeclaration = (list: WireListPlan): string[] => [
+const listDeclaration = (list: WireListPlan, typeNames?: ClaimedTypeNames): string[] => [
     '',
     cComment(`wire list ${list.fingerprint}`),
-    `typedef struct lm_l_${list.fingerprint} { const ${wireCType(list.element)} *data; uint64_t length; } lm_l_${list.fingerprint};`,
+    `typedef struct lm_l_${list.fingerprint} { const ${cWireType(list.element, typeNames)} *data; uint64_t length; } lm_l_${list.fingerprint};`,
 ];
+
+/** Plain typedefs of a type's other source names; they have no helpers of their own. */
+const typedefAliases = (
+    claimed: { readonly name: string; readonly aliases: readonly string[] } | undefined,
+): string[] => (claimed?.aliases ?? []).map((alias) => `typedef ${claimed!.name} ${alias};`);
 
 /**
  * A recursive record or union is forward-declared before the first definition, so a member of its
  * component can hold a pointer to it (or a list of it) before it is complete. Its definition is
  * then a bare `struct` (a second `typedef` would be a C11 feature). Nothing is emitted otherwise.
  */
-const forwardDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] => {
+const forwardDeclarations = (
+    aggregates: CBoundaryOptions['aggregates'],
+    typeNames?: ClaimedTypeNames,
+): string[] => {
     const names = aggregates.flatMap((aggregate) =>
         (aggregate.kind === 'record' || aggregate.kind === 'union') && aggregate.recursive
-            ? [wireCType(aggregate)]
+            ? [cWireType(aggregate, typeNames)]
             : [],
     );
     return names.length
@@ -202,63 +187,74 @@ const forwardDeclarations = (aggregates: CBoundaryOptions['aggregates']): string
 
 // Records, unions and lists share one dependency order: each follows every aggregate it contains
 // by value (a recursive component is ordered by those edges alone).
-const aggregateDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] =>
-    aggregates.flatMap((record) =>
-        record.kind === 'union'
-            ? unionDeclaration(record)
-            : record.kind === 'list'
-              ? listDeclaration(record)
-              : [
-                    '',
-                    cComment(`wire record ${record.fingerprint}`),
-                    cComment(
-                        `field map: ${
-                            record.fields
-                                .map((field) => `f_${field.hex}=${field.name}`)
-                                .join(', ') || '(empty record)'
-                        }`,
-                    ),
-                    record.recursive
-                        ? `struct lm_t_${record.fingerprint} {`
-                        : `typedef struct lm_t_${record.fingerprint} {`,
-                    ...(record.fields.length
-                        ? record.fields.map(
-                              (field) =>
-                                  `    ${slotCType(field.plan)}f_${field.hex};${cComment(field.name)}`,
-                          )
-                        : ['    uint8_t reserved; /* empty record placeholder */']),
-                    record.recursive ? '};' : `} lm_t_${record.fingerprint};`,
-                ],
-    );
+const aggregateDeclarations = (
+    aggregates: CBoundaryOptions['aggregates'],
+    typeNames?: ClaimedTypeNames,
+): string[] =>
+    aggregates.flatMap((record) => {
+        if (record.kind === 'union')
+            return [
+                ...unionDeclaration(record, typeNames),
+                ...typedefAliases(typeNames?.unions.get(record.fingerprint)),
+            ];
+        if (record.kind === 'list') return listDeclaration(record, typeNames);
+        const name = cDeclaredType(typeNames, 'record', record.fingerprint);
+        return [
+            '',
+            cComment(`wire record ${record.fingerprint}`),
+            cComment(
+                `field map: ${
+                    record.fields.map((field) => `f_${field.hex}=${field.name}`).join(', ') ||
+                    '(empty record)'
+                }`,
+            ),
+            record.recursive ? `struct ${name} {` : `typedef struct ${name} {`,
+            ...(record.fields.length
+                ? record.fields.map(
+                      (field) =>
+                          `    ${slotCType(field.plan, typeNames)}f_${field.hex};${cComment(field.name)}`,
+                  )
+                : ['    uint8_t reserved; /* empty record placeholder */']),
+            record.recursive ? '};' : `} ${name};`,
+            ...typedefAliases(typeNames?.records.get(record.fingerprint)),
+        ];
+    });
 
 /** The wire type declarations of a plan on their own, in definition order (for tests and tools). */
-export const cAggregateDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] => [
-    ...forwardDeclarations(aggregates),
-    ...aggregateDeclarations(aggregates),
+export const cAggregateDeclarations = (
+    aggregates: CBoundaryOptions['aggregates'],
+    typeNames?: ClaimedTypeNames,
+): string[] => [
+    ...forwardDeclarations(aggregates, typeNames),
+    ...aggregateDeclarations(aggregates, typeNames),
 ];
 
-const errorDeclarations = (errors: CBoundaryOptions['errors']): string[] =>
-    errors.flatMap((row) => errorDeclaration(row));
+const errorDeclarations = (
+    errors: CBoundaryOptions['errors'],
+    typeNames?: ClaimedTypeNames,
+): string[] => errors.flatMap((row) => errorDeclaration(row, typeNames));
 
-const errorDeclaration = (row: BoundaryErrorPlan): string[] => {
+const errorDeclaration = (row: BoundaryErrorPlan, typeNames?: ClaimedTypeNames): string[] => {
     if (!row.cases.length) return [];
+    const name = cDeclaredType(typeNames, 'error', row.fingerprint);
     return [
         '',
         cComment(`checked-error row ${row.fingerprint}`),
-        `typedef struct lm_e_${row.fingerprint} {`,
+        `typedef struct ${name} {`,
         '    uint32_t tag; /* one-based case discriminator; zero is invalid */',
         '    union {',
         ...row.cases.flatMap((entry) => [
             `        struct { ${
                 entry.payload.length
                     ? entry.payload
-                          .map((payload, item) => `${wireCType(payload)} v${item};`)
+                          .map((payload, item) => `${cWireType(payload, typeNames)} v${item};`)
                           .join(' ')
                     : 'uint8_t reserved;'
             } } c${entry.discriminator};${cComment(entry.name)}`,
         ]),
         '    } as;',
-        `} lm_e_${row.fingerprint};`,
+        `} ${name};`,
+        ...typedefAliases(typeNames?.errors.get(row.fingerprint)),
     ];
 };
 
@@ -266,12 +262,13 @@ const outcomeDeclaration = (
     typeName: string,
     result: WireValuePlan,
     errorType: string | null,
+    typeNames?: ClaimedTypeNames,
 ): string[] => [
     '',
     `typedef struct ${typeName} {`,
     '    lm_status status;',
     '    union {',
-    `        struct { ${wireCType(result)} value; } ok;`,
+    `        struct { ${cWireType(result, typeNames)} value; } ok;`,
     ...(errorType ? [`        struct { ${errorType} error; } declared;`] : []),
     '        lm_failure failure;',
     '    } as;',
@@ -279,21 +276,30 @@ const outcomeDeclaration = (
     `} ${typeName};`,
 ];
 
-const argsDeclaration = (typeName: string, parameters: readonly WireValuePlan[]): string[] => [
+const argsDeclaration = (
+    typeName: string,
+    parameters: readonly WireValuePlan[],
+    typeNames?: ClaimedTypeNames,
+): string[] => [
     '',
     `typedef struct ${typeName} {`,
     ...parameters.map(
         (parameter, index) =>
-            `    ${wireCType(parameter)} a${index};${cComment(`parameter ${index}`)}`,
+            `    ${cWireType(parameter, typeNames)} a${index};${cComment(`parameter ${index}`)}`,
     ),
     `} ${typeName};`,
 ];
 
-const hostParameter = (parameter: WireValuePlan, index: number, ownership?: string): string => {
+const hostParameter = (
+    parameter: WireValuePlan,
+    index: number,
+    ownership?: string,
+    typeNames?: ClaimedTypeNames,
+): string => {
     const base =
         parameter.kind === 'record' || parameter.kind === 'union'
-            ? `const ${wireCType(parameter)} *a${index}`
-            : `${wireCType(parameter)} a${index}`;
+            ? `const ${cWireType(parameter, typeNames)} *a${index}`
+            : `${cWireType(parameter, typeNames)} a${index}`;
     return parameter.kind === 'resource' && ownership ? `${base} /* ${ownership} handle */` : base;
 };
 
@@ -334,16 +340,28 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '    void (*release)(void *context);',
         '} lm_owner;',
         'typedef struct { const char *code; const char *message; } lm_failure;',
-        ...forwardDeclarations(plan.aggregates),
-        ...aggregateDeclarations(plan.aggregates),
+        ...forwardDeclarations(plan.aggregates, plan.typeNames),
+        ...aggregateDeclarations(plan.aggregates, plan.typeNames),
         ...unionAliasDeclarations(plan),
-        ...errorDeclarations(plan.errors),
+        ...errorDeclarations(plan.errors, plan.typeNames),
         ...plan.hosts.flatMap((host) =>
-            outcomeDeclaration(host.outcomeType, host.signature.result, host.errorType),
+            outcomeDeclaration(
+                host.outcomeType,
+                host.signature.result,
+                host.errorType,
+                plan.typeNames,
+            ),
         ),
         ...plan.exports.flatMap((entry) => [
-            ...(entry.argsType ? argsDeclaration(entry.argsType, entry.signature.parameters) : []),
-            ...outcomeDeclaration(entry.outcomeType, entry.signature.result, entry.errorType),
+            ...(entry.argsType
+                ? argsDeclaration(entry.argsType, entry.signature.parameters, plan.typeNames)
+                : []),
+            ...outcomeDeclaration(
+                entry.outcomeType,
+                entry.signature.result,
+                entry.errorType,
+                plan.typeNames,
+            ),
         ]),
         '',
         '/* The host supplies one implementation and one borrowed context per instance. */',
@@ -354,7 +372,7 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
                 .map((parameter, index) =>
                     parameter.kind === 'unit'
                         ? undefined
-                        : hostParameter(parameter, index, host.ownership?.[index]),
+                        : hostParameter(parameter, index, host.ownership?.[index], plan.typeNames),
                 )
                 .filter((entry): entry is string => entry !== undefined);
             const list = ['void *context', ...parameters, `${host.outcomeType} *out`].join(', ');

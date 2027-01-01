@@ -1,3 +1,4 @@
+// test-platform: the entry appended to the application.
 fn platformRun() {
     main()
     0

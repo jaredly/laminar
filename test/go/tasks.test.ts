@@ -190,7 +190,9 @@ it('keeps a server accept loop a loop', () =>
 for (const file of ['server.lm', 'server-pool.lm', 'server-bounded.lm', 'server-workers.lm'])
     it(`checks and emits the ${file} example against demo-net`, () => {
         // Stage 2b gave the servers an `app` header, so they go through the platform-aware path.
-        const path = realpathSync(new URL(`../../examples/${file}`, import.meta.url).pathname);
+        const path = realpathSync(
+            new URL(`../../examples/servers/${file}`, import.meta.url).pathname,
+        );
         const project = prepareProject({
             file: path,
             text: readFileSync(path, 'utf8'),

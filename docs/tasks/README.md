@@ -56,9 +56,9 @@ It splits into six tasks:
 
 ## Other tasks
 
-- Host boundary, from the [declarative UI note](../spikes/declarative-ui.md): [C leaks](c-boundary-leaks.md),
+- Host boundary, from the [declarative UI note](../spikes/declarative-ui.md): [C leaks](../done/tasks/c-boundary-leaks.md),
   [read-only lens parameters](readonly-lens-parameters.md) and
-  [functions in TypeScript programs that use tasks](functions-in-task-programs.md).
+  [functions in TypeScript programs that use tasks](../done/tasks/functions-in-task-programs.md).
   [Data lenses and functions on C and Go](../done/tasks/native-boundary-lending.md) are done.
 - [Unions in the plain-value TypeScript host adapter](host-adapter-plain-unions.md), left over from task 07.
 - [Hot reload next steps](hot-reload-next-steps.md): TypeScript hot reload in the CLI, then the
@@ -83,12 +83,9 @@ Beyond the [Map and Set plan](../done/map-and-set.md) and
   building and UTF-8 byte sequences; independent foundation for parsers, codecs and protocols.
 - [String access, slicing, and search](string-access-and-search.md): character/scalar and substring
   operations without allocating a `List(Char)`, with consistent Unicode behavior across targets.
-- [Number parsing, formatting, and float bit access](number-parse-and-format.md): source-facing
-  text/number conversion and IEEE-754 bit access, coordinating with
-  [Number::toString](number-to-string-in-laminar.md).
-- [Ordering and comparators](ordering-and-comparators.md): a general ordering capability beyond
+- [Ordering and comparators](../done/tasks/ordering-and-comparators.md): a general ordering capability beyond
   numeric/`Char` `<`/`>` operators; foundation for sorting and ordered structures.
-- [Map and Set iteration and entry access](map-set-iteration.md): `for`/walker integration and
+- [Map and Set iteration and entry access](../done/tasks/map-set-iteration.md): `for`/walker integration and
   entry lenses without materializing entry lists; depends on the Map/Set plan.
 - [Map and Set in schemas, JSON, and platform boundaries](map-set-schema-and-boundary.md): canonical
   schema/JSON and host-boundary forms for the new collections; depends on the Map/Set plan.
@@ -102,12 +99,12 @@ From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-aw
 The compiler-bug, standard-library, codec and typed-row items (1–8) are covered by the
 [standard-library plan](../done/standard-library-from-go-chat.md). The rest:
 
-- [Line breaks around binary operators](operator-line-breaks.md) (9)
-- [Name and reuse effect rows across a platform contract and driver](effect-row-reuse.md) (10)
-- [Or-patterns in match and catch arms](catch-or-patterns.md) (11)
-- [Mutual tail calls become loops](mutual-tail-calls.md) (12)
-- [Check and test explicit platform applications without a forced C target](platform-check-test-targets.md) (13–14)
-- [Supply fake hosted operations to platform test blocks](fake-hosted-operations-in-tests.md) (13)
-- [Readable generated names for nested boundary types](nested-type-binding-names.md) (15)
+- [Line breaks around binary operators](../done/tasks/operator-line-breaks.md) (9)
+- [Name and reuse effect rows across a platform contract and driver](../done/tasks/effect-row-reuse.md) (10)
+- [Or-patterns in match and catch arms](../done/tasks/catch-or-patterns.md) (11)
+- [Mutual tail calls become loops](../done/tasks/mutual-tail-calls.md) (12)
+- [Check and test explicit platform applications without a forced C target](../done/tasks/platform-check-test-targets.md) (13–14)
+- [Supply fake hosted operations to platform test blocks](../done/tasks/fake-hosted-operations-in-tests.md) (13)
+- [Readable generated names for nested boundary types](../done/tasks/nested-type-binding-names.md) (15)
 - [Shared state across connections: one long-running instance](shared-state-server-orchestration.md) (16)
-- [Prepare third-party Go modules without hand-running `go mod vendor`](go-module-vendoring.md) (17)
+- [Prepare third-party Go modules without hand-running `go mod vendor`](../done/tasks/go-module-vendoring.md) (17)

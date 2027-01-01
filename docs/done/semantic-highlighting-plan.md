@@ -52,7 +52,7 @@ parameter color (`#e4c79b`) applies only until semantic results arrive.
   is taken of it. Reconstructing this in the language service would duplicate checker rules.
 - **Highlighting lives in the language service**, not in `web/`. `semanticTokens` gains the
   modifiers above, so editors on the LSP get them too, and a later
-  [move to Monaco](../tasks/playground-language-server.md) reuses them unchanged.
+  [move to Monaco](tasks/playground-language-server.md) reuses them unchanged.
 - **The playground checks each document once.** The inspection already checks the document and
   holds the checked module graph. `sourceIndex` reads that, rather than the worker running
   `analyzeDocument` as a second check.

@@ -1,3 +1,4 @@
+// Walkthrough step 1: the driver, now also granting random draws.
 import Console
 import Random
 

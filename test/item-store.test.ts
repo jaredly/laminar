@@ -261,7 +261,7 @@ describe('ItemCache over a directory', () => {
 
 describe('laminar check with the item store', () => {
     const cli = join(import.meta.dir, '../cli/laminar.ts');
-    const example = join(import.meta.dir, '../examples/flow.lm');
+    const example = join(import.meta.dir, '../examples/language/flow.lm');
     const standalone = join(import.meta.dir, '../examples/pure/1-plain-fns.lm');
 
     /** One CLI run with its own store, and the item cache's counters from stderr. */

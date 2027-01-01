@@ -1,3 +1,4 @@
+// Fills a rectangle pixel by pixel on the image-draw platform, with its size as the config.
 app { pf: platform "../image-draw" }
 import pf.Canvas
 import pf.Rgb

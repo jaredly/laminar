@@ -348,7 +348,7 @@ lexical and computed loans, cleanup bodies, checked unwind, incoming restoration
 and overflow traps, sharing, non-scalar/opaque/generic counterexamples, malformed
 reads, stale facts, ordered aggregate obligations, deterministic optimization and
 selected C/Go/TS backend execution. Historical Stage 0 snapshots stay unchanged;
-`examples/1-plain-fns.lm.ts` is refreshed from the real CLI.
+`examples/emitted/1-plain-fns.lm.ts` is refreshed from the real CLI.
 
 ## Stage 4 simplification and lowering permissions
 

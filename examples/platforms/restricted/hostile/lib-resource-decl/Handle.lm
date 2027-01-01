@@ -1,1 +1,2 @@
+// Library for the `lib-resource-decl` attempt: declares an opaque resource.
 type resource Handle

@@ -298,6 +298,20 @@ export const roundInt = (
     return BigInt(n);
 };
 
+/** The IEEE-754 bits of a Float as a U64; every NaN gives the canonical quiet NaN. */
+export const floatToBits = (x: number): bigint => {
+    if (Number.isNaN(x)) return 0x7ff8000000000000n;
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, x);
+    return view.getBigUint64(0);
+};
+/** The Float whose IEEE-754 bits are the given U64. */
+export const floatFromBits = (bits: bigint): number => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setBigUint64(0, BigInt.asUintN(64, bits));
+    return view.getFloat64(0);
+};
+
 export const scalarOrder = (op: string, a: unknown, b: unknown): boolean => {
     const x = a instanceof Char ? a.code : a,
         y = b instanceof Char ? b.code : b;

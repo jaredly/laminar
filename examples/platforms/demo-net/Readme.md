@@ -3,7 +3,7 @@
 A demo/teaching platform for programs with sockets and tasks: console output, blocking TCP
 listeners and connections, channels and sleep. It is **not** a production platform.
 It exists so that the `server*.lm` examples get their concurrency and networking from a platform
-declaration instead of ambient builtins (see `docs/plans/no-builtin-effects.md`, stage 2b).
+declaration instead of ambient builtins (see `docs/done/no-builtin-effects.md`, stage 2b).
 
 It is the networking sibling of `demo-io`: input, files and random numbers stay there, and this
 platform provides only what the servers use.
@@ -95,7 +95,7 @@ profiles have no task implementation.
 ## Try it
 
 ```sh
-bun cli/laminar.ts run examples/server.lm --target go
+bun cli/laminar.ts run examples/servers/server.lm --target go
 curl localhost:8080/            curl localhost:8080/count
 ```
 

@@ -1,6 +1,6 @@
 # Cache computed constants across compilations
 
-[Task](../tasks/cache-computed-consts.md)
+[Task](tasks/cache-computed-consts.md)
 
 A warm compile should run zero initializers after an unrelated edit. Changing a helper or an
 imported constant should run only initializers that can reach the change. The resulting program
