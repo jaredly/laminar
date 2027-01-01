@@ -1641,6 +1641,20 @@
         ],
         "deferred": {}
     },
+    "return-borrow-samples.ts:returnBorrowFixtures": {
+        "claimed": [
+            "an independent resource lens leaves its input free",
+            "a true projection keeps its input",
+            "a cleanup that captures an input keeps it",
+            "of two inputs only the retained one stays borrowed",
+            "an owned lens moves through and stays movable",
+            "an indirect call releases as its type says",
+            "a wrapper restates the retaining contract",
+            "a computed argument that changes type is restored at return",
+            "released and retained computed arguments end at their own times"
+        ],
+        "deferred": {}
+    },
     "runtime-import-samples.ts:runtimeImportSamples": {
         "claimed": [
             "round halves up",
