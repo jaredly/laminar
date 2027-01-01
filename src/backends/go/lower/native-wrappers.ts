@@ -22,6 +22,7 @@ import { simpleNative, stringFromUtf8 } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { appendText, render } from './render.ts';
 import { readLens } from './storage.ts';
+import { builderNative } from './string-builders.ts';
 import {
     chanRecv,
     chanSend,
@@ -205,6 +206,8 @@ function nativeResult(n: NativeFunction): Expr | undefined {
     const { go, zero } = low.code;
     const table = tableNative(n);
     if (table !== undefined) return table;
+    const builder = builderNative(n);
+    if (builder !== undefined) return builder;
     const simple = simpleNative(
         low,
         op,

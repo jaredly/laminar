@@ -673,7 +673,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: () => fn([], plain(builder)),
         arguments: [],
         result: 'owned',
-        backends: ['reference', 'c'],
+        backends: ['reference', 'c', 'go'],
         semantics: 'A new empty string builder, with no buffer yet',
     },
     {
@@ -683,7 +683,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['lens', 'owned'],
         result: 'owned',
         bounds: [{ predicate: 'Display', parameter: 1 }],
-        backends: ['reference', 'c'],
+        backends: ['reference', 'c', 'go'],
         semantics:
             'Adds to the end of the focused builder the text that interpolating the consumed value gives',
     },
@@ -692,7 +692,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: (s) => fn([flow(builder, builder, s.fresh())], plain(string)),
         arguments: ['lens'],
         result: 'owned',
-        backends: ['reference', 'c'],
+        backends: ['reference', 'c', 'go'],
         semantics: 'Gives the text of the focused builder, which is left empty and may be reused',
     },
     {
@@ -700,7 +700,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: () => fn([flow(builder, builder, FIXED, READ_LENS)], plain(int)),
         arguments: ['lens'],
         result: 'owned',
-        backends: ['reference', 'c'],
+        backends: ['reference', 'c', 'go'],
         semantics:
             'The number of UTF-8 bytes in the focused builder, which is restored unchanged, without visiting them',
     },

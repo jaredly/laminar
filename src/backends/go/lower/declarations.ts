@@ -4,6 +4,7 @@ import { goText } from './code.ts';
 import { failureType } from './hot.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
+import { builderMember } from './string-builders.ts';
 
 /**
  * Every type that the bindings do not have, then the type of each ABI. What they mention is their declarations' dependencies
@@ -37,6 +38,8 @@ function declareLayout(low: GoLowering, l: ConcreteLayout): void {
         declare(type(l.id), goText`type ${type(l.id)} struct {\n${joinCode(fields, '\n')}\n}`);
     } else if (l.kind === 'vector')
         declare(type(l.id), goText`type ${type(l.id)} []${type(element(l.id))}`);
+    else if (l.kind === 'string_builder')
+        declare(type(l.id), goText`type ${type(l.id)} struct { ${builderMember} }`);
     else if (l.kind === 'map' || l.kind === 'set') {
         const [key, value] = l.fields;
         if (key?.kind !== 'pointer' || !key.layout || (value && value.kind !== 'pointer'))
