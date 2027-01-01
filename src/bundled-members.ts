@@ -39,6 +39,12 @@ import {
     numberModulePath,
 } from './frontend/number-library.ts';
 import {
+    orderLibrarySource,
+    orderMemberSpellings,
+    orderModuleId,
+    orderModulePath,
+} from './frontend/order-library.ts';
+import {
     walkerLibrarySource,
     walkerMemberSpellings,
     walkerModuleId,
@@ -112,6 +118,12 @@ const librarySources: readonly BundledLibrarySource[] = [
         path: walkerModulePath,
         source: walkerLibrarySource,
         spellings: walkerMemberSpellings,
+    },
+    {
+        id: orderModuleId,
+        path: orderModulePath,
+        source: orderLibrarySource,
+        spellings: orderMemberSpellings,
     },
 ];
 

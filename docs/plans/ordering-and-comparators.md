@@ -111,7 +111,7 @@ Ordering.of([1, 2], [1, 3])
 Each phase ends with `bun run typecheck`, `bun run format:check` and its named tests. Do not run
 the full suite.
 
-### Phase 1: `Ordering` and the scalar and prelude members (simple)
+### Phase 1: `Ordering` and the scalar and prelude members (simple) (complete)
 
 - Add `Ordering` to `preludeTypes()` in `src/frontend/builtins.ts` and to
   `isPreludeTypeName` in `src/frontend/type-names.ts`. Follow how `Option` reaches
