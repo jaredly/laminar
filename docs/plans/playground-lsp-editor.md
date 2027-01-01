@@ -294,17 +294,17 @@ edits, each inserting a different letter into the first string literal after the
 Hits and misses are item cache counters over the phase. Hover and definition are round trips
 through the server, median of 10.
 
-| Measurement | small: tea-ui counter, 1.5 KB | large: declarative-ui editable, 11.4 KB |
-| --- | --- | --- |
-| Cold first analysis, server | 10,695 ms (0 hits, 292 misses) | 7,981 ms (0 hits, 204 misses) |
-| Cold first inspection | 9,922 ms (0 hits, 292 misses) | 11,040 ms (0 hits, 204 misses) |
-| Warm hover | 14.6 ms (no analysis) | 52.7 ms (no analysis) |
-| Warm definition | 14.6 ms (no analysis) | 31.1 ms (no analysis) |
-| Edit, inspection alone: median, total of 5 | 1,497 ms, 7,760 ms (1,455 hits, 5 misses) | 1,669 ms, 8,573 ms (1,010 hits, 10 misses) |
-| Edit, server check: median (one analysis per edit) | 979 ms | 960 ms |
-| Edit, inspection with server connected: median | 1,447 ms | 1,581 ms |
-| Edit, connected worker time: total of 5 | 11,886 ms (2,910 hits, 10 misses) | 12,716 ms (2,020 hits, 20 misses) |
-| Extra worker time with server connected | +53.2% | +48.3% |
+| Measurement                                        | small: tea-ui counter, 1.5 KB             | large: declarative-ui editable, 11.4 KB    |
+| -------------------------------------------------- | ----------------------------------------- | ------------------------------------------ |
+| Cold first analysis, server                        | 10,695 ms (0 hits, 292 misses)            | 7,981 ms (0 hits, 204 misses)              |
+| Cold first inspection                              | 9,922 ms (0 hits, 292 misses)             | 11,040 ms (0 hits, 204 misses)             |
+| Warm hover                                         | 14.6 ms (no analysis)                     | 52.7 ms (no analysis)                      |
+| Warm definition                                    | 14.6 ms (no analysis)                     | 31.1 ms (no analysis)                      |
+| Edit, inspection alone: median, total of 5         | 1,497 ms, 7,760 ms (1,455 hits, 5 misses) | 1,669 ms, 8,573 ms (1,010 hits, 10 misses) |
+| Edit, server check: median (one analysis per edit) | 979 ms                                    | 960 ms                                     |
+| Edit, inspection with server connected: median     | 1,447 ms                                  | 1,581 ms                                   |
+| Edit, connected worker time: total of 5            | 11,886 ms (2,910 hits, 10 misses)         | 12,716 ms (2,020 hits, 20 misses)          |
+| Extra worker time with server connected            | +53.2%                                    | +48.3%                                     |
 
 **Gate for Phase 8: tripped on both sizes** (above 25%). Phase 8 is needed, and its first step
 applies: find out why the cache does not cover the difference. The cache does not explain it. Both
