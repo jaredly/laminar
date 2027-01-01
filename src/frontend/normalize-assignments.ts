@@ -147,7 +147,7 @@ function onlyReads(n: any, root: string, reads: Place[], readers: ReadonlySet<st
 function binds(n: any, names: ReadonlySet<string>): boolean {
     if (!n || typeof n !== 'object') return false;
     if (Array.isArray(n)) return n.some((v) => binds(v, names));
-    const patterns = ['let', 'aslens', 'for'].includes(n.type) ? [n.pat] : [];
+    const patterns = ['let', 'aslens', 'for'].includes(n.type) ? [n.key, n.pat] : [];
     const parameters = [...(n.type === 'fn' ? n.args : []), ...(n.cases ?? [])].map((a) => a.pat);
     const named = (p: any): boolean =>
         !!p &&

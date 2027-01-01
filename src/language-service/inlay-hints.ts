@@ -71,6 +71,7 @@ function bindingHints(analysis: DocumentAnalysis, unit: AnalysisUnit, hints: Inl
             } else if (node.type === 'let') {
                 addBinding(node.pat);
             } else if (node.type === 'for') {
+                addBinding(node.key);
                 const pat = node.pat as Pat | undefined;
                 addBinding(pat?.type === 'lens' ? pat.inner : pat);
             }

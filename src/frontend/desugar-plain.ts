@@ -213,7 +213,11 @@ export function desugarPlain(
                     source: term(n.source, scope),
                     body: linear(
                         n.body,
-                        bind(scope, n.pat, n.mut || n.pat.type === 'lens' ? 'mut' : 'plain'),
+                        bind(
+                            n.key ? bind(scope, n.key, 'plain') : scope,
+                            n.pat,
+                            n.mut || n.pat.type === 'lens' ? 'mut' : 'plain',
+                        ),
                     ),
                 };
             case 'case':

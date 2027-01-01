@@ -190,3 +190,17 @@ last`;
         await expectRun('wasm', source, { expected: 6 });
     });
 });
+
+describe('a keyed loop', () => {
+    it('is refused by the checker, which has no walker for it yet', () => {
+        for (const [parameter, header] of [
+            ['xs: List(Int)', 'for k, x in xs'],
+            ['mut xs: Vector(Int)', 'for k, mut x in xs'],
+            ['mut ~xs: mut ~Vector(Int)', 'for k, mut ~x in ~xs'],
+            ['xs', 'for k, x in xs'],
+        ])
+            expect(() => checkSource(`fn f(${parameter}) {\n${header} { () }\n}`)).toThrow(
+                'A `for` loop cannot bind a key yet',
+            );
+    });
+});

@@ -1,4 +1,4 @@
-// The four headers of `for`.
+// The headers of `for`, with and without a key.
 import { describe, expect, it } from 'bun:test';
 import type { CompileError } from '../src/core/errors.ts';
 import { formatSource } from '../src/format-source.ts';
@@ -40,6 +40,7 @@ const failure = (source: string) => {
 };
 
 const id = (text: string) => ({ type: 'id', text });
+const value = (source: string) => parsed(source).value;
 const headers = [
     'for x in xs { f(x) }',
     'for mut x in xs { f(x) }',
@@ -165,6 +166,101 @@ describe('for syntax', () => {
         const header = roles('for mut x in xs { x }');
         for (const word of ['for', 'mut', 'in']) expect(header).toContainEqual([word, 'keyword']);
         expect(roles('f(in)')).not.toContainEqual(['in', 'keyword']);
+    });
+});
+
+describe('keyed for syntax', () => {
+    const keyed = [
+        'for k, x in xs { f(k, x) }',
+        'for k, mut x in xs { f(k, x) }',
+        'for k, ~x in ~xs { f(k, ~x) }',
+        'for k, mut ~x in ~xs { x = k }',
+        'for (a, b), x in xs { f(a, b, x) }',
+        'for k, (a, b) in xs { f(k, a, b) }',
+        'for (a, b), mut ~(c, d) in ~xs { c = a }',
+        'for i, x in 0..n - 1 { f(i, x) }',
+        'for _, x in f(a, b) { g(x) }',
+        'fn f(xs) {\n    for k, x in xs {\n        g(k)\n        g(x)\n    }\n    1\n}',
+    ];
+
+    it('reads the key beside each header', () => {
+        const plain = { type: 'for', key: id('k'), pat: id('x'), source: id('xs'), body: id('x') };
+        expect(shape(loop('for k, x in xs { x }'))).toEqual(plain);
+        expect(shape(loop('for k, mut x in xs { x }'))).toEqual({ ...plain, mut: true });
+        const lenses = {
+            ...plain,
+            pat: { type: 'lens', inner: id('x') },
+            source: { type: 'lens', lens: id('xs') },
+        };
+        expect(shape(loop('for k, ~x in ~xs { x }'))).toEqual(lenses);
+        expect(shape(loop('for k, mut ~x in ~xs { x }'))).toEqual({ ...lenses, mut: true });
+    });
+
+    it('takes a tuple pattern as the key and as the element', () => {
+        expect(loop('for (a, b), (c, d) in m { a }')).toMatchObject({
+            key: { type: 'tuple' },
+            pat: { type: 'tuple' },
+        });
+    });
+
+    it('takes no `mut` or `~` on a key', () => {
+        for (const source of [
+            'for mut k, x in xs { x }',
+            'for mut k, mut x in xs { x }',
+            'for mut k, ~x in ~xs { x }',
+        ])
+            expect([source, problems(source)]).toEqual([
+                source,
+                ['the key of a `for` is shared, so it takes no `mut`'],
+            ]);
+        for (const source of ['for ~k, x in xs { x }', 'for (a, ~b), x in xs { x }'])
+            expect([source, problems(source)]).toEqual([
+                source,
+                ['the key of a `for` is shared, so it takes no `~`; write `~` on the element'],
+            ]);
+    });
+
+    it('says what a keyed header lacks', () => {
+        for (const [source, message] of [
+            ['for k, x in xs', '`for` needs a `{...}` block after its source'],
+            ['for k, x { x }', 'a `for` names what it goes over after `in`'],
+            ['for k, x, y in xs { x }', 'a `for` binds at most a key and an element'],
+            [
+                'for k, ~x in xs { x }',
+                '`for` with a `~` binding borrows its source, which needs a `~` too',
+            ],
+        ])
+            expect([source, problems(source!)]).toEqual([source, [message]]);
+    });
+
+    it('keeps its meaning when formatted', () => {
+        for (const source of keyed) {
+            const formatted = formatSource(source);
+            expect(shape(value(formatted))).toEqual(shape(value(source)));
+            expect(formatSource(formatted)).toBe(formatted);
+        }
+        expect(formatSource('for  k,x  in xs {\nf(x)\ng(k)\n}')).toBe(
+            'for k, x in xs {\n    f(x)\n    g(k)\n}\n',
+        );
+    });
+
+    it('highlights its words', () => {
+        const source = 'for k, mut x in xs { x }';
+        const roles = highlightSource(source).spans.map((s) => [
+            source.slice(s.start, s.end),
+            s.role,
+        ]);
+        for (const word of ['for', 'mut', 'in']) expect(roles).toContainEqual([word, 'keyword']);
+    });
+
+    it('binds its key in its body alone', () => {
+        const n = loop('for k, x in f(k) { g(k, x, z) }');
+        expect(free(n)).toEqual(['f', 'k', 'g', 'z']);
+        expect(captureUses(n, new Set()).values).toEqual(new Set(['f', 'k', 'g', 'z']));
+        const source = 'for k, x in xs { x }';
+        expect(
+            lexicalBindings(loop(source), { start: 0, end: source.length }).map((b) => b.name),
+        ).toEqual(['k', 'x']);
     });
 });
 

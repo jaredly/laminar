@@ -8,6 +8,7 @@
 import {
     isTypeDecl,
     mapAlternatives,
+    loopNames,
     names,
     type ArmPat,
     type AsyncCall,
@@ -1530,9 +1531,10 @@ export function resolveItem<Item extends Linear>(
             case 'for':
                 return {
                     ...n,
+                    ...(n.key ? { key: pattern(n.key) } : {}),
                     pat: pattern(n.pat),
                     source: term(n.source, visible),
-                    body: linear(n.body, bind(visible, n.pat)),
+                    body: linear(n.body, without(visible, loopNames(n))),
                 };
             case 'case':
                 return {

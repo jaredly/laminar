@@ -1955,6 +1955,7 @@ export function lowerTypedUnit(
             case 'index':
                 return fail('Vector syntax is expanded before lowering', n);
             case 'for':
+                if (n.key) return fail('Keyed loops are not lowered', n);
                 return forLoop(n, b);
             case 'case': {
                 if (n.value.type === 'lens')

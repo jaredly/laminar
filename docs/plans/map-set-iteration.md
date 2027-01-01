@@ -94,7 +94,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and its named t
 give keyed loops over vectors, lists and user types, and need nothing from the rest. From phase 4,
 until a backend's phase lands, it rejects a table loop with a diagnostic that names the target.
 
-### Phase 1: Keyed syntax (simple)
+### Phase 1: Keyed syntax (simple) — done
 
 - Add `for k, x` to each header form in `frontend/laminar.cst`, with `key?: Pat` on the `for` node
   (`ast.ts`, `laminar-helpers.ts`, syntax errors, `laminar-editor.ts`, highlighting, tree-sitter

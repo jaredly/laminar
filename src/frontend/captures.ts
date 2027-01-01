@@ -110,7 +110,7 @@ export function captureUses(
                     candidates.add(walkers[walkMode(n)]);
                 }
                 term(n.source, scope);
-                linear(n.body, bind(scope, n.pat));
+                linear(n.body, bind(n.key ? bind(scope, n.key) : scope, n.pat));
                 return;
             case 'case':
                 term(n.value, scope);

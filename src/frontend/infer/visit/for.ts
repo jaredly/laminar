@@ -42,6 +42,12 @@ type Outside = { roots: Root[]; entry: { path: PathState; borrows: ReadonlySet<B
  * uses what is around it, and leaves it as it was.
  */
 export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {
+    if (n.key)
+        ctx.error(
+            'unsupported-keyed-loop',
+            n.key.loc,
+            'A `for` loop cannot bind a key yet; write `for x`, which binds the element alone',
+        );
     const mode = walkMode(n);
     const sub = env.child();
     const scope = ctx.ownership.inScope();

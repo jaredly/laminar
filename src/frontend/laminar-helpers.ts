@@ -441,7 +441,23 @@ const unit = (loc: Linear['loc']): Linear => ({ type: 'tuple', items: [], loc })
 const blockValue = ({ value }: Block, loc: Linear['loc']): Linear =>
     value.type === 'record' && !value.fields.length ? unit(loc) : value;
 
-type Binding = { pat: Pat; mut?: true };
+type Binding = { key?: Pat; pat: Pat; mut?: true };
+/** The key of `for key, x`, which is written as a bare pattern. */
+export const forKey = (key: Pat): Pat => {
+    const lens = lensIn(key);
+    if (lens)
+        fault('the key of a `for` is shared, so it takes no `~`; write `~` on the element', lens);
+    return key;
+};
+/** A `~` anywhere in a pattern. */
+const lensIn = (pat: object): (Pat & { type: 'lens' }) | undefined => {
+    if ((pat as Pat).type === 'lens') return pat as Pat & { type: 'lens' };
+    for (const child of Object.values(pat)) {
+        const found = child && typeof child === 'object' ? lensIn(child) : undefined;
+        if (found) return found;
+    }
+    return undefined;
+};
 /** `for x in source { body }`, from the binding and what follows `in`. */
 export const forExpr = (binding: Binding, parts: IfPart[], loc: number): Linear => {
     const body = parts.at(-1);

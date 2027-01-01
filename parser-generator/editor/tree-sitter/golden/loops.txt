@@ -97,3 +97,34 @@ fn f(xs) {
         parts: (lower_identifier "xs")
         parts: (record_expression "{}"))
       items: (decimal "1"))))
+
+===
+a key and an element
+===
+for k, mut v in scores { k }
+---
+(source_file
+  (for_expression
+    key: (lower_identifier "k")
+    pat: (lower_identifier "v")
+    parts: (lower_identifier "scores")
+    parts: (block
+      items: (lower_identifier "k"))))
+
+===
+a key and a lens on each element
+===
+for i, mut ~(a, b) in ~rocks { a = i }
+---
+(source_file
+  (for_expression
+    key: (lower_identifier "i")
+    pat: (lens_pattern
+      inner: (tuple_pattern
+        items: (lower_identifier "a")
+        items: (lower_identifier "b")))
+    lens: (lower_identifier "rocks")
+    body: (block
+      items: (assignment_expression
+        lens: (lower_identifier "a")
+        value: (lower_identifier "i")))))

@@ -781,7 +781,7 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {droppingAssign, standaloneAssignments, partition, ifExpr, forExpr, forLens, infixOf, negate, tightRange, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements, armPat} from "./laminar-helpers.ts"
+import {droppingAssign, standaloneAssignments, partition, ifExpr, forExpr, forKey, forLens, infixOf, negate, tightRange, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements, armPat} from "./laminar-helpers.ts"
 import type {BlockStatement, LensBlockStatement} from "./laminar-helpers.ts"
 
 // A binding statement, as the first item of a block that `FileItem` itself cannot read.
@@ -879,6 +879,11 @@ Linear {
     @for_expression [" " "for" "mut" pat:Pat "in" ...parts:**IfPart] -> forExpr({pat, mut: true}, parts, node.loc)
     @for_expression [" " "for" pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock] -> forLens({pat}, lens, body, node.loc)
     @for_expression [" " "for" "mut" pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock] -> forLens({pat, mut: true}, lens, body, node.loc)
+    // `for k, x`: a comma splits a line ahead of its spaces, so the header is a list of two entries.
+    @for_expression ["," [" " "for" key:Pat] [" " pat:Pat "in" ...parts:**IfPart]] -> forExpr({key: forKey(key), pat}, parts, node.loc)
+    @for_expression ["," [" " "for" key:Pat] [" " "mut" pat:Pat "in" ...parts:**IfPart]] -> forExpr({key: forKey(key), pat, mut: true}, parts, node.loc)
+    @for_expression ["," [" " "for" key:Pat] [" " pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock]] -> forLens({key: forKey(key), pat}, lens, body, node.loc)
+    @for_expression ["," [" " "for" key:Pat] [" " "mut" pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock]] -> forLens({key: forKey(key), pat, mut: true}, lens, body, node.loc)
     [" " one:Linear] -> one
 }
 

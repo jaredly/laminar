@@ -125,8 +125,10 @@ export function lexicalBindings(item: TopItem, span: Span): LexicalBinding[] {
                         scope: { start: value.loc ?? scope.start, end: scope.end },
                     });
             }
-        } else if ((node.type === undefined || node.type === 'for') && node.pat)
+        } else if ((node.type === undefined || node.type === 'for') && node.pat) {
+            if (node.key) patternBindings(node.key as ArmPat, scope, result);
             patternBindings(node.pat as ArmPat, scope, result);
+        }
     });
     return result;
 }
