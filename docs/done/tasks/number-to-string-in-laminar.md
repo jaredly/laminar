@@ -76,6 +76,11 @@ speed and size, and number-heavy output loops are common in examples and benchma
 - The benchmark meets the stated factor on every target, with the compiler optimizations that got it there
   recorded here.
 
+## Related work
+
+- [Number parsing, formatting, and float bit access](../number-parse-and-format.md): `Float.toString`
+  routes through interpolation, so it uses this formatter, which reads a Float through `Float.toBits`.
+
 ## Depends on
 
 - [Runtime-spec conformance tables](../shared-backend-core.md) (phase 2 of shared-backend-core), which

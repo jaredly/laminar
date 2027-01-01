@@ -330,6 +330,8 @@ export function simpleNative(
     if (infixImports.includes(op)) return binary(op, args[0]!, args[1]!);
     // Times -1, which also swaps the two zeros.
     if (op === '~-') return binary('*', constant(-1), args[0]!);
+    if (op === 'intMin') return constant(-(1n << 63n));
+    if (op === 'intMax') return constant((1n << 63n) - 1n);
     if (op === 'toFloat') return cc`(double)(${args[0]})`;
     if (op === 'charCode') return cc`(int64_t)(${args[0]})`;
     if (op === 'charFromCode') return cc`${use('char_of_int')}(${args[0]})`;

@@ -1,3 +1,4 @@
+// `Report` on the restricted platform.
 app { pf: platform "../platform" }
 import pf.Console
 import ./Report

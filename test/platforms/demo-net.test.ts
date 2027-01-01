@@ -1,4 +1,4 @@
-// Stage 2b of docs/plans/no-builtin-effects.md: the `demo-net` platform (console output, blocking
+// Stage 2b of docs/done/no-builtin-effects.md: the `demo-net` platform (console output, blocking
 // TCP sockets, tasks, channels and sleep) and the four migrated server examples.
 //
 //   1. layout and contract     toolchain-free: one Go adapter, the runtime-service table and
@@ -13,7 +13,15 @@
 // an adapter must implement every hosted operation (see the platform Readme).
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    cpSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -171,10 +179,10 @@ describe('the demo-net platform: layout and contract', () => {
     it('accepts the conformance app and every migrated server for Go, strict and deferred', () => {
         const files = [
             join(appsDir, 'conformance.lm'),
-            join(examplesDir, 'server.lm'),
-            join(examplesDir, 'server-bounded.lm'),
-            join(examplesDir, 'server-pool.lm'),
-            join(examplesDir, 'server-workers.lm'),
+            join(examplesDir, 'servers', 'server.lm'),
+            join(examplesDir, 'servers', 'server-bounded.lm'),
+            join(examplesDir, 'servers', 'server-pool.lm'),
+            join(examplesDir, 'servers', 'server-workers.lm'),
         ];
         const accepted = runsAsync('go') ? 'ok' : 'unsupported-async';
         for (const file of files) {
@@ -302,8 +310,9 @@ execution('demo-net execution: one connection, tasks and a clean shutdown', () =
         const port = await freePort();
         const root = tmp('laminar-server-ws-');
         cpSync(platformDir, join(root, 'platforms/demo-net'), { recursive: true });
-        const file = join(root, 'server.lm');
-        const text = readFileSync(join(examplesDir, 'server.lm'), 'utf8');
+        const file = join(root, 'servers', 'server.lm');
+        mkdirSync(join(root, 'servers'));
+        const text = readFileSync(join(examplesDir, 'servers', 'server.lm'), 'utf8');
         writeFileSync(file, text.replaceAll('8080', String(port)));
         const server = await start(build(file), port);
         const get = (path: string) => raw(port, `GET ${path} HTTP/1.1\r\nHost: test\r\n\r\n`);

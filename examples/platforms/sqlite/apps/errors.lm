@@ -1,12 +1,11 @@
+// The checked-error taxonomy: which `Db.Error` case each failure maps to, with the engine's own
+// message. Expected failures are catchable values; the corpus compares the case and the stable
+// start of each message across adapters.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
 import pf.Sql
 import pf.Stmt
-
-// The checked-error taxonomy: which `Db.Error` case each failure maps to, with the engine's own
-// message. Expected failures are catchable values; the corpus compares the case and the stable
-// start of each message across adapters.
 
 fn describe(err) {
     match err {

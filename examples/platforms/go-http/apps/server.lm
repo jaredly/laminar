@@ -1,7 +1,3 @@
-app { pf: platform "../platform" }
-import pf.Http
-import pf.Log
-
 // A small request handler that exercises the whole contract; the stage-5 tests drive it through a
 // real listener. Routes:
 //
@@ -25,6 +21,9 @@ import pf.Log
 //   GET  /bad-status        a response with status 42                  -> 500 from the host
 //   GET  /bad-header        a response header line without a colon     -> 500 from the host
 //   anything else           NotFound
+app { pf: platform "../platform" }
+import pf.Http
+import pf.Log
 
 fn count(chars: List(Char), total: Int): Int {
     match chars {

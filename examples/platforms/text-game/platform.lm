@@ -1,3 +1,5 @@
+// The text-game platform: an application supplies state, a clock step, key handling and a
+// text display.
 platform "local:text-game"
 requires {
     type State

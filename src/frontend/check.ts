@@ -1,6 +1,6 @@
 import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
-import { decodeDeclarationIdentity, definitionIdentity, unitIdentity } from './identity.ts';
+import { decodeDeclarationIdentity, definitionIdentity } from './identity.ts';
 import { impliesPredicate, type Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
 import { type Decl, type Linear, type TestItem, type TypeDecl } from './ast.ts';
@@ -21,7 +21,6 @@ import type { Published } from './infer/imports.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
 import type { ResolvedPlatformSelection } from '../runtime-services.ts';
 import { builtinSourceBindings, libraryBindings } from './builtin-modules.ts';
-import { taskModuleId } from './task-library.ts';
 import { resolveMethod, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
@@ -208,6 +207,14 @@ export class Checker {
         spelled: new Map<string, string>(),
     };
     private nextExpression = 0;
+    /**
+     * How often this checker has accepted something only because `allowEntryThrows`. A group
+     * that needed none of it checks the same in strict mode.
+     */
+    leniencies = 0;
+    private readonly onLeniency = () => {
+        this.leniencies++;
+    };
     private recovery?: ExpressionRecovery;
     private localTypes = new Set<string>();
     private localConstructors = new Set<string>();
@@ -242,10 +249,7 @@ export class Checker {
         // is its native name. Only the default prelude installs public aliases with targets.
         const bindings: Map<string, { scheme: Scheme; definition: string }> =
             environment === undefined
-                ? new Map([
-                      ...builtinSourceBindings(),
-                      ...(unitId === unitIdentity(taskModuleId) ? libraryBindings() : []),
-                  ])
+                ? new Map([...builtinSourceBindings(), ...libraryBindings(unitId)])
                 : new Map(
                       // Effectful services are never custom natives; they exist only as
                       // checked platform operations.
@@ -732,6 +736,7 @@ export class Checker {
             aliasDefinitions: this.implementationTypes,
             declarations: this.declaredAt,
             allowEntryThrows: this.allowEntryThrows,
+            onLeniency: this.onLeniency,
         });
         const { definitions, constructors, capabilities } =
             inferencer.nominal.typeDeclarations(nodes);
@@ -1124,6 +1129,7 @@ export class Checker {
                     recovery: this.recovery,
                     methodMember: (owner, member, loc) => this.methodMember(owner, member, loc),
                     allowEntryThrows: this.allowEntryThrows,
+                    onLeniency: this.onLeniency,
                 },
             );
             return { inferencer, ast: rewritten, declaration };
@@ -1300,6 +1306,7 @@ export class Checker {
             selected: this.platformSelected,
             aliasDefinitions: this.implementationTypes,
             allowEntryThrows: this.allowEntryThrows,
+            onLeniency: this.onLeniency,
         });
         const scheme = inferencer.recoverySignature(item, declaration);
         if (

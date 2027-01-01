@@ -1,7 +1,7 @@
 import { CheckerClient, checkerPreparer, type CheckerWorkerLike } from '../web/checker-client.ts';
 import { createChecker } from '../web/checker-core.ts';
 import type { checkPlaygroundSource } from '../web/platform.ts';
-import type { CheckerReply, CheckerRequest } from '../web/checker-protocol.ts';
+import type { CheckerMessage, CheckerReply, CheckerRequest } from '../web/checker-protocol.ts';
 import type { ReplDriverWorker } from '../web/repl-driver.ts';
 // Registers the bundled platforms the checker resolves, as the worker entry does.
 import '../web/bundled-platform-files.ts';
@@ -25,6 +25,7 @@ export function inProcessChecker(
             onerror: null,
             onmessageerror: null,
             postMessage(request) {
+                if (request.kind === 'lsp-connect') return;
                 const cloned = structuredClone(request);
                 requests.push(cloned);
                 const { id, ...body } = cloned;
@@ -118,15 +119,18 @@ export function bundledChecker(bundle: string, options: { timeoutMs?: number } =
             onmessage: null,
             onerror: null,
             onmessageerror: null,
-            postMessage(request) {
-                if (!stopped) self.onmessage?.({ data: structuredClone(request) });
+            postMessage(message) {
+                if (stopped) return;
+                // A language server port is transferred, not copied.
+                const data = message.kind === 'lsp-connect' ? message : structuredClone(message);
+                self.onmessage?.({ data });
             },
             terminate() {
                 stopped = true;
             },
         };
         const self = {
-            onmessage: null as ((event: { data: CheckerRequest }) => void) | null,
+            onmessage: null as ((event: { data: CheckerMessage }) => void) | null,
             postMessage(reply: CheckerReply) {
                 const cloned = structuredClone(reply);
                 queueMicrotask(() => {

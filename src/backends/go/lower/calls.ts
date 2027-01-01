@@ -88,6 +88,8 @@ const unobserved: ReadonlySet<string> = new Set([
     ...infixImports,
     '%',
     '~-',
+    'intMin',
+    'intMax',
     'toFloat',
     'floatToBits',
     'floatFromBits',

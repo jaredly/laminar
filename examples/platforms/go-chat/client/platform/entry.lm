@@ -1,2 +1,3 @@
+// Chat browser platform: the entry appended to the application.
 fn platformRun(connectMillis: Int) { main(connectMillis) }
 ()

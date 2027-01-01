@@ -25,7 +25,7 @@
 //     per feature (lens, try, closure, union, vector, task). `exitCode` needs an Int entry, so it
 //     runs on every source program.
 //   - `exports` exports the first function, in source order, that the backend accepts.
-//   - Platform apps (examples/platforms/**/*.lm with an app header, and examples/guess-my-number.lm)
+//   - Platform apps (examples/platforms/**/*.lm with an app header, and examples/programs/guess-my-number.lm)
 //     get the boundary variant for each adapter of the profile the target emits, with tool-free
 //     targets. `reference` is the TypeScript ts-node adapter on ABI 3.
 //
@@ -157,7 +157,7 @@ function filesUnder(directory: string): string[] {
 function snapshotExamples(): string {
     const files = [
         ...filesUnder(join(checkout, 'examples/platforms')),
-        'examples/guess-my-number.lm',
+        'examples/programs/guess-my-number.lm',
     ];
     const digest = createHash('sha256');
     for (const file of files)
@@ -321,7 +321,7 @@ function buildEntries(): { entries: Entry[]; unresolved: string[]; coverage: str
         ),
         ...[
             ...listApplications(join(snapshot, 'examples/platforms')),
-            join(snapshot, 'examples/guess-my-number.lm'),
+            join(snapshot, 'examples/programs/guess-my-number.lm'),
         ].map((file) => ({
             name: `app: ${relative(snapshot, file)}`,
             file,

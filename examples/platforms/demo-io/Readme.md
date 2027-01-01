@@ -3,7 +3,7 @@
 A demo/teaching platform for interactive, blocking programs: console output, line and key input,
 whole-file reads and writes, and seeded random numbers. It is **not** a production platform. It exists so
 that examples like `guess-my-number` and `snake` can get their input and output from a platform
-declaration instead of ambient builtins (see `docs/plans/no-builtin-effects.md`).
+declaration instead of ambient builtins (see `docs/done/no-builtin-effects.md`).
 
 Adapters: C/native, Go/native and TypeScript/Node. Wasm is out of scope.
 
@@ -60,18 +60,23 @@ These are the gaps and changes to know about when migrating a program:
 - **`waitKey` ignores its timeout** on every adapter (the old reference evaluator did too, but the old
   native and Go runtimes honored it). Both input operations block until a byte or end of input.
 - **No suspension.** Input blocks the whole process. This keeps the operations ordinary hosted
-  operations on all three profiles; a program that uses tasks and input together needs a different
+  operations on every profile; a program that uses tasks and input together needs a different
   platform.
 - **The reference evaluator is not an adapter.** `bun cli/laminar.ts run` goes through a real adapter
-  (`--target ts`, `native` or `go`), so scripted input is supplied on the process's stdin.
-- **Dual-mode sources** receive shared (not `mut`) results from hosted operations; use `dup` before
+  (`--target ts`, `native`, `go` or `wasm`), so scripted input is supplied on the process's stdin.
+- **Applications** receive shared (not `mut`) results from hosted operations; use `dup` before
   borrowing them mutably.
 - `heapsize` and `sleep`/channels/sockets are not here. Servers use `demo-net`.
 
 ## Try it
 
-`bun cli/laminar.ts run` does not forward stdin to platform applications yet, so build the program and
-run the produced artifact directly. From `ts/`:
+Piped input reaches the program. From the repository root:
+
+```sh
+printf 'ann\nx' | LAMINAR_SEED=7 bun cli/laminar.ts run examples/platforms/demo-io/apps/probe.lm --target ts
+```
+
+Or build an artifact and run it yourself:
 
 ```sh
 bun cli/laminar.ts build examples/platforms/demo-io/apps/probe.lm --target ts -o /tmp/probe

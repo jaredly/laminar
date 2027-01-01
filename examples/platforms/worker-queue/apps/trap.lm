@@ -1,10 +1,3 @@
-app { pf: platform "../platform" }
-import pf.Log
-import pf.Queue
-import pf.Stats
-import pf.Timer
-import pf.Worker
-
 // Handlers with a deliberate unexpected failure in each kind of event. Each evaluates a type error,
 // so this only builds with `--type-errors defer`, where the error is a trap when reached: no `try`
 // catches it and no cleanup runs, so the entry ends as an unexpected failure. The host abandons
@@ -14,6 +7,12 @@ import pf.Worker
 //   message `later <n>`    set the timer <n> for 10 ms
 //   timer `trap`           the trap                 any other timer         log `timer <name>`
 //   signal `HUP`           the trap                 any other signal        log `signal <NAME>`
+app { pf: platform "../platform" }
+import pf.Log
+import pf.Queue
+import pf.Stats
+import pf.Timer
+import pf.Worker
 
 onMessage :: (Queue.Message) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
 fn onMessage(message) {

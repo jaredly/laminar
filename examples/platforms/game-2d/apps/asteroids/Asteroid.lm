@@ -1,3 +1,4 @@
+// The rocks: how they spawn, drift, split and draw.
 import pf.Draw
 import Rng
 import ./Dice

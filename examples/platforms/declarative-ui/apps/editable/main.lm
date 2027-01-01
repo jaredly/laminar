@@ -1,3 +1,5 @@
+// An editable list that keeps each input's identity while rows move, and routes input changes by
+// row id.
 app { pf: platform "../../platform" }
 import ./Model
 import pf.Ui

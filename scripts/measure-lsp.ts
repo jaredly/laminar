@@ -320,14 +320,14 @@ function makeInputs(directory: string): Input[] {
     const malformedDir = join(directory, 'malformed');
     for (const dir of [smallDir, generatedDir, malformedDir]) mkdirSync(dir, { recursive: true });
 
-    const smallText = readFileSync(join(root, 'examples', 'records.lm'), 'utf8');
+    const smallText = readFileSync(join(root, 'examples', 'language', 'records.lm'), 'utf8');
     const smallPath = join(smallDir, 'records.lm');
     writeFileSync(smallPath, smallText);
     const smallEdited = smallText.replace('age: 5', 'age: 6');
     if (smallEdited === smallText) throw new Error('small example edit did not match');
 
-    const largeText = readFileSync(join(root, 'examples', 'flow.lm'), 'utf8');
-    const largePath = join(root, 'examples', 'flow.lm');
+    const largeText = readFileSync(join(root, 'examples', 'language', 'flow.lm'), 'utf8');
+    const largePath = join(root, 'examples', 'language', 'flow.lm');
     const largeEdited = largeText.replace(
         'fn inc(mut ~x) {x = x + 1}',
         'fn inc(mut ~x) {x = x + 2}',
@@ -358,7 +358,7 @@ function makeInputs(directory: string): Input[] {
     return [
         {
             name: 'small',
-            label: 'small example (examples/records.lm, isolated copy)',
+            label: 'small example (examples/language/records.lm, isolated copy)',
             path: smallPath,
             text: smallText,
             uri: pathToFileURL(smallPath).href,
@@ -370,7 +370,7 @@ function makeInputs(directory: string): Input[] {
         },
         {
             name: 'large',
-            label: 'large real file (examples/flow.lm)',
+            label: 'large real file (examples/language/flow.lm)',
             path: largePath,
             text: largeText,
             uri: pathToFileURL(largePath).href,

@@ -2,7 +2,7 @@ import React from 'react';
 import type { Backend } from './backends.ts';
 import { failedInspection } from './checker-client.ts';
 import type { Inspection } from './inspect.ts';
-import type { SourceHighlights } from './shift-highlights.ts';
+import type { SourceHighlights } from './editor/highlighting.ts';
 import { sharedChecker } from './shared-checker.ts';
 
 type State = {

@@ -1,4 +1,4 @@
-// Generate a 24-bit BMP in memory. See ../mandelbrot.lm for the file-writing version.
+// Generate a 24-bit BMP in memory. See ../programs/mandelbrot.lm for the file-writing version.
 // For a small preview, change width and height below.
 
 fn width() { 16 }

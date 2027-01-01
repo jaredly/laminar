@@ -1,3 +1,4 @@
+// retained-values platform: advances a state whose type it knows nothing about.
 import Host
 
 type Driver = []

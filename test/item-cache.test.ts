@@ -142,11 +142,18 @@ describe('item cache over modules', () => {
         expect(after.uncached).toBe(before.uncached);
     });
 
-    it('misses when the options differ', () => {
+    it('shares items between the type-error modes', () => {
         both(main, files(), cache, { typeErrors: 'strict' });
-        const stored = cache.stats.hits;
+        const { misses } = cache.stats;
         both(main, files(), cache, { typeErrors: 'defer' });
-        expect(cache.stats.hits).toBe(stored);
+        expect(cache.stats.misses).toBe(misses);
+        expect(cache.stats.hits).toBeGreaterThan(0);
+    });
+
+    it('does not keep an item that only deferring accepts', () => {
+        const text = 'throw Boom("no")';
+        both(text, {}, cache, { typeErrors: 'defer' });
+        expect(() => both(text, {}, cache, { typeErrors: 'strict' })).toThrow('Boom');
     });
 
     it('is unchanged when the option is absent', () => {
@@ -375,8 +382,9 @@ describe('options fingerprint', () => {
     it('is stable for equal options and sensitive to each input', () => {
         const base = fingerprint({});
         expect(fingerprint({})).toBe(base);
+        // The type-error mode is not one of them: both modes read the same items.
+        expect(fingerprint({ typeErrors: 'defer' })).toBe(base);
         const variants: SourceOptions[] = [
-            { typeErrors: 'defer' },
             { platformSelected: true },
             { published: true },
             { effectAliases: new Map([['io', 'io.print']]) },

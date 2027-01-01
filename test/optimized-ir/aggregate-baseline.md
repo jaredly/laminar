@@ -1,6 +1,6 @@
 Aggregate lens/error Stage 0 observations
 
-Run from `ts/`:
+Run from the repository root:
 
 ```sh
 bun test/optimized-ir/capture-aggregate.ts

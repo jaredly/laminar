@@ -1,10 +1,12 @@
 // The page's side of the checker worker: one long-lived worker, spawned on first use and restarted
-// only when a request runs past the time limit or the worker fails. Free of the `Worker` global
+// only when a request runs past the time limit or the worker fails. It also makes the port the
+// editor's language client talks to the worker's language server on. Free of the `Worker` global
 // (the caller supplies a factory) so tests can drive it with a fake. Request bookkeeping lives in
 // `latest-request.ts`.
 import type { ReplFragment } from '../src/repl.ts';
 import type { Backend } from './backends.ts';
 import type {
+    CheckerMessage,
     CheckerPreparedReply,
     CheckerReply,
     CheckerRequest,
@@ -17,7 +19,7 @@ import type { ReplWorkerMessage } from './repl-protocol.ts';
 
 /** The part of `Worker` the client uses. */
 export type CheckerWorkerLike = {
-    postMessage(request: CheckerRequest): void;
+    postMessage(message: CheckerMessage, transfer?: Transferable[]): void;
     terminate(): void;
     onmessage: ((event: { data: CheckerReply }) => void) | null;
     onerror: ((event: CheckerWorkerErrorEvent) => void) | null;
@@ -32,8 +34,12 @@ export type CheckerWorkerErrorEvent = {
     error?: unknown;
 };
 
-/** Longest one request may take before the checker is restarted. */
-export const checkerTimeoutMs = 10_000;
+/**
+ * Longest one request may take before the checker is restarted. This is for a check that will never
+ * end, not a slow one: a restart drops the caches, so the next request is slower still. A large
+ * application needs well over 10 seconds to check and show as direct Wasm.
+ */
+export const checkerTimeoutMs = 60_000;
 
 /** An inspection that carries only an error, for when the checker could not produce one. */
 export function failedInspection(error: string): Inspection {
@@ -67,6 +73,10 @@ export class CheckerClient {
     readonly #createWorker: () => CheckerWorkerLike;
     readonly #queue: LatestRequestQueue<CheckerRequestBody, CheckerReply>;
     #worker: CheckerWorkerLike | undefined;
+    #onWorker: ((port: MessagePort) => void) | undefined;
+    /** The page's end of the language server connection to the current worker. */
+    #port: MessagePort | undefined;
+    #disposed = false;
 
     constructor(createWorker: () => CheckerWorkerLike, options: { timeoutMs?: number } = {}) {
         this.#createWorker = createWorker;
@@ -100,12 +110,47 @@ export class CheckerClient {
                 this.#queue.fail('The checker sent a reply that could not be read');
         };
         this.#worker = worker;
+        this.#connect();
         return worker;
+    }
+
+    /** Open a language server connection to the current worker for the listener. */
+    #connect() {
+        const worker = this.#worker;
+        const listener = this.#onWorker;
+        if (!worker || !listener) return;
+        this.#port?.close();
+        const { port1, port2 } = new MessageChannel();
+        worker.postMessage({ kind: 'lsp-connect', port: port2 }, [port2]);
+        this.#port = port1;
+        listener(port1);
+    }
+
+    /**
+     * Give `listener` a fresh port to the language server of the current worker, starting one if
+     * there is none, and again for every worker that replaces it. The earlier port is closed
+     * first. A replacement starts with the next request, not at once, so that a document that
+     * hangs the analysis is not analyzed again before it has been edited. There is one listener:
+     * subscribing replaces it. Returns the unsubscribe.
+     */
+    onWorker(listener: (port: MessagePort) => void): () => void {
+        if (this.#disposed) return () => {};
+        this.#onWorker = listener;
+        if (this.#worker) this.#connect();
+        else this.#spawn();
+        return () => {
+            if (this.#onWorker !== listener) return;
+            this.#onWorker = undefined;
+            this.#port?.close();
+            this.#port = undefined;
+        };
     }
 
     #terminate() {
         const worker = this.#worker;
         this.#worker = undefined;
+        this.#port?.close();
+        this.#port = undefined;
         if (!worker) return;
         worker.onmessage = worker.onerror = worker.onmessageerror = null;
         try {
@@ -172,6 +217,8 @@ export class CheckerClient {
 
     /** Stop the worker for good, for example when the page's session ends. */
     dispose() {
+        this.#disposed = true;
+        this.#onWorker = undefined;
         this.#queue.dispose();
         this.#terminate();
     }

@@ -2,7 +2,7 @@
 // playground mounts compiler inputs from `web/bundled-platform-files.ts`; the CLI mounts the
 // document's own directory. Availability in this tree does not imply that a platform has a runtime.
 import { tsTarget } from './backend/target.ts';
-import { assemblePromptRoot, type PromptSource } from './default-platform.ts';
+import { assemblePromptRoot, promptSourceRegions, type PromptSource } from './default-platform.ts';
 import { moduleDirectory, normalizeModulePath } from './module-path.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
 import { MemoryModuleHost } from './modules.ts';
@@ -13,7 +13,7 @@ import {
     platformEntryFile,
     selectPlatformAdapter,
 } from './platform/manifest.ts';
-import { preparePlatformProject } from './platform/prepare.ts';
+import { preparePlatformProject, type PlatformCheckInput } from './platform/prepare.ts';
 import type { LoadPackage } from './platform/packages.ts';
 import { contractCheckTarget } from './platform-target.ts';
 import type { CheckOptions } from './check-options.ts';
@@ -187,31 +187,37 @@ export function assembleBundledPrompt(
     return { ...assemblePromptRoot(application, prompt, linkImports, parse), linkImports };
 }
 
-export function prepareBundledPlatform(
+export type BundledPlatformOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
+    pure?: boolean;
+    /** Prompt source checked on top of the document, but not part of its runnable program. */
+    prompt?: PromptSource;
+    /**
+     * The boundary profile to select an adapter for. The default is what the in-process
+     * runners use (`ts-node`), then `ts-browser` for a platform with no such adapter, then
+     * the package's first adapter: the program is then only checked and inspected, never
+     * run. Any other profile prepares the program as the CLI would for that target, to emit
+     * its source text.
+     */
+    profile?: BoundaryProfile;
+    /**
+     * A Laminar call expression the platform's browser host supplies for this run. It
+     * replaces the default `${entries[0]}()` and is appended even when the selected profile
+     * is `ts-browser`; without one, a `ts-browser` root stays entry-free so its entry need
+     * not take zero arguments.
+     */
+    entryCall?: string;
+    /** A long-lived host's cache for this project; see `CompileSession`. */
+    session?: CompileSession;
+};
+
+/**
+ * What a bundled application is checked from: the linked root and the package's compiler inputs.
+ * `prepareBundledPlatform` prepares it for running; an editor only analyzes it.
+ */
+export function bundledPlatformInput(
     application: SourceUnit,
     name: string,
-    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
-        pure?: boolean;
-        /** Prompt source checked on top of the document, but not part of its runnable program. */
-        prompt?: PromptSource;
-        /**
-         * The boundary profile to select an adapter for. The default is what the in-process
-         * runners use (`ts-node`), then `ts-browser` for a platform with no such adapter, then
-         * the package's first adapter: the program is then only checked and inspected, never
-         * run. Any other profile prepares the program as the CLI would for that target, to emit
-         * its source text.
-         */
-        profile?: BoundaryProfile;
-        /**
-         * A Laminar call expression the platform's browser host supplies for this run. It
-         * replaces the default `${entries[0]}()` and is appended even when the selected profile
-         * is `ts-browser`; without one, a `ts-browser` root stays entry-free so its entry need
-         * not take zero arguments.
-         */
-        entryCall?: string;
-        /** A long-lived host's cache for this project; see `CompileSession`. */
-        session?: CompileSession;
-    } = {},
+    options: BundledPlatformOptions = {},
 ) {
     const { config, contract, host, source } = bundledPlatformProject(name);
     const configured = loadPlatformConfig(config);
@@ -239,7 +245,8 @@ export function prepareBundledPlatform(
         options.session?.parse,
     );
     const text = assembled.text;
-    const link = entries?.length ? source(platformEntryFile).text : '';
+    const linkSource = entries?.length ? source(platformEntryFile) : undefined;
+    const link = linkSource?.text ?? '';
     // The in-process runners execute the root's final expression, so call the entry there; native
     // hosts reach the same entry through their own `main`. A view-supplied call replaces the
     // default and is the only way a `ts-browser` root gets one.
@@ -254,27 +261,48 @@ export function prepareBundledPlatform(
             (link ? `\n${link}\n` : '') +
             (entry ? (entry.endsWith('\n') ? entry : `${entry}\n`) : ''),
     };
+    const regions = promptSourceRegions(application, assembled.layout);
+    if (linkSource && link)
+        regions.push({
+            kind: 'source',
+            start: text.length + 1,
+            end: text.length + 1 + link.length,
+            source: linkSource,
+            sourceStart: 0,
+        });
+    const input = {
+        root,
+        sourceOrigins: { hostId: application.id, regions },
+        contract,
+        config,
+        host,
+        profile,
+        pure: options.pure,
+        typeErrors: options.typeErrors,
+        onTypeErrors: options.onTypeErrors,
+        session: options.session,
+        linkedModules: configured.linkImports,
+        loadPackage: bundledLoadPackage,
+        // An implicit `main` folds only the authored document's expressions.
+        linkStart: assembled.layout.bodyStart,
+    } satisfies PlatformCheckInput;
 
     return {
-        ...preparePlatformProject({
-            root,
-            contract,
-            config,
-            host,
-            profile,
-            target: inProcess ? tsTarget(name) : contractCheckTarget(profile),
-            pure: options.pure,
-            typeErrors: options.typeErrors,
-            onTypeErrors: options.onTypeErrors,
-            session: options.session,
-            linkedModules: configured.linkImports,
-            loadPackage: bundledLoadPackage,
-            // An implicit `main` folds only the authored document's expressions.
-            linkStart: assembled.layout.bodyStart,
-        }),
+        input,
         root,
         promptLayout: assembled.layout,
         /** The platform's linked entry call is part of the prepared root. */
         entry: entry !== undefined,
     };
+}
+
+export function prepareBundledPlatform(
+    application: SourceUnit,
+    name: string,
+    options: BundledPlatformOptions = {},
+) {
+    const { input, ...project } = bundledPlatformInput(application, name, options);
+    const target =
+        input.profile === 'ts-node' ? tsTarget(name) : contractCheckTarget(input.profile);
+    return { ...preparePlatformProject({ ...input, target }), ...project };
 }

@@ -15,17 +15,18 @@ import { startTypedProgram } from '../src/eval-typed.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { checkReplCell, runReplCell } from '../src/repl.ts';
 import { inspectSource } from '../web/inspect.ts';
+import { playgroundSourcePath } from '../web/bundled-platforms.ts';
 import '../web/bundled-platform-files.ts';
 
 const example = (name: string) =>
     readFileSync(new URL(`../examples/${name}`, import.meta.url), 'utf8');
 const demoIoExamples = [
-    'errors',
-    'flow',
-    'guess-my-number',
-    'mandelbrot',
-    'snake',
-    'tic-tac-toe',
+    'language/errors',
+    'language/flow',
+    'programs/guess-my-number',
+    'programs/mandelbrot',
+    'programs/snake',
+    'programs/tic-tac-toe',
 ].map((name) => `${name}.lm`);
 
 /** Both engines' bindings for the demo-io operations over `files`, writing console text to `out`. */
@@ -59,7 +60,9 @@ function bmp(bytes: Uint8Array) {
 
 for (const name of demoIoExamples)
     it(`checks ${name} against the bundled demo-io package`, () => {
-        const checked = checkPlaygroundSource(example(name));
+        const checked = checkPlaygroundSource(example(name), {
+            path: playgroundSourcePath(`examples/${name}`),
+        });
         expect(checked.platform).toBe(true);
         expect(checked.hosted?.hostOperations.size).toBe(8);
         expect(checked.hosted?.platform).toBe(demoIoPlatformId);
@@ -72,7 +75,9 @@ it('registers browser hosts by manifest ID with explicit engine support', () => 
 });
 
 it('runs mandelbrot on the reference evaluator and writes a bitmap to memory', () => {
-    const checked = checkPlaygroundSource(small('mandelbrot.lm'));
+    const checked = checkPlaygroundSource(small('programs/mandelbrot.lm'), {
+        path: playgroundSourcePath('examples/programs/mandelbrot.lm'),
+    });
     const files = new MemoryFiles();
     let output = '';
     const execution = startTypedProgram(checked.program, {
@@ -87,8 +92,10 @@ it('runs mandelbrot on the reference evaluator and writes a bitmap to memory', (
 });
 
 it('runs mandelbrot as compiled TypeScript and writes the same bitmap', () => {
-    const source = small('mandelbrot.lm');
-    const checked = checkPlaygroundSource(source);
+    const source = small('programs/mandelbrot.lm');
+    const checked = checkPlaygroundSource(source, {
+        path: playgroundSourcePath('examples/programs/mandelbrot.lm'),
+    });
     const reference = new MemoryFiles();
     const referenceRun = startTypedProgram(checked.program, {
         foreign: demoIoAdapter(checked, reference).foreign,
@@ -238,14 +245,24 @@ it('keeps an imported module as a diagnostic origin', () => {
 it(
     'inspects a demo-io app on every backend with an adapter without a hosted-import error',
     () => {
-        const source = example('mandelbrot.lm');
+        const source = example('programs/mandelbrot.lm');
         for (const backend of ['ts', 'c', 'go'] as const) {
-            const inspected = inspectSource(source, backend);
+            const inspected = inspectSource(
+                source,
+                backend,
+                true,
+                playgroundSourcePath('examples/programs/mandelbrot.lm'),
+            );
             expect(inspected.error).toBeUndefined();
             expect(inspected.code).not.toBe('');
         }
         // Direct Wasm has no demo I/O adapter; it says so and keeps the checked views.
-        const direct = inspectSource(source, 'wasm');
+        const direct = inspectSource(
+            source,
+            'wasm',
+            true,
+            playgroundSourcePath('examples/programs/mandelbrot.lm'),
+        );
         expect(direct.error).toContain('demo-io');
         expect(direct.typed).toContain('typed-ir 1');
         expect(direct.code).toBe('');

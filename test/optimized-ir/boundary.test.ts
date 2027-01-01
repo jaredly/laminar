@@ -212,13 +212,13 @@ test('external-runtime CLI artifacts remain byte-identical for both baseline exa
                 '--target',
                 'ts',
                 '--runtime',
-                '../src/backends/ts/',
+                '../../src/backends/ts/',
             ],
             { cwd: join(import.meta.dir, '../..'), encoding: 'utf8' },
         );
         expect(result.status).toBe(0);
         expect(result.stdout).toBe(
-            readFileSync(join(import.meta.dir, `../../examples/${name}.lm.ts`), 'utf8'),
+            readFileSync(join(import.meta.dir, `../../examples/emitted/${name}.lm.ts`), 'utf8'),
         );
     }
 });

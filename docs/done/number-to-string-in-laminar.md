@@ -44,7 +44,7 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
    interpolated. It needs no bits, shift or table.
 3. **A new bundled module, `laminar:float-display`, with no public spelling.** It has two functions:
    `display` (`Number::toString`) and `literal` (source form: `.0` on an integral value, and
-   `-0.0`). `Float.toString` from the [number parsing plan](../plans/number-parse-and-format.md) is
+   `-0.0`). `Float.toString` from the [number parsing plan](number-parse-and-format.md) is
    interpolation, so it follows without change.
 4. **The specializer demands it.** When a reached instance displays a layout containing a Float
    (interpolation, or the assertion renderers), `display` or `literal` is specialized and added to

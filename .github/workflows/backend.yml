@@ -381,7 +381,7 @@ jobs:
         env:
           LAMINAR_REQUIRE_BUILD: '1'
           LAMINAR_REQUIRE_BROWSER: '1'
-        run: bun test test/prebuilt-examples.test.ts test/web-prebuilt-browser.test.ts
+        run: bun test test/prebuilt-examples.test.ts test/web-prebuilt-browser.test.ts test/web-editor-browser.test.ts
 
   # Keep the original required check name for the complete backend gate. A job that the plan left
   # out is skipped, which passes; a failed or cancelled one does not.

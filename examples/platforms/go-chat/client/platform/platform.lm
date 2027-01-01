@@ -1,3 +1,4 @@
+// The browser side of the chat: WebSocket, page, clock and JSON.
 platform "local:go-chat-browser"
 requires {
     main :: (Int) ={!Socket.Use, !Page.Ui, !Clock.Wait, !Json.Codec, !Async}> ()

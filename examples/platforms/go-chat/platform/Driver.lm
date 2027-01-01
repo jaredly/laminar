@@ -1,3 +1,4 @@
+// Chat server platform: runs setup once, then one session per connection.
 import Db
 import Log
 import Password

@@ -1,3 +1,5 @@
+// The `Seq` instantiation that ItemLaws.lean and SeqLaws.lean prove properties of;
+// emit-seq-proof.ts emits it to Lean.
 import ../../lib/state/Seq
 import ./Item
 

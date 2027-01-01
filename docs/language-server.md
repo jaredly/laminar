@@ -42,6 +42,25 @@ development `cli/laminar` launcher is a POSIX shell script that runs `cli/lamina
 it requires Bun and the checkout's installed dependencies. Automatic binary download/installation
 is not implemented; configure the launcher path explicitly or install `laminar-lsp` on `PATH`.
 
+### Browser server (playground)
+
+The web playground serves the same handlers in its checker worker (`web/checker.worker.ts`), over a
+`MessageChannel` port that the page gets from `CheckerClient.onWorker`. `src/lsp/browser.ts` exports
+`serveLanguageServer(port, session, hooks)`, which uses the browser message reader and writer. The
+documents are the playground's own files, with URIs under `laminar://files`; there is no disk, so
+`src/lsp/browser-protocol.ts` defines what the page needs on top of LSP:
+
+- `laminar/documentContent` (`{ uri }` to `{ text } | null`) returns a bundled module that the open
+  document's project loads, for the read-only view a definition opens. It is `null` for the open
+  document and for a file the project does not load.
+- `laminar/example` (`{ uri, example }`) is sent before `textDocument/didOpen`. It names the picker
+  example the document started as, so its precompiled items are read before the first analysis.
+
+The browser server ignores the `application`, `sourceRoot` and `profile` settings. Checking runs
+with the same session as Run and inspection, so the three share checked items. The page is served
+under a Content Security Policy that needs `'unsafe-eval'` in `script-src`, because Run evaluates
+the generated JavaScript; the test in `test/web-editor-browser.test.ts` sends that policy.
+
 ## Supported versions and clients
 
 - **Node:** v24.13.1 verified for the bundled launcher (the bundle targets Node ESM).
@@ -184,6 +203,8 @@ with null settings. Settings may be supplied directly or under a `laminar` key.
   or package module. Without it the server uses the C adapter, or the platform's first one if it has
   none for C.
 - `defaultPlatform`: check a headerless document against the bundled default platform.
+- `pure`: check documents under the pure-syntax rules, as `laminar check --pure` does. The stdio
+  server and the browser server read it the same way; the playground sends it for its Pure mode.
 - `inlayHints`: configure hints. `false` disables all inlay hints; defaults are on. An object can
   toggle the two groups independently with `{ "bindings": false }` or `{ "parameters": false }`.
   Changes take effect for subsequent requests.
@@ -239,8 +260,8 @@ Methodology:
   occurrence (valid inputs) or an identifier in the damaged buffer (malformed input); p95 is the
   nearest-rank 95th percentile. Each request travels over stdio and includes the server's two
   event-loop yields.
-- Inputs: small = `examples/records.lm` copied to an isolated directory (12 lines, 145 bytes);
-  large = `examples/flow.lm` (568 lines, 12,440 bytes); generated = 400 definitions (1,598 lines,
+- Inputs: small = `examples/language/records.lm` copied to an isolated directory (12 lines, 145 bytes);
+  large = `examples/language/flow.lm` (568 lines, 12,440 bytes); generated = 400 definitions (1,598 lines,
   18,446 bytes); malformed = 300 damaged blocks (901 lines, 23,260 bytes). Hover/definition at the
   generated file's `f398` call, `flow.lm`'s `inc(~x)` call, and `records.lm`'s `main()` call.
 - Blocking is the synchronous wall time of a fresh full `analyzeFileDocument` call on each input
@@ -301,7 +322,7 @@ Comparison with the plan's proposed goals and notable observations:
   numbers identify the long checks where that would matter.
 - **Surprising application-discovery cost:** opening a document without an `app` header searches
   ancestor directories for a sibling application that loads it, analyzing candidate `.lm` files.
-  In `examples/` with eleven application files, opening the small `examples/records.lm` directly
+  In `examples/` with eleven application files, opening the small `examples/language/records.lm` directly
   took about 700 ms for every fresh analysis versus about 4–20 ms for the same file copied to an
   isolated directory (the small input above). This was an observed measurement, not changed in
   phase 4; a real editor opening standalone examples beside many app files will pay that scan

@@ -1,3 +1,4 @@
+// Draws a patterned panel from a config form on the image-draw platform.
 app { pf: platform "../image-draw" }
 import ./Settings as Config
 import ./Mode

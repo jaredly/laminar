@@ -1,3 +1,4 @@
+// demo-net platform: channels between tasks.
 type Channel = {}
 impl Channel {
     effect Channel

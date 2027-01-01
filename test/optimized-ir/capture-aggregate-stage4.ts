@@ -19,8 +19,8 @@ if (import.meta.main) {
             if (target !== 'ts' && !['bump', 'deep-update', 'errors'].includes(name)) continue;
             const path =
                 target === 'go'
-                    ? `examples/${name}.lm.go/main.go`
-                    : `examples/${name}.lm.${target === 'ts' ? 'ts' : 'c'}`;
+                    ? `examples/emitted/${name}.lm.go/main.go`
+                    : `examples/emitted/${name}.lm.${target === 'ts' ? 'ts' : 'c'}`;
             writeFileSync(
                 join(root, path),
                 run([
@@ -31,7 +31,7 @@ if (import.meta.main) {
                     testPlatformDirectory,
                     '--target',
                     target,
-                    ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),
+                    ...(target === 'ts' ? ['--runtime', '../../src/backends/ts/'] : []),
                 ]),
             );
         }

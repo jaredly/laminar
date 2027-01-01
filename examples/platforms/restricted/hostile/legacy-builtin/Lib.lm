@@ -1,3 +1,4 @@
+// Library for the `legacy-builtin` attempt: prints through the old builtin name.
 type Lib = {}
 impl Lib {
     fn shout(text) { print(text) }

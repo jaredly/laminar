@@ -1,5 +1,5 @@
+// Attempt: a dependency selects a second, unrestricted platform with its own header.
 app { pf: platform "../../platform" }
 import ./Lib
 
-// Attempt: a dependency selects a second, unrestricted platform with its own header.
 fn main() { Lib.hello() }

@@ -41,9 +41,9 @@ it('keeps repository applications verbatim at stable picker IDs, even without a 
         expect(catalog[path.slice(3)]?.source).toBe(source);
     }
     for (const filename of [
-        'server.lm',
-        'guess-my-number.lm',
-        'unions.lm',
+        'servers/server.lm',
+        'programs/guess-my-number.lm',
+        'language/unions.lm',
         'platforms/portable-cli/apps/hello.lm',
     ]) {
         expect(catalog[`examples/${filename}`]).toMatchObject({

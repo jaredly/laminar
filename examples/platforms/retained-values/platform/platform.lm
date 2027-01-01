@@ -1,3 +1,4 @@
+// The retained-values platform: the host keeps the application's state between entries.
 platform "local:keeper"
 requires {
     type State

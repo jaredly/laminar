@@ -1,3 +1,4 @@
+// game-2d platform: immediate-mode 2D drawing.
 type Draw = []
 impl Draw {
     effect Draw

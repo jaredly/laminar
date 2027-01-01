@@ -1,16 +1,31 @@
 # Platform author guide
 
-Status: started in stage 1 of [platforms phase 6](done/platforms-plan-phase6.md). It covers the
-two boundaries a platform author needs first: what you can add with declarations and adapters
-alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
-(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Stage 8 added a section on distributing
-bundles (a lockfile, verification, diamond dependencies). The C Android profile added [Android C
-hosts and packaging](#android-c-hosts-and-packaging-c-android). The retained-value bindings work added
-[Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3), the reference interface
-(ABI 3) that `tea-ui` now uses, and later work
-[the same on C and Go](#passing-values-by-reference-on-c-and-go-abi-3). The runnable material is
-[`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
-CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
+This guide shows how to connect Laminar programs to host code in C, Go, TypeScript or WebAssembly. Read
+the sections up to [the second boundary](#the-second-boundary-unions-and-where-compiler-work-begins)
+first: they cover what you can add with declarations and adapters alone. The later sections are
+independent, so pick the ones that match your platform:
+
+- **Composing:** [restricting a platform](#restricting-a-platform),
+  [building one from others](#building-a-platform-from-others), and
+  [distributing one](#distributing-a-platform-or-library).
+- **Resources:** [vendored foreign code](#resources-and-vendored-foreign-code), and
+  [lending a host's resource](#lending-a-host-owned-resource-to-repeated-entries).
+- **Servers:** [a request handler](#a-single-backend-request-handler), and
+  [concurrent entries and callbacks](#concurrent-entries-and-host-triggered-callbacks).
+- **Holding a program's values in the host:**
+  [application types and a model](#application-supplied-types-and-a-host-held-model), and ABI 3 on
+  [TypeScript](#passing-values-by-reference-on-typescript-abi-3) and on
+  [C and Go](#passing-values-by-reference-on-c-and-go-abi-3).
+- **Games and browsers:** [a text game](#a-text-game-platform-frames-keys-and-a-host-clock),
+  [2D games](#a-2d-game-platform-c-first),
+  [Android](#android-c-hosts-and-packaging-c-android), and
+  [the playground](#browser-playground-support).
+
+To add one operation to a platform you already have, use
+[the checklist](#adding-the-next-operation-checklist). "Stage" and "phase" numbers in the text refer to
+the [plan](done/platforms-plan-phase6.md) this work followed. The runnable material is
+[`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md), which
+`test/platforms/phase6-extensibility.test.ts` checks in CI.
 
 Background: [the platforms plan](done/platforms-plan.md) (design),
 [host bindings API](host-bindings-api.md) and [assembly](host-bindings-assembly.md) (the
@@ -2416,7 +2431,7 @@ native C adapters are `c-native` (desktop SDL2, declared through `pkgConfig`) an
 `host/common/` and the same ABI 3 boundary; the contract is library-neutral, so Go and browser
 adapters can follow without changing applications. The plan is
 [2D game platform](done/2d-game-platform.md) and [Android shell for game-2d on the C
-backend](plans/game-2d-android-c.md).
+backend](done/game-2d-android-c.md).
 
 ```lm
 platform "local:game-2d"

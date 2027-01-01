@@ -1,3 +1,5 @@
+// A token scanner that throws after consuming input, showing what the caller keeps when it
+// recovers. Scanner.lean proves it.
 type Token = [Delimiter, Text]
 type Tokens = [Empty, Next(Token, Tokens)]
 type ScanResult = [Scanned((Tokens, Bool)), Recovered((Tokens, Bool))]

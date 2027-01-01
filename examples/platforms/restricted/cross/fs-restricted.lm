@@ -1,3 +1,4 @@
+// `FsReport` on the restricted platform, which has `Fs`: accepted.
 app { pf: platform "../platform" }
 import ./FsReport
 

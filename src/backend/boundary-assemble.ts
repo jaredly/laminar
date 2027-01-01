@@ -121,7 +121,7 @@ export function invocationDiagnostic(
         'assembly/tool-failure',
         `${profile} ${stageName} failed: ${command} ${args.join(
             ' ',
-        )}\n${detail}\nStaging: ${stagingPath}`,
+        )}\n${detail}\nOutput: ${stagingPath}`,
         'tool',
         { stage: 'build' },
     );

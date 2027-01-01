@@ -1,3 +1,4 @@
+// `FsReport` on the author-walkthrough platform, which has no `Fs`: rejected.
 app { pf: platform "../../author-walkthrough/step2" }
 import ./FsReport
 

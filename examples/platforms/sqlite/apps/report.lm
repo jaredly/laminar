@@ -1,3 +1,6 @@
+// A larger result: grouped aggregates over generated rows, then a 100 000-row scan through one
+// statement. Each row costs a handful of hosted calls; values are copied out of the statement,
+// so nothing borrowed outlives a row.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -5,10 +8,6 @@ import pf.Query
 import pf.Sql
 import pf.Stmt
 import pf.Value
-
-// A larger result: grouped aggregates over generated rows, then a 100 000-row scan through one
-// statement. Each row costs a handful of hosted calls; values are copied out of the statement,
-// so nothing borrowed outlives a row.
 
 fn show(value) {
     match value {

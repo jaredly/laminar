@@ -1,3 +1,4 @@
+// The smallest application on the sqlite platform.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db

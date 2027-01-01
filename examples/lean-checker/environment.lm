@@ -1,3 +1,5 @@
+// A variable environment updated through a lens. Environment.lean proves that a lookup finds the
+// new binding.
 type Entry = [Missing, Found(Bool)]
 type Env = [Empty, Bind(Bool, Bool, Env)]
 

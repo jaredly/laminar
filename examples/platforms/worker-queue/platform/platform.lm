@@ -1,3 +1,4 @@
+// The worker-queue platform: handlers for queue messages, timers and signals.
 platform "local:worker-queue"
 requires {
     onMessage :: (Queue.Message) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()

@@ -2,6 +2,7 @@ import { expect, it } from 'bun:test';
 import { CompileError } from './backend/checked-source.ts';
 import { BoundedCache, cachedChecker, type CachedCheckOptions } from '../web/checker-cache.ts';
 import { CheckerClient, type CheckerWorkerLike } from '../web/checker-client.ts';
+import type { CheckerMessage } from '../web/checker-protocol.ts';
 import { createChecker } from '../web/checker-core.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { starterExamples } from '../web/starter-examples.ts';
@@ -197,4 +198,61 @@ it('surfaces a worker error as an inspection error and replaces the worker', asy
     await client.inspect({ source: 'y', backend: 'reference' });
     expect(spawned).toBe(2);
     client.dispose();
+});
+
+it('hands the language client a port to each worker it starts, and closes it with the worker', async () => {
+    const posted: CheckerMessage[] = [];
+    let spawned = 0;
+    const client = new CheckerClient(
+        () => {
+            spawned++;
+            const worker: CheckerWorkerLike = {
+                onmessage: null,
+                onerror: null,
+                onmessageerror: null,
+                postMessage: (message, transfer) => {
+                    if (message.kind !== 'lsp-connect') return;
+                    expect(transfer).toEqual([message.port]);
+                    posted.push(message);
+                },
+                terminate: () => {},
+            };
+            return worker;
+        },
+        { timeoutMs: 5 },
+    );
+    const ports: MessagePort[] = [];
+    const closed: MessagePort[] = [];
+    const listen = (port: MessagePort) => {
+        const close = port.close.bind(port);
+        port.close = () => {
+            closed.push(port);
+            close();
+        };
+        ports.push(port);
+    };
+    // Subscribing starts the worker.
+    client.onWorker(listen);
+    expect([spawned, posted.length, ports.length]).toEqual([1, 1, 1]);
+    // A request that hangs ends the worker; the next request starts one and reconnects.
+    await client.inspect({ source: 'x', backend: 'reference' });
+    expect(closed).toEqual([ports[0]!]);
+    expect(spawned).toBe(1);
+    await client.inspect({ source: 'y', backend: 'reference' });
+    expect([spawned, posted.length, ports.length]).toEqual([2, 2, 2]);
+    await client.inspect({ source: 'z', backend: 'reference' });
+    const unsubscribe = client.onWorker(listen);
+    const latest = ports.at(-1)!;
+    unsubscribe();
+    expect(closed).toContain(latest);
+    const connections = posted.length;
+    await client.inspect({ source: 'w', backend: 'reference' });
+    expect(posted.length).toBe(connections);
+    client.onWorker(listen);
+    const last = ports.at(-1)!;
+    client.dispose();
+    expect(closed).toContain(last);
+    const workers = spawned;
+    client.onWorker(listen);
+    expect(spawned).toBe(workers);
 });

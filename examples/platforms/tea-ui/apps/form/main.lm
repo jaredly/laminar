@@ -1,3 +1,6 @@
+// A model with every shape the snapshot format carries, and a message union whose cases carry
+// their own values. The corpus drives it with Unicode and control characters in `name`, a `big` that passes 2^53, a
+// `ratio` that reaches subnormal and non-finite values, options and nested records.
 app { pf: platform "../../platform" }
 import ./Mode
 import ./Model
@@ -5,10 +8,6 @@ import ./Msg
 import ./Point
 import pf.Node
 import pf.Ui
-
-// A model with every shape the snapshot format carries, and a message union whose cases carry
-// their own values. The corpus drives it with Unicode and control characters in `name`, a `big` that passes 2^53, a
-// `ratio` that reaches subnormal and non-finite values, options and nested records.
 
 init :: () ={![]}> Model
 fn init() {

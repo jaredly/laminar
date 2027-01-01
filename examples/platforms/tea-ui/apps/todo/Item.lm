@@ -1,3 +1,4 @@
+// One task in the todo list.
 type Item = {
     /// Stable identity, handed out by the model.
     id: Int,

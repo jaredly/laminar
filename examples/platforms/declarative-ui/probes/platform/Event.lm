@@ -1,1 +1,2 @@
+// Probe platform: the events the host delivers.
 type Event = [Start(Bool), Click(Int, Int, Bool), Remove(Int), Unmount]

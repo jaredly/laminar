@@ -16,6 +16,8 @@ export {
 const checker = createDocumentChecker({
     version: compilerBuildVersion,
     platformHost: browserPlatform,
+    // The bundled platforms are mounted once, so the editor and inspection share one checked program.
+    fixedModules: true,
 });
 
 /** The playground worker's item cache, for tests and benchmarks that read its statistics. */

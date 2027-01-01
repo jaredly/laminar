@@ -10,7 +10,7 @@ import { goTarget } from '../src/backend/target.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { linearNatives } from '../src/linear-ir/lower-linear.ts';
-import { compileLinear, compileTs } from './backend/checked-source.ts';
+import { checkSource, compileLinear, compileTs } from './backend/checked-source.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import {
@@ -26,8 +26,12 @@ import { referenceRun } from './backend/reference-run.ts';
 import { runTestHost } from './platforms/test-host.ts';
 import { Solver, fn, plain, reads, con } from '../src/frontend/types.ts';
 
+/** Only the full compiler includes the bundled number library, which some probes go through. */
+const typed = (source: string) =>
+    source.includes('Int.parse') ? checkSource(source) : typedProgram(source);
+
 const compile = (source: string, target = cTestTarget('test')) => {
-    const p = typedProgram(checkedEntry(source));
+    const p = typed(checkedEntry(source));
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);
 };
 
@@ -46,6 +50,9 @@ const probes: Record<string, string> = {
     '>=': '1 >= 2',
     '<=': '1 <= 2',
     '~-': '{let x = 1\n -x}',
+    // only the bundled number library names these
+    intMin: 'Int.parse("-1")',
+    intMax: 'Int.parse("1")',
     toFloat: 'Float.fromInt(1)',
     charCode: "Char.code('a')",
     charFromCode: 'Char.fromCode(97)',
@@ -199,16 +206,16 @@ for (const entry of runtimeImports) {
                     name: returned(null).name,
                 });
             if (entry.backends.includes('reference'))
-                expect(
-                    referenceRun(typedProgram(checkedEntry(source)), 'line\n').result,
-                ).toMatchObject({ name: returned(null).name });
+                expect(referenceRun(typed(checkedEntry(source)), 'line\n').result).toMatchObject({
+                    name: returned(null).name,
+                });
             if (
                 isHostService(entry.name) &&
                 (linearNatives as readonly string[]).includes(entry.name)
             )
                 expect(() => compileLinear(checkedEntry(source))).not.toThrow();
             if (entry.backends.includes('ts'))
-                expect(() => compileTs(typedProgram(checkedEntry(compiled('ts'))))).not.toThrow();
+                expect(() => compileTs(typed(checkedEntry(compiled('ts'))))).not.toThrow();
             if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
             if (entry.backends.includes('go'))
                 expect(() => emitGo(compile(compiled('go'), goTarget('test')))).not.toThrow();

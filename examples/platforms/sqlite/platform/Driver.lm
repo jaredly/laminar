@@ -1,3 +1,4 @@
+// sqlite platform: opens the database, lends it to the application and closes it.
 import Console
 import sql.Db
 import Diag

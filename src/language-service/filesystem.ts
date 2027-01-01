@@ -45,6 +45,8 @@ export type WorkspaceConfiguration = Readonly<{
     sourceRoot?: string;
     profile?: BoundaryProfile;
     defaultPlatform?: boolean;
+    /** Check application roots as single-file teaching syntax, as with the CLI's `--pure`. */
+    pure?: boolean;
     /** Inlay hint groups; `false` disables all hints. */
     inlayHints?: false | InlayHintsConfiguration;
 }>;
@@ -357,6 +359,7 @@ function analyzeFileDocumentWith(
             sourceRoot,
             session,
             host,
+            pure: config.pure,
             includeIndex,
             documentForSource: (source) =>
                 files.get(canonical(source.path)) ?? files.get(canonical(source.id)),
@@ -392,7 +395,13 @@ function analyzeFileDocumentWith(
                 !typeIdentifier.test(basename(path, '.lm')) &&
                 !parse.items.some((item) => item.kind === 'valid' && isHeader(item.value)))
         ) {
-            const options = { host, sourceRoot, session, profile: config.profile };
+            const options = {
+                host,
+                sourceRoot,
+                session,
+                profile: config.profile,
+                pure: config.pure,
+            };
             return {
                 generated: true,
                 check: () => analyzeDefaultPlatform(root, options).checked,
@@ -422,6 +431,7 @@ function analyzeFileDocumentWith(
             loadPackage: packageLoader(platformFiles),
             sourceRoot,
             session,
+            pure: config.pure,
             profile: adapter.profile,
             linkedModules: configured.linkImports,
             linkStart: linked.linkStart,
@@ -463,6 +473,7 @@ function analyzeFileDocumentWith(
             session,
             sourceRoot,
             profile: config.profile,
+            pure: config.pure,
         });
         return {
             checkerId,

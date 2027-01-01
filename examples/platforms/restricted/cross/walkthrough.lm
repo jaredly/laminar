@@ -1,3 +1,4 @@
+// `Report` on the author-walkthrough platform.
 app { pf: platform "../../author-walkthrough/step2" }
 import pf.Console
 import ./Report

@@ -1,3 +1,5 @@
+// A type checker for a small expression language, with tests. The Lean backend emits it, and
+// Soundness.lean proves properties of the result.
 type Expr = [Num, Truth, Add(Expr, Expr)]
 type Ty = [Number, Boolean]
 type Verdict = [Accepted(Ty), Rejected]

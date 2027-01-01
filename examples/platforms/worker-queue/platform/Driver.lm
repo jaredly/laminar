@@ -1,3 +1,4 @@
+// worker-queue platform: turns each handler's checked errors into a reply for the host.
 import Worker
 import Log
 import Queue

@@ -1,3 +1,4 @@
+// Walkthrough step 3: line output, unchanged from step 0.
 type Console = {}
 impl Console {
     effect Stdout

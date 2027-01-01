@@ -4,6 +4,7 @@
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import '../web/bundled-platform-files.ts';
 import {
     createExampleCatalog,
@@ -26,8 +27,8 @@ export type CheckedExample = {
     error?: string;
 };
 
-const root = new URL('../examples/', import.meta.url).pathname;
-const benchmarkRoot = new URL('../bench/algorithms/laminar/', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../examples/', import.meta.url));
+const benchmarkRoot = fileURLToPath(new URL('../bench/algorithms/laminar/', import.meta.url));
 
 function exampleFiles(): Record<string, string> {
     return Object.fromEntries(

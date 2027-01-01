@@ -397,7 +397,7 @@ export class EffectAndThrowChecker {
                     item.origins.get(listed[0]!) ?? NOWHERE,
                     `Nothing catches ${listed.join(', ')}, thrown here`,
                 );
-            }
+            } else this.options.onLeniency?.();
         }
         const tail = this.throws.tail(row);
         if (tail) this.solver.closeRow(tail, NOWHERE);
@@ -431,9 +431,12 @@ export class EffectAndThrowChecker {
                 `The constant \`${n.name}\` can have no dependencies, but this needs ${listed.join(', ')}`,
             );
         }
-        if (this.options.allowEntryThrows) return;
         const listed = this.listed(type.throws ?? NO_THROWS).map((f) => f.name);
         if (!listed.length) return;
+        if (this.options.allowEntryThrows) {
+            this.options.onLeniency?.();
+            return;
+        }
         this.context.error(
             'uncaught-error',
             this.ownSightings.get(listed[0]!)?.[0]?.loc ?? n.loc,
@@ -596,6 +599,7 @@ export class EffectAndThrowChecker {
         }
         // The accepted direction is `widen`'s, and records nothing here.
         if (!extra) return undefined;
+        this.options.onLeniency?.();
         const loc = (node as { loc: number }).loc;
         // The adapter lets a case escape, which may end the program. One that waits is not
         // passed where nothing expects it to be cancelled.

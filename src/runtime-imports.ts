@@ -88,6 +88,16 @@ const scalar = (name: string, from: Ty, to: Ty, semantics: string): RuntimeImpor
     semantics,
 });
 
+/** A bound of the target's `Int`. */
+const intBound = (name: string, semantics: string): RuntimeImport => ({
+    name,
+    signature: () => fn([], plain(int)),
+    arguments: [],
+    result: 'owned',
+    backends: all,
+    semantics,
+});
+
 /** A bit operation on two words of one type. */
 const bits = (name: string, semantics: string): RuntimeImport => ({
     ...operator(name, 'Numeric', semantics),
@@ -348,6 +358,14 @@ const importDefinitions: readonly RuntimeImport[] = [
         backends: all,
         semantics: 'Boolean negation',
     },
+    intBound(
+        'intMin',
+        'The least Int the target holds: -2^63, or -(2^53 - 1) under default TypeScript integers',
+    ),
+    intBound(
+        'intMax',
+        'The greatest Int the target holds: 2^63 - 1, or 2^53 - 1 under default TypeScript integers',
+    ),
     scalar('toFloat', int, float, 'The nearest Float to an Int'),
     scalar(
         'floatToBits',
@@ -898,6 +916,8 @@ const tsImports = new Set([
     '<=',
     '>=',
     'not',
+    'intMin',
+    'intMax',
     'toFloat',
     'floatToBits',
     'floatFromBits',
@@ -956,6 +976,8 @@ const wasmImports = new Set([
     'toU32',
     'toU64',
     'toInt',
+    'intMin',
+    'intMax',
     'toFloat',
     'floatToBits',
     'floatFromBits',

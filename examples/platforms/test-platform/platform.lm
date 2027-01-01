@@ -1,3 +1,4 @@
+// A platform with only `print`, for compiler tests and standalone emit.
 platform "local:test-platform"
 requires { main :: () => () }
 exposes [Console]

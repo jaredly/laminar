@@ -17,8 +17,8 @@ import {
 import { lowerTs } from '@/src/backends/ts/lower.ts';
 
 const root = join(import.meta.dir, '../..');
-const genericSource = readFileSync(join(root, 'examples/generic.lm'), 'utf8');
-const artifact = () => readFileSync(join(root, 'examples/generic.lm.ts'), 'utf8');
+const genericSource = readFileSync(join(root, 'examples/language/generic.lm'), 'utf8');
+const artifact = () => readFileSync(join(root, 'examples/emitted/generic.lm.ts'), 'utf8');
 /** Program-only textual observations, never used to transform emitted code. Arrow
  * tokens include function types as well as expressions, making this a stable noise metric. */
 function readability(source: string) {
@@ -45,13 +45,13 @@ function emitGeneric() {
         [
             join(root, 'cli/laminar.ts'),
             'emit',
-            join(root, 'examples/generic.lm'),
+            join(root, 'examples/language/generic.lm'),
             '--platform',
             testPlatformDirectory,
             '--target',
             'ts',
             '--runtime',
-            '../src/backends/ts/',
+            '../../src/backends/ts/',
         ],
         { encoding: 'utf8' },
     );
@@ -88,7 +88,7 @@ describe('TypeScript readability baseline', () => {
     test('the exact artifact assembles with the independent runtime and runs on Bun and Node', () => {
         const directory = mkdtempSync(join(tmpdir(), 'laminar-external-artifact-'));
         try {
-            mkdirSync(join(directory, 'examples'), { recursive: true });
+            mkdirSync(join(directory, 'examples/emitted'), { recursive: true });
             mkdirSync(join(directory, 'src/backends/ts'), { recursive: true });
             mkdirSync(join(directory, 'src/runtime'), { recursive: true });
             // runtime.ts imports the shared throw vocabulary by its in-repo path.
@@ -105,7 +105,7 @@ describe('TypeScript readability baseline', () => {
                 writeFileSync(join(directory, 'src', file), readFileSync(join(root, 'src', file)));
             // Keep the exact CLI module and its relative imports. Compile with tsc
             // before Node execution so unused type imports are correctly erased.
-            writeFileSync(join(directory, 'examples/generic.lm.ts'), artifact());
+            writeFileSync(join(directory, 'examples/emitted/generic.lm.ts'), artifact());
             for (const file of ['runtime.ts', 'numeric.ts'])
                 writeFileSync(
                     join(directory, 'src/backends/ts', file),
@@ -113,7 +113,7 @@ describe('TypeScript readability baseline', () => {
                 );
             writeFileSync(
                 join(directory, 'runner.ts'),
-                `import { main } from './examples/generic.lm.ts';
+                `import { main } from './examples/emitted/generic.lm.ts';
 console.log(JSON.stringify(main({})));`,
             );
             writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module' }));
