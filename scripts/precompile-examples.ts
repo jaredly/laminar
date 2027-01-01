@@ -14,6 +14,7 @@
 // the order examples are checked in (sorted), so equal inputs give equal bytes.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import '../web/bundled-platform-files.ts';
 import type { PlaygroundExample } from '../web/example-catalog.ts';
@@ -246,7 +247,7 @@ if (import.meta.main) {
         const at = args.indexOf(name);
         return at < 0 ? undefined : args[at + 1];
     };
-    const out = option('--out') ?? new URL('../dist/web/cache', import.meta.url).pathname;
+    const out = option('--out') ?? fileURLToPath(new URL('../dist/web/cache', import.meta.url));
     const only = option('--only');
     const started = performance.now();
     const result = precompileExamples({

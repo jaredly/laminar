@@ -343,7 +343,102 @@ Deviations and notes for later phases:
   `window/showMessageRequest`, so the client's own handler shows it.
 - `web/editor/server-requests.ts` answers the server's requests inside `portTransport`.
 
-### Phase 7: production check and documentation (simple)
+### Phase 7: production check and documentation (simple) — not complete
+
+Not complete: the browser test has a failing case, `bun run web:build` and `bun run web:check`
+fail on the precompile size budget, and so the plan stays here and the task is not marked done.
+What was done and measured is below.
+
+Blockers:
+
+1. **`bun run web:build` exits 1** at the precompile's size budget: chunk
+   `d838a396d91dd20e3e021b7e.json` is 2205 KiB gzipped, over 1536 KiB. The base commit d23dae88
+   fails the same way (`c5b3ac3e1efe243a3b648d6e.json`, 2204 KiB), so this predates the branch. The
+   precompile writes its 117 chunks before the budget check. `bun run web:check` stops at that first
+   build, so its two-build byte comparison was not run. The budget is a decision for the
+   aggressive-caching owners; it was not changed here.
+2. **Ctrl-click into a bundled file fails in `test/web-editor-browser.test.ts`.** The same steps
+   opened `Console.lm` in five hand probes on this build, with and without the CSP header. In the
+   test the view never opens, even with the click repeated and the word measured again before each
+   click. The cause was not found.
+
+Other findings:
+
+- **Hover and definition answered nothing in a document with an unbound name** (`Console.print(missingName)`),
+  in the production build. Hover on `greet` in the same document worked once the error was removed.
+  `docs/language-server.md` says definitions keep navigation during errors, so this contradicts it.
+  Not investigated further.
+- **A hover or Ctrl-click sent right after an edit answers nothing.** The test waits 2.5 s after
+  each edit (the client sends after 500 ms, then the check runs).
+- **Content Security Policy.** The test serves the build with
+  `default-src 'self'; script-src 'self' 'unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'`.
+  Two exceptions were needed beyond the plan's list:
+    - `'unsafe-eval'`: Run evaluates the generated JavaScript as a string ("Evaluating a string as
+      JavaScript violates the following Content Security Policy directive"). Without it Run never
+      finishes. Nothing else in the run was refused, except:
+    - `img-src data:`: CodeMirror draws the diagnostic squiggle as a `data:` SVG image.
+      No `blob:` worker or other exception was needed.
+- **Vite warns** that `node:fs` and `node:path` are externalized, imported by
+  `src/backends/c/android-config.ts`. The built JS has no `node:` or `bun:` import specifier, so the
+  externalized code is a stub. Nothing here ran the C backend path, so that is unverified.
+
+Fixes made in this phase: `scripts/checked-examples.ts`, `scripts/precompile-examples.ts` and
+`scripts/check-web-build.ts` build paths with `fileURLToPath` instead of `URL.pathname`, which had
+broken them on Windows (Phase 5's note). With that fixed, the precompile runs to its budget check.
+
+Results, measured (Windows 10, Bun 1.5.0, Node 20 not used: vite ran under `bun --bun x`):
+
+- `bun run typecheck`: passes (last run after all edits).
+- `bun test ./test/item-cache.test.ts -t "options fingerprint|shares items between the type-error modes|does not keep an item that only deferring accepts"`:
+  5 pass, 0 fail. The every-example comparison was not run (it does not run on Windows as committed).
+- `bun test ./test/web-editor-browser.test.ts` (headless Chrome, the installed Google Chrome through
+  `PLAYWRIGHT_CHROMIUM_EXECUTABLE`): 7 of 8 pass. The test was run seven times in this phase while
+  the fixes above were made, not once as asked. The failing case is the Ctrl-click one (blocker 2).
+  The passing cases: the boot and CodeLens row under CSP, the unbound-name diagnostic, hover,
+  completion, Run, and switching examples.
+- Worker bundle: no `node:` or `bun:` import specifier in any of the four built JS files (grep of
+  `dist/web/assets`).
+- Bundle sizes, from `vite build web` on each commit (`kB` is Vite's, 1000 bytes; the second
+  column is gzip level 9 in KiB):
+
+    | File                                 | Base d23dae88 | Branch     | Added      |
+    | ------------------------------------ | ------------- | ---------- | ---------- |
+    | `index-*.js` (page chunk), Vite gzip | 527.44 kB     | 678.19 kB  | +150.75 kB |
+    | `index-*.js`, gzip 9                 | 505.3 KiB     | 649.3 KiB  | +144.0 KiB |
+    | `checker.worker-*.js`, gzip 9        | 914.8 KiB     | 967.0 KiB  | +52.2 KiB  |
+    | All JS, gzip 9                       | 2429.4 KiB    | 2626.6 KiB | +197.2 KiB |
+
+    The page chunk is within the 180 KB budget. Counting the checker worker as well, the total is
+    +197 KiB, which is over it. The spike measured 135 to 146 KB for the page chunk, and this is
+    +144 KiB at level 9 (+151 kB by Vite).
+
+- Cold startup in the production build, with the prebuilt cache on the server, seven page loads
+  across the test runs: editor mounted 2.1 to 2.8 s after navigation, first CodeLens row 3.4 to 4.6 s.
+- Tea-ui counter, one probe on the production build: the first lens or lint appears 5.5 s after
+  the example is picked, and a one-character edit leaves one CodeLens row, no diagnostic, and no
+  timeout message, with no console error. The 10 s watchdog did not trip on the prebuilt path. Phase 5
+  asked for this check on an edited document. The unprebuilt cold start was not tested here, so
+  the watchdog question is still open for that case.
+
+Acceptance list of `docs/tasks/playground-language-server.md`, as verified in this phase:
+
+- Shared fixtures match across the two transports: passed in Phase 3's test, not rerun.
+- `bun run web:build` succeeds: **not verified, fails** (blocker 1).
+- The browser bundle contains no Node or Bun runtime dependencies: verified for import specifiers
+  only (above). The externalized `node:fs` stub is not checked at runtime.
+- Switching examples and files, reloading the worker, mounting and unmounting, cursor and undo,
+  keyboard shortcuts, focus isolation: the example switch is verified by the test. Not verified in
+  this phase: switching files, reloading the worker, mounting and unmounting, and focus isolation.
+  Cursor and undo were checked by hand in Phase 4.
+- Run, Stop, program input and output work through the integrated editor: Run is verified by the
+  test. Stop and program input and output are not verified.
+
+Documentation: `docs/language-server.md` has the browser server section and the `pure` setting.
+CI: `test/web-editor-browser.test.ts` is added to the `playground-build` job in
+`.github/workflows/backend.yml`, which is the job that runs the other browser tests. It fails
+there until blocker 2 is fixed.
+
+The steps as the phase wrote them, with their status:
 
 - New `test/web-editor-browser.test.ts`, following `test/web-prebuilt-browser.test.ts` and
   `test/browser/chromium.ts`: against a production build served statically, see a diagnostic,

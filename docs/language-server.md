@@ -42,6 +42,25 @@ development `cli/laminar` launcher is a POSIX shell script that runs `cli/lamina
 it requires Bun and the checkout's installed dependencies. Automatic binary download/installation
 is not implemented; configure the launcher path explicitly or install `laminar-lsp` on `PATH`.
 
+### Browser server (playground)
+
+The web playground serves the same handlers in its checker worker (`web/checker.worker.ts`), over a
+`MessageChannel` port that the page gets from `CheckerClient.onWorker`. `src/lsp/browser.ts` exports
+`serveLanguageServer(port, session, hooks)`, which uses the browser message reader and writer. The
+documents are the playground's own files, with URIs under `laminar://files`; there is no disk, so
+`src/lsp/browser-protocol.ts` defines what the page needs on top of LSP:
+
+- `laminar/documentContent` (`{ uri }` to `{ text } | null`) returns a bundled module that the open
+  document's project loads, for the read-only view a definition opens. It is `null` for the open
+  document and for a file the project does not load.
+- `laminar/example` (`{ uri, example }`) is sent before `textDocument/didOpen`. It names the picker
+  example the document started as, so its precompiled items are read before the first analysis.
+
+The browser server ignores the `application`, `sourceRoot` and `profile` settings. Checking runs
+with the same session as Run and inspection, so the three share checked items. The page is served
+under a Content Security Policy that needs `'unsafe-eval'` in `script-src`, because Run evaluates
+the generated JavaScript; the test in `test/web-editor-browser.test.ts` sends that policy.
+
 ## Supported versions and clients
 
 - **Node:** v24.13.1 verified for the bundled launcher (the bundle targets Node ESM).
@@ -184,6 +203,8 @@ with null settings. Settings may be supplied directly or under a `laminar` key.
   or package module. Without it the server uses the C adapter, or the platform's first one if it has
   none for C.
 - `defaultPlatform`: check a headerless document against the bundled default platform.
+- `pure`: check documents under the pure-syntax rules, as `laminar check --pure` does. The stdio
+  server and the browser server read it the same way; the playground sends it for its Pure mode.
 - `inlayHints`: configure hints. `false` disables all inlay hints; defaults are on. An object can
   toggle the two groups independently with `{ "bindings": false }` or `{ "parameters": false }`.
   Changes take effect for subsequent requests.

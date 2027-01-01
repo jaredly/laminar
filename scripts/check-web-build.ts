@@ -9,8 +9,9 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const dist = new URL('../dist/web/', import.meta.url).pathname;
+const dist = fileURLToPath(new URL('../dist/web/', import.meta.url));
 
 /** Each file under `directory`, relative path to the SHA-256 of its bytes. */
 function digests(directory: string): Map<string, string> {
@@ -34,7 +35,7 @@ function build(label: string): Map<string, string> {
     rmSync(dist, { recursive: true, force: true });
     const started = performance.now();
     const run = spawnSync(process.execPath, ['run', 'web:build'], {
-        cwd: new URL('..', import.meta.url).pathname,
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
         stdio: 'inherit',
     });
     if (run.status !== 0) {
