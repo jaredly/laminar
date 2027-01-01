@@ -2,28 +2,33 @@ import React from 'react';
 import { flushSync } from 'react-dom';
 import { EditorView } from '@codemirror/view';
 import { setHighlights, type SourceHighlights } from './editor/highlighting.ts';
+import type { VirtualProject } from '../src/language-service/virtual-project.ts';
 import type { EditorLanguage } from './editor/language.ts';
-import { createEditorState, createReadOnlyState } from './editor/setup.ts';
+import { createEditorState, createReadOnlyState, saveEditorState } from './editor/setup.ts';
 import { external, ValueSync } from './editor/sync.ts';
 
 export type SourceEditorHandle = {
     /** Focus the editor and put the caret at a source offset, scrolling it into view. */
     focusAt: (offset: number) => void;
+    focus: () => void;
+    buffer: () => { path: string; source: string } | undefined;
+    view: () => EditorView | null;
 };
 
 type Props = {
     /** The text, with `\n` line endings. */
     value: string;
-    onChange: (source: string) => void;
+    onChange: (path: string, source: string) => void;
     /** Mod-Enter, with the text in the editor, which can be newer than `value`. */
     onRun: (source: string) => void;
-    /** Which document this is. Another one starts with its own undo history. */
-    documentKey: string;
+    /** A new project session starts with fresh undo history. */
+    projectSession: number;
+    readOnly?: boolean;
+    openEditable?: (path: string) => EditorView | null;
     /** The language client, and where and as what it opens this document. */
     language: EditorLanguage;
     path: string;
-    example?: string;
-    pure: boolean;
+    project: VirtualProject;
     /** What the checker last found, with the text it found it in, which may be older. */
     highlights?: SourceHighlights;
 };
@@ -35,7 +40,9 @@ export const SourceEditor = React.forwardRef<SourceEditorHandle, Props>(
         const latest = React.useRef(props);
         latest.current = props;
         const sync = React.useRef(new ValueSync(props.value));
-        const shownKey = React.useRef(props.documentKey);
+        const shownPath = React.useRef(props.path);
+        const shownSession = React.useRef(props.projectSession);
+        const states = React.useRef(new Map<string, { text: string; state: object }>());
         /** The read-only view over the document, for a definition in another file. */
         const viewer = React.useRef<EditorView>(null);
         const viewerElement = React.useRef<HTMLDivElement>(null);
@@ -65,8 +72,13 @@ export const SourceEditor = React.forwardRef<SourceEditorHandle, Props>(
             return shown;
         };
 
-        const createState = (doc: string) =>
-            createEditorState(doc, {
+        const createState = (doc: string) => {
+            const { path, readOnly } = latest.current;
+            const saved = states.current.get(path);
+            return createEditorState(doc, {
+                saved: saved?.text === doc ? saved.state : undefined,
+                readOnly,
+                typescript: path.endsWith('.ts'),
                 onRun: (source) => latest.current.onRun(source),
                 extra: [
                     EditorView.updateListener.of((update) => {
@@ -77,21 +89,35 @@ export const SourceEditor = React.forwardRef<SourceEditorHandle, Props>(
                             return;
                         const source = update.state.doc.toString();
                         sync.current.report(source);
-                        latest.current.onChange(source);
+                        latest.current.onChange(path, source);
                     }),
-                    latest.current.language.extension({
-                        path: latest.current.path,
-                        example: latest.current.example,
-                        show,
-                    }),
+                    readOnly || path.endsWith('.ts')
+                        ? []
+                        : latest.current.language.extension({
+                              path,
+                              example: latest.current.project.example,
+                              show,
+                              openEditable: (target) =>
+                                  latest.current.openEditable?.(target) ?? null,
+                          }),
                 ],
             });
+        };
 
         React.useImperativeHandle(ref, () => ({
+            buffer: () => {
+                const source = view.current?.state.doc.toString();
+                return source === undefined ? undefined : { path: shownPath.current, source };
+            },
+            focus() {
+                if (viewer.current) flushSync(closeViewer);
+                view.current?.focus();
+            },
+            view: () => view.current,
             focusAt(offset) {
                 const editor = view.current;
                 if (!editor) return;
-                flushSync(closeViewer);
+                if (viewer.current) flushSync(closeViewer);
                 const anchor = Math.max(0, Math.min(offset, editor.state.doc.length));
                 // The selection first: focusing puts the state's selection in the page.
                 editor.dispatch({
@@ -104,10 +130,9 @@ export const SourceEditor = React.forwardRef<SourceEditorHandle, Props>(
 
         // One view stays mounted; its state is replaced for another document.
         React.useLayoutEffect(() => {
-            const { value, documentKey, language, pure } = latest.current;
-            language.setPure(pure);
+            const { value, language, project } = latest.current;
+            language.setProject(project);
             sync.current = new ValueSync(value);
-            shownKey.current = documentKey;
             const editor = new EditorView({
                 state: createState(value),
                 parent: element.current!,
@@ -121,13 +146,23 @@ export const SourceEditor = React.forwardRef<SourceEditorHandle, Props>(
             };
         }, []);
 
-        // Before the document changes, so that another one is opened under its own syntax.
-        React.useLayoutEffect(() => props.language.setPure(props.pure), [props.pure]);
+        // Before opening the new file, send the snapshot that includes the previous buffer.
+        React.useLayoutEffect(
+            () => props.language.setProject(props.project),
+            [props.language, props.project],
+        );
 
         React.useLayoutEffect(() => {
             const editor = view.current!;
-            if (shownKey.current !== props.documentKey) {
-                shownKey.current = props.documentKey;
+            if (shownSession.current !== props.projectSession || shownPath.current !== props.path) {
+                if (shownSession.current !== props.projectSession) states.current.clear();
+                else
+                    states.current.set(shownPath.current, {
+                        text: editor.state.doc.toString(),
+                        state: saveEditorState(editor.state),
+                    });
+                shownSession.current = props.projectSession;
+                shownPath.current = props.path;
                 sync.current = new ValueSync(props.value);
                 closeViewer();
                 editor.setState(createState(props.value));
@@ -139,7 +174,7 @@ export const SourceEditor = React.forwardRef<SourceEditorHandle, Props>(
 
         React.useLayoutEffect(() => {
             view.current!.dispatch({ effects: setHighlights.of(props.highlights) });
-        }, [props.highlights]);
+        }, [props.highlights, props.path, props.projectSession]);
 
         return (
             <div className="source-editor">

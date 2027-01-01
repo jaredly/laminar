@@ -459,7 +459,7 @@ f(Box.{value: 1, n: 1})`;
         );
     });
     it('does not change dot calls on a type that is known', () => {
-        fails(`${box}\n{ let mut b = Box.{value: 1, n: 2}\n b.size() }`, 'method-not-callable');
+        succeeds(`${box}\n{ let mut b = Box.{value: 1, n: 2}\n b.size() }`);
         // The clause gives `a` a method of the name, and says nothing of the one on `Tag`.
         succeeds(`type Tag = Int
 impl Tag { fn size(Tag.(n)) n }

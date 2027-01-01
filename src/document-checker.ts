@@ -18,6 +18,7 @@ import { analyzeProgram, lowerCheckedProgram, type CheckedProgram } from './modu
 import { splitOptions, type CheckOptions } from './check-options.ts';
 import { ItemCache, sessionOf } from './item-cache.ts';
 import type { CompileSession } from './cache-types.ts';
+import { mapSourceSpan, remapCompileError, type SourceOriginMap } from './source-origin.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { locate, spanAt, type Diagnostic, type Span } from './diagnostics.ts';
 import { parseSource } from './parse.ts';
@@ -35,8 +36,12 @@ import { type PlatformSchema } from './browser-platform.ts';
 import {
     assembleBundledPrompt,
     bundledPlatformId,
+    createPlaygroundFileReader,
+    type ProjectOverlay,
     playgroundMainPath,
+    playgroundCheckSession,
     prepareBundledPlatform,
+    requireBundledBoundary,
     selectedBundledPlatform,
 } from './project-files.ts';
 
@@ -83,6 +88,7 @@ export type DocumentCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErro
     session?: CompileSession;
     path?: string;
     args?: unknown;
+    overlay?: ProjectOverlay;
     /**
      * Run a main-less default-platform document's top-level expressions as REPL cells. The
      * checked program then holds only the declarations, and `cells` carries the expressions.
@@ -190,6 +196,7 @@ type PromptImport = {
 };
 
 type PromptMapping = {
+    sourceOrigins?: SourceOriginMap;
     rootId: string;
     document: SourceUnit;
     /** The prepared root text, without the platform link. */
@@ -230,6 +237,7 @@ function splitImports(source: string): {
 }
 
 type PromptProject = {
+    sourceOrigins?: SourceOriginMap;
     application: SourceUnit;
     layout: PromptLayout;
     rootText: string;
@@ -251,9 +259,10 @@ function preparePromptProject(
     path: string,
 ): PromptProject {
     const application: SourceUnit = { id: path, path, text: document };
+    const reader = createPlaygroundFileReader(options.overlay);
     const assembled =
         bundled !== undefined
-            ? assembleBundledPrompt(application, bundled, prompt, options.session?.parse)
+            ? assembleBundledPrompt(application, bundled, prompt, options.session?.parse, reader)
             : assemblePromptRoot(application, prompt, '', options.session?.parse);
     const rootText = assembled.text;
     try {
@@ -270,12 +279,14 @@ function preparePromptProject(
                 program: project.program,
                 sources: project.checked.graph.sources,
                 hosted: playgroundHosted(project),
+                sourceOrigins: project.sourceOrigins,
             };
         }
         if (usesDefaultPlatform(document, defaultPlatform, options.session?.parse)) {
             const project = prepareDefaultPlatform(application, {
                 ...options,
                 profile: 'ts-browser',
+                host: reader.host,
                 prompt,
             });
             return {
@@ -292,7 +303,7 @@ function preparePromptProject(
         const root: SourceUnit = { ...application, text: rootText };
         const checked = analyzeProgram(
             root,
-            splitOptions({ ...options, platform: defaultPlatformSelection() }),
+            splitOptions({ ...options, host: reader.host, platform: defaultPlatformSelection() }),
         );
         const program = checked.diagnostics.length ? undefined : lowerCheckedProgram(checked);
         return {
@@ -379,6 +390,18 @@ function mapRootSpan(mapping: PromptMapping, start: number, end: number): ReplSp
     };
 }
 
+function mapPromptSpan(mapping: PromptMapping, span: Span): ReplSpan | undefined {
+    const authored = mapping.sourceOrigins && mapSourceSpan(mapping.sourceOrigins, span);
+    if (!authored || authored.source.id === mapping.rootId)
+        return mapRootSpan(mapping, span.start, span.end);
+    const { source } = authored;
+    return {
+        span: authored.span,
+        ...locate(source.text, authored.span.start),
+        source: { kind: 'module', id: source.id, path: source.path, text: source.text },
+    };
+}
+
 /** Place a raw diagnostic in its cell, editor document, or imported module. */
 function mapDiagnostic(mapping: PromptMapping, diagnostic: Diagnostic): ReplDiagnostic {
     const place = (mark: {
@@ -387,7 +410,7 @@ function mapDiagnostic(mapping: PromptMapping, diagnostic: Diagnostic): ReplDiag
         label?: string;
     }): ReplSpan | undefined => {
         if (mark.sourceId === undefined || mark.sourceId === mapping.rootId)
-            return mapRootSpan(mapping, mark.span.start, mark.span.end);
+            return mapPromptSpan(mapping, mark.span);
         let source;
         try {
             source = mapping.sources.get(mark.sourceId);
@@ -483,7 +506,8 @@ function checkDocumentSource(
     }: DocumentCheckOptions = {},
     defaultPlatform = true,
 ) {
-    const session = given ?? shared;
+    const session = playgroundCheckSession(given ?? shared, options.overlay)!;
+    const reader = createPlaygroundFileReader(options.overlay);
     /** `text` is what was checked as the document; a platform root has imports inserted in it. */
     const indexInput = (
         graph: IndexedProgram,
@@ -509,6 +533,15 @@ function checkDocumentSource(
             entryCall: platformHost(id)?.entryCall?.(args),
             session,
         });
+        if (
+            options.overlay &&
+            Object.keys(options.overlay).some(
+                (file) =>
+                    file === `${project.platform.root}/platform.lm` ||
+                    file === `${project.platform.root}/entry.lm`,
+            )
+        )
+            requireBundledBoundary(project);
         return {
             program: project.program,
             platform: true,
@@ -531,13 +564,14 @@ function checkDocumentSource(
         const { checked, ...result } = checkSourceWithGraph(source, {
             ...options,
             platform: defaultPlatformSelection(),
+            host: reader.host,
             session,
             source: { id: path, path },
         });
         return {
             ...result,
             platform: false,
-            sources: source,
+            sources: checked.graph.sources,
             linkedEntry: false,
             hosted: undefined,
             schemas: [],
@@ -553,7 +587,7 @@ function checkDocumentSource(
     const checkSource = split?.declarations ?? source;
     const project = prepareDefaultPlatform(
         { id: path, path, text: checkSource },
-        { ...options, profile: 'ts-browser', session },
+        { ...options, host: reader.host, profile: 'ts-browser', session },
     );
     return {
         program: project.program,
@@ -619,6 +653,7 @@ function checkDocument(
     /** The view's input for a run. It reaches the entry call, so it is part of what is checked. */
     args?: unknown,
     pure = false,
+    overlay?: ProjectOverlay,
 ):
     | {
           ok: true;
@@ -632,6 +667,7 @@ function checkDocument(
             typeErrors: 'strict',
             pure,
             path,
+            overlay,
             ...(args !== undefined ? { args } : {}),
         } as const;
         let checked: CheckedDocument;
@@ -662,7 +698,7 @@ function checkDocument(
     } catch (error) {
         const message =
             error instanceof CompileError
-                ? error.render()
+                ? remapCompileError(error).render()
                 : error instanceof Error
                   ? error.message
                   : String(error);
@@ -680,9 +716,10 @@ function checkDocument(
 function promptChecker(
     { shared }: CheckContext,
     document: string,
-    { path = playgroundMainPath, session = shared, ...options }: DocumentCheckOptions = {},
+    { path = playgroundMainPath, session: given, ...options }: DocumentCheckOptions = {},
     defaultPlatform = true,
 ): ReplChecker {
+    const session = playgroundCheckSession(given ?? shared, options.overlay)!;
     const bundled = selectedBundledPlatform(document, path, session.parse);
     return (request) => {
         const { body, importsText, imports } = splitImports(request.source);
@@ -721,6 +758,7 @@ function promptChecker(
                 imports: [],
                 segments: request.segments,
                 sources: error.sources ?? new SourceRegistry([source]),
+                sourceOrigins: error.sourceOrigins,
             };
             return {
                 program: emptyProgram,
@@ -738,6 +776,7 @@ function promptChecker(
             imports,
             segments: request.segments,
             sources,
+            sourceOrigins: project.sourceOrigins ?? project.error?.sourceOrigins,
         };
         const raw = project.error
             ? [...project.error.diagnostics]
@@ -775,7 +814,7 @@ function promptChecker(
                     : undefined;
             }
             const span = spanAt(mapping.rootText, origin.loc);
-            return span && mapRootSpan(mapping, span.start, span.end);
+            return span && mapPromptSpan(mapping, span);
         };
         return {
             program,
@@ -830,7 +869,8 @@ export function createDocumentChecker({
             check: SourceCheck = checkSource,
             args?: unknown,
             pure?: boolean,
-        ) => checkDocument(context, source, path, check, args, pure),
+            overlay?: ProjectOverlay,
+        ) => checkDocument(context, source, path, check, args, pure, overlay),
         promptChecker: (
             document: string,
             options?: DocumentCheckOptions,

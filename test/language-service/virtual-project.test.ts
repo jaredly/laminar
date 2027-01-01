@@ -1,3 +1,4 @@
+import { createDocumentChecker } from '../../src/document-checker.ts';
 // The browser's project adapter agrees with the playground's checker: the same project is
 // selected for a document, and the editor reports the codes the inspection pane does.
 import { describe, expect, test } from 'bun:test';
@@ -110,6 +111,69 @@ add(1, 2)
             '/playground/platforms/tea-ui/apps/counter/Model.lm',
         );
         expect(definition('accepted(model, model.count + 1)')).toMatchObject({ path });
+    });
+
+    test('an open peer uses the entry project and closed edits', () => {
+        const path = '/playground/platforms/tea-ui/apps/counter/Model.lm';
+        const edited = example('platforms/tea-ui/apps/counter/Model.lm').replace(
+            'count: Int',
+            'count: String',
+        );
+        const project = {
+            example: 'examples/platforms/tea-ui/apps/counter/main.lm',
+            entryPath: counterPath,
+            entrySource: counter,
+            pure: false,
+            overlay: { [path]: edited },
+        };
+        const peer = documentSnapshot(virtualUri(path), 7, edited);
+        const active = analyzeVirtualDocument(peer, { project, platformHost: browserPlatform });
+        expect(active.rootId).toBe(counterPath);
+        expect(active.units.find((unit) => unit.document === peer)).toMatchObject({
+            path,
+            loaded: true,
+            text: edited,
+        });
+        expect(active.units.some((unit) => unit.path.endsWith('/platform/entry.lm'))).toBe(true);
+
+        const entry = documentSnapshot(virtualUri(counterPath), 8, counter);
+        const closed = analyzeVirtualDocument(entry, { project, platformHost: browserPlatform });
+        expect(closed.units.find((unit) => unit.path === path)?.text).toBe(edited);
+        expect(closed.diagnostics.some(({ primary }) => primary?.sourceId === counterPath)).toBe(
+            true,
+        );
+        const clean = analyzeVirtualDocument(entry, {
+            project: { ...project, overlay: {} },
+            platformHost: browserPlatform,
+        });
+        expect(clean.diagnostics).toEqual([]);
+    });
+
+    test('a successful project edit cannot replace the immutable check for bundled sources', () => {
+        const path = '/playground/platforms/tea-ui/apps/counter/Model.lm';
+        const original = example('platforms/tea-ui/apps/counter/Model.lm');
+        const edited = original + '\n// a project-only edit\n';
+        const checker = createDocumentChecker({
+            fixedModules: true,
+            platformHost: browserPlatform,
+        });
+        const document = documentSnapshot(virtualUri(counterPath), 1, counter);
+        const changed = analyzeVirtualDocument(document, {
+            project: {
+                example: 'examples/platforms/tea-ui/apps/counter/main.lm',
+                entryPath: counterPath,
+                entrySource: counter,
+                pure: false,
+                overlay: { [path]: edited },
+            },
+            platformHost: browserPlatform,
+            session: checker.session,
+        });
+        expect(changed.diagnostics).toEqual([]);
+        expect(changed.units.find((unit) => unit.path === path)?.text).toBe(edited);
+
+        const reverted = checker.checkSource(counter, { path: counterPath });
+        expect(reverted.sources.byPath(path)?.text).toBe(original);
     });
 
     test('a bundled platform type error lands on the authored text', () => {

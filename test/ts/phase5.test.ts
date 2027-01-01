@@ -31,15 +31,15 @@ const extra = [
     { name: 'vector float diagnostic', source: 'assertEqual([:1.0:],[:2.0:])' },
     {
         name: 'slice writes and independent dup',
-        source: '{let mut v = [:1,2,3,4:]\n {let s = ~Vector.slice(1,3,~v)\n let mut w = dup(~s)\n s[0] := 9\n w[1] := 8\n assertEqual(w,[:2,8:])}\n v}',
+        source: '{let mut v = [:1,2,3,4:]\n {let s = ~Vector.slice(~v, 1, 3)\n let mut w = dup(~s)\n s[0] := 9\n w[1] := 8\n assertEqual(w,[:2,8:])}\n v}',
     },
     {
         name: 'nested slice and swap',
-        source: '{let mut v = [:1,2,3,4:]\n {let s = ~Vector.slice(0,4,~v)\n let t = ~Vector.slice(1,3,~s)\n Vector.swapElements(0,1,~t)}\n v}',
+        source: '{let mut v = [:1,2,3,4:]\n {let s = ~Vector.slice(~v, 0, 4)\n let t = ~Vector.slice(~s, 1, 3)\n Vector.swapElements(~t, 0, 1)}\n v}',
     },
     { name: 'array resource limit', source: 'Vector.array(2147483647,0)' },
-    { name: 'invalid slice', source: '{let mut v = [:1:]\n Vector.size(~Vector.slice(1,0,~v))}' },
-    { name: 'invalid swap index', source: '{let mut v = [:1:]\n Vector.swapElements(0,2,~v)}' },
+    { name: 'invalid slice', source: '{let mut v = [:1:]\n Vector.size(~Vector.slice(~v, 1, 0))}' },
+    { name: 'invalid swap index', source: '{let mut v = [:1:]\n Vector.swapElements(~v, 0, 2)}' },
     ...vectorFailures.map(([name, source]) => ({ name, source })),
 ];
 test('Phase 5 vectors, checked domain failures and host natives: strict batch, Bun/Node, both Int modes', () => {
@@ -149,12 +149,12 @@ test('vector element pointers, in-place storage and slice integrity in debug and
             ],
             [
                 'replaced-slice',
-                'const s=rt.slice(0,1,rt.cell(new Vector([1,2])),false);s.replace(new Vector([9]));s.finish();return null;',
+                'const s=rt.slice(rt.cell(new Vector([1,2])),0,1,false);s.replace(new Vector([9]));s.finish();return null;',
                 { trap: 'slice-integrity' },
             ],
             [
                 'resized-slice',
-                'const s=rt.slice(0,1,rt.cell(new Vector([1,2])),false);rt.push(rt.read(s),9);s.finish();return null;',
+                'const s=rt.slice(rt.cell(new Vector([1,2])),0,1,false);rt.push(rt.read(s),9);s.finish();return null;',
                 { trap: 'slice-integrity' },
             ],
             [

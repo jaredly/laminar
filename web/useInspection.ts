@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 import React from 'react';
 import type { Backend } from './backends.ts';
 import { failedInspection } from './checker-client.ts';
@@ -11,6 +12,9 @@ type State = {
     pure: boolean;
     result?: Inspection;
     pending: boolean;
+    overlay?: ProjectOverlay;
+    path?: string;
+    example?: string;
 };
 export function useInspection(
     source: string,
@@ -19,6 +23,7 @@ export function useInspection(
     path?: string,
     /** The picker example the document starts as, so its precompiled items can be fetched. */
     example?: string,
+    overlay?: ProjectOverlay,
 ): Pick<State, 'pending' | 'result'> & {
     /** The last highlights any check found, kept while the next one runs or if it fails. */
     highlights?: SourceHighlights;
@@ -36,7 +41,7 @@ export function useInspection(
         let active = true;
         const publish = (result?: Inspection) => {
             if (!active) return;
-            setState({ source, backend, pure, pending: !result, result });
+            setState({ source, backend, pure, path, example, overlay, pending: !result, result });
             if (result?.highlights) setHighlights({ source, highlights: result.highlights });
         };
         publish();
@@ -45,7 +50,7 @@ export function useInspection(
         const timer = setTimeout(() => {
             try {
                 void sharedChecker()
-                    .inspect({ source, backend, pure, path, example })
+                    .inspect({ source, backend, pure, path, example, overlay })
                     .then(
                         (result) => result && publish(result),
                         (error) => publish(failedInspection(String(error))),
@@ -58,9 +63,14 @@ export function useInspection(
             active = false;
             clearTimeout(timer);
         };
-    }, [source, backend, pure, path, example]);
+    }, [source, backend, pure, path, example, overlay]);
     // Effects run after render; never display old output under a new backend/source label.
-    return state.source === source && state.backend === backend && state.pure === pure
+    return state.source === source &&
+        state.backend === backend &&
+        state.pure === pure &&
+        state.path === path &&
+        state.example === example &&
+        state.overlay === overlay
         ? { pending: state.pending, result: state.result, highlights }
         : { pending: true, highlights };
 }

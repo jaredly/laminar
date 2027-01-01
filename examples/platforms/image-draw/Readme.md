@@ -69,14 +69,14 @@ check for form feedback. The external schema type is named `ConfigInput`.
 
 Every flag is `--key value`; a bare `--key` is a `missing-value` error.
 
-| Shape | Spelling | Example |
-| --- | --- | --- |
-| `U8`/`U32`/`Int`/`U64` | canonical base-10 text | `--width 20` |
-| `Bool` | `true` or `false` | `--border false` |
-| `String` | the raw value | `--title demo` |
-| enum | a case name | `--mode Stripes` |
-| `Option(t)` | omit the flag for `None`, otherwise spell `t` | `--accent 250,10,20,255` |
-| record | comma-separated field values in declaration order | `--background 16,32,48,255` |
+| Shape                  | Spelling                                          | Example                     |
+| ---------------------- | ------------------------------------------------- | --------------------------- |
+| `U8`/`U32`/`Int`/`U64` | canonical base-10 text                            | `--width 20`                |
+| `Bool`                 | `true` or `false`                                 | `--border false`            |
+| `String`               | the raw value                                     | `--title demo`              |
+| enum                   | a case name                                       | `--mode Stripes`            |
+| `Option(t)`            | omit the flag for `None`, otherwise spell `t`     | `--accent 250,10,20,255`    |
+| record                 | comma-separated field values in declaration order | `--background 16,32,48,255` |
 
 Missing fields use their declared defaults; a missing required field is a `missing` error.
 Duplicate and unknown keys are reported by the decoder (`duplicate:key`, `unknown:key`). Nested
@@ -100,12 +100,12 @@ The platform owns a fixed **32 x 24** canvas of row-major `R,G,B,A` pixels with 
 - `main` sees only a call-scoped borrow; it cannot store, return or export a canvas handle.
 - Both native hosts verify that every created canvas was released (exit 71 if not).
 
-| Exit | Meaning |
-| --- | --- |
-| 0 | configuration accepted, image presented |
-| 2 | configuration rejected; diagnostic on stderr |
-| 70 | fatal boundary/lifecycle or host failure |
-| 71 | host detected an unreleased canvas |
+| Exit | Meaning                                      |
+| ---- | -------------------------------------------- |
+| 0    | configuration accepted, image presented      |
+| 2    | configuration rejected; diagnostic on stderr |
+| 70   | fatal boundary/lifecycle or host failure     |
+| 71   | host detected an unreleased canvas           |
 
 The C host is exercised under AddressSanitizer/UndefinedBehaviorSanitizer in
 `test/platforms/phase5-native.test.ts`; a caught `OutOfBounds` still releases once, and a rejected
@@ -113,11 +113,11 @@ configuration allocates no canvas.
 
 ## Adapters
 
-| Adapter | Profile | Product | ABI |
-| --- | --- | --- | --- |
-| `local:image-draw/c-native` | `c-native` | executable | 2 |
-| `local:image-draw/go-native` | `go-native` | executable | 2 |
-| `local:image-draw/ts-browser` | `ts-browser` | embedded module | 3 |
+| Adapter                       | Profile      | Product         | ABI |
+| ----------------------------- | ------------ | --------------- | --- |
+| `local:image-draw/c-native`   | `c-native`   | executable      | 2   |
+| `local:image-draw/go-native`  | `go-native`  | executable      | 2   |
+| `local:image-draw/ts-browser` | `ts-browser` | embedded module | 3   |
 
 The native adapters use ABI 2, which carries the resource handles as wire values.
 `ts-browser` uses ABI 3: it declares no operations module, and its `host/ts-browser/host.ts` binds
@@ -133,15 +133,14 @@ string defaults and an `Option(Rgb)`) lives in
 deterministic panel, handles an out-of-range panel by painting a fallback pixel, and is run
 against ordinary and optimized C and Go builds with identical pixel hashes.
 
-
 ## Browser products
 
 `laminar build app.lm --target ts-browser -o out/` produces an embedded module a page imports.
 It is never run by `laminar run` (the platform product is `embedded`); tests import it headlessly
 and compare raw RGBA buffers against the native executables.
 
-| Product | Entry | Contents |
-| --- | --- | --- |
+| Product      | Entry                           | Contents                                                                          |
+| ------------ | ------------------------------- | --------------------------------------------------------------------------------- |
 | `ts-browser` | `dist/host/ts-browser/index.js` | the generated program, the host operations and the generated `ConfigInput` module |
 
 It exposes this API:

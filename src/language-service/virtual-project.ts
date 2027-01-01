@@ -14,6 +14,9 @@ import { analyzePlatformProject, analyzePlatformProjectForEditor } from '../plat
 import {
     bundledPlatformId,
     bundledPlatformInput,
+    createPlaygroundFileReader,
+    type PlaygroundProjectSnapshot,
+    playgroundCheckSession,
     selectedBundledPlatform,
 } from '../project-files.ts';
 import { analyzeDocument, type DocumentAnalysis, type ProjectCheck } from './analyze.ts';
@@ -36,7 +39,12 @@ export function virtualPath(uri: string): string | undefined {
     }
 }
 
+/** The authored entry and the closed files that differ from their bundled text. */
+export type VirtualProject = PlaygroundProjectSnapshot;
+
 export type VirtualAnalysisOptions = {
+    project?: VirtualProject;
+    openDocuments?: readonly DocumentSnapshot[];
     pure?: boolean;
     session?: CompileSession;
     /** Whether a document without a header uses the default platform; it does unless disabled. */
@@ -52,8 +60,10 @@ export type VirtualAnalysisOptions = {
 export function analyzeVirtualDocument(
     document: DocumentSnapshot,
     {
+        project,
+        openDocuments = [],
         pure,
-        session,
+        session: given,
         defaultPlatform = true,
         platformHost,
         configurationRevision,
@@ -62,10 +72,34 @@ export function analyzeVirtualDocument(
 ): DocumentAnalysis {
     const path = virtualPath(document.uri);
     if (!path) throw new TypeError(`The virtual adapter requires a ${virtualOrigin} URI`);
-    const parse = session?.parse ?? parseSource;
-    const bundled = selectedBundledPlatform(document.text, path, parse);
+    const parse = given?.parse ?? parseSource;
+    const entryPath = project?.entryPath ?? path;
+    const source = (path: string, text: string) => ({ id: path, path, text });
+    const opened = new Map(
+        openDocuments.map((snapshot) => [virtualPath(snapshot.uri), snapshot] as const),
+    );
+    opened.set(path, document);
+    const entry = source(
+        entryPath,
+        opened.get(entryPath)?.text ?? project?.entrySource ?? document.text,
+    );
+    const baseReader = createPlaygroundFileReader(project?.overlay);
+    // A didChange may arrive before the corresponding project notification.
+    const openEdits = project
+        ? [...opened].flatMap(([path, snapshot]) =>
+              path === undefined || path === entryPath || baseReader.read(path) === snapshot.text
+                  ? []
+                  : ([[path, snapshot.text]] as const),
+          )
+        : [];
+    const overlay = openEdits.length
+        ? { ...project?.overlay, ...Object.fromEntries(openEdits) }
+        : project?.overlay;
+    const session = playgroundCheckSession(given, overlay);
+    const host = (openEdits.length ? createPlaygroundFileReader(overlay) : baseReader).host;
+    const bundled = selectedBundledPlatform(entry.text, entry.path, parse);
     const usesDefault =
-        bundled === undefined && usesDefaultPlatform(document.text, defaultPlatform, parse);
+        bundled === undefined && usesDefaultPlatform(entry.text, defaultPlatform, parse);
 
     const prepareProject = (root: {
         id: string;
@@ -76,6 +110,7 @@ export function analyzeVirtualDocument(
             const { input } = bundledPlatformInput(root, bundled, {
                 pure,
                 session,
+                overlay,
                 entryCall: platformHost?.(bundledPlatformId(bundled))?.entryCall?.(undefined),
             });
             return {
@@ -86,7 +121,7 @@ export function analyzeVirtualDocument(
             };
         }
         if (!usesDefault) return undefined;
-        const options = { pure, session, profile: 'ts-browser' } as const;
+        const options = { pure, session, host, profile: 'ts-browser' } as const;
         return {
             generated: true,
             check: () => analyzeDefaultPlatform(root, options).checked,
@@ -97,6 +132,10 @@ export function analyzeVirtualDocument(
     return analyzeDocument({
         document,
         source: { id: path, path },
+        application: entry,
+        host,
+        documentForSource: (unit) => opened.get(unit.path),
+        displaySourceId: (unit) => unit.path,
         configurationRevision,
         session,
         pure,

@@ -25,10 +25,10 @@ sum there; both are in `src/` (see the plan log). The 228-command form trace of 
 agree on every frame (status, message, snapshot bytes, model) except the two messages the boundary now refuses itself;
 that was compared by hand when the transport moved.
 
-| Directory | Contents |
-| --- | --- |
-| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts` |
-| `apps/` | `counter` (smallest program), `form` (every scalar shape, and a sixteen-case payload-union `Msg`), `todo` (a `List` of records in the model, a payload-union `Msg`), `fatal` (a deliberate unexpected failure) |
+| Directory   | Contents                                                                                                                                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts`                                     |
+| `apps/`     | `counter` (smallest program), `form` (every scalar shape, and a sixteen-case payload-union `Msg`), `todo` (a `List` of records in the model, a payload-union `Msg`), `fatal` (a deliberate unexpected failure) |
 
 ## Running the counter in a browser
 
@@ -109,22 +109,22 @@ dev trace's `model`, `restoreModel`) use the derived-schema text form: `Int` and
 
 The host calls four entries (no wrapper throws for a program-level outcome):
 
-| Entry | Takes | Returns | Does |
-| --- | --- | --- | --- |
-| `platformStart()` | nothing | `Step` | `init`, and its view |
-| `platformStep(model, msg)` | a `Model` and a `Msg` value | `Step` | `update`, then the new view; a rejection returns the model it was given |
-| `platformSave(model)` | a `Model` | `{status, bytes, message}` | the model as snapshot bytes (persistence, the dev trace) |
-| `platformLoad(bytes)` | snapshot bytes | `Step` | decodes with the derived `Model` schema and renders it; for a bad snapshot `status` is 1 and `model` is `init()` and not to be used |
-| `platformView(model)` | a `Model` | `Step` | renders a model the host already holds, without `update` (status 0, the same model); the browser host calls it after a code swap |
+| Entry                      | Takes                       | Returns                    | Does                                                                                                                                |
+| -------------------------- | --------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `platformStart()`          | nothing                     | `Step`                     | `init`, and its view                                                                                                                |
+| `platformStep(model, msg)` | a `Model` and a `Msg` value | `Step`                     | `update`, then the new view; a rejection returns the model it was given                                                             |
+| `platformSave(model)`      | a `Model`                   | `{status, bytes, message}` | the model as snapshot bytes (persistence, the dev trace)                                                                            |
+| `platformLoad(bytes)`      | snapshot bytes              | `Step`                     | decodes with the derived `Model` schema and renders it; for a bad snapshot `status` is 1 and `model` is `init()` and not to be used |
+| `platformView(model)`      | a `Model`                   | `Step`                     | renders a model the host already holds, without `update` (status 0, the same model); the browser host calls it after a code swap    |
 
 `Step` is `{status, model: Model, view: Node(Msg), message}`, declared once as the alias `Driver.Step(m, n)`.
 
-| `status` | Where | Meaning |
-| --- | --- | --- |
-| 0 | start, step, load | ok: `model` is the new model, `view` its tree |
-| 1 | load | the bytes are not a valid `Model` (`message` lists the schema errors) |
-| 3 | step | `update` threw `Ui.Rejected`; `model` is the model given and `view` renders it again; `message` is the reason |
-| 4 | save | the model cannot be saved (an infinite or NaN `Float`; `message` starts `non-finite:`) |
+| `status` | Where             | Meaning                                                                                                       |
+| -------- | ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0        | start, step, load | ok: `model` is the new model, `view` its tree                                                                 |
+| 1        | load              | the bytes are not a valid `Model` (`message` lists the schema errors)                                         |
+| 3        | step              | `update` threw `Ui.Rejected`; `model` is the model given and `view` renders it again; `message` is the reason |
+| 4        | save              | the model cannot be saved (an infinite or NaN `Float`; `message` starts `non-finite:`)                        |
 
 A message that is not a valid `Msg` has no program status. A `Msg` the host builds with a generated constructor
 (`Msg.Add('milk')`) or takes from the view is the program's value and is passed as is; a message given as JSON (a
@@ -151,10 +151,10 @@ limit). The explicit materializers (`toHost`, `fromHost`, the trace's `viewText`
 
 ## The two hosts
 
-| Host | Adapter | What it is |
-| --- | --- | --- |
-| Browser | `local:tea-ui/ts-browser` (embedded, repeatable by its profile) | `index.ts`: `App` (holds the model; `send(msg)` takes a `Msg`, `sendHost(json)` a plain object), `createApp()`, the generated constructors `msgs` and `nodes`, and a DOM-free renderer (`vdom.ts`: `toVirtual`, `toHtml`, `findAction`); `mount(element, app)` in `dom.ts` puts a listener holding the actual `Msg` on each button and checkbox |
-| Terminal | `local:tea-ui/ts-node` (embedded, `entryPolicy: repeatable`) | `driver.ts`: reads JSON commands from standard input |
+| Host     | Adapter                                                         | What it is                                                                                                                                                                                                                                                                                                                                      |
+| -------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser  | `local:tea-ui/ts-browser` (embedded, repeatable by its profile) | `index.ts`: `App` (holds the model; `send(msg)` takes a `Msg`, `sendHost(json)` a plain object), `createApp()`, the generated constructors `msgs` and `nodes`, and a DOM-free renderer (`vdom.ts`: `toVirtual`, `toHtml`, `findAction`); `mount(element, app)` in `dom.ts` puts a listener holding the actual `Msg` on each button and checkbox |
+| Terminal | `local:tea-ui/ts-node` (embedded, `entryPolicy: repeatable`)    | `driver.ts`: reads JSON commands from standard input                                                                                                                                                                                                                                                                                            |
 
 Both run the one model-holding loop in `view.ts` (`Loop`) and take the same commands (`start`, `send {msg}` with the `Msg`
 as plain JSON (built into the program's `Msg` once), `click {index}`, `show`, `restore {snapshot}` (hex, to `platformLoad`), `restoreModel {model}`) and
@@ -188,13 +188,13 @@ program driven with explicit `toHost`/`fromHost` of the whole model, message and
 (5 warmups); spreads, the program-call/traversal/persistence split and the memory evidence are in
 [the stage 6 note](../../../docs/done/platform-retained-value-bindings-stage6.md), raw results in `bench/results/`.
 
-| At 1000 items, microseconds | structural | reference (shipped) | materialized |
-| --- | ---: | ---: | ---: |
-| model passed in, returns 0 | 87 | 0.004 | |
-| view passed in and out | 495 | 0.016 | |
-| `platformStep`, view-created message | 604 | 375 | |
-| a frame: step + in-place render | 1151 | 568 | 1204 |
-| `platformSave` + bytes | 47384 | 46303 | |
+| At 1000 items, microseconds          | structural | reference (shipped) | materialized |
+| ------------------------------------ | ---------: | ------------------: | -----------: |
+| model passed in, returns 0           |         87 |               0.004 |              |
+| view passed in and out               |        495 |               0.016 |              |
+| `platformStep`, view-created message |        604 |                 375 |              |
+| a frame: step + in-place render      |       1151 |                 568 |         1204 |
+| `platformSave` + bytes               |      47384 |               46303 |              |
 
 Passing a value is flat at a few nanoseconds whatever its size; a step is about 1.5 to 2 times faster because the conversion is
 gone; a frame is about twice as fast, part of which is a renderer that no longer builds JSON text for every message

@@ -168,7 +168,7 @@ The compiler creates about 960 maps and 660 sets. Laminar's builtins have neithe
 | Needed | Today |
 | --- | --- |
 | Map and set, with string keys | Can be written: the generic hash map probe works with a `where` clause |
-| Growable vector, sort, list helpers | Must be written; `Vector` has a fixed size |
+| Growable vector, sort, list helpers | `Vector` grows (`push`, `pop`, `insert` and so on); sort and list helpers must be written |
 | String slicing, indexing and search | Only `String.charList`, which allocates a list of every character |
 | Bytes of a string | **Done.** `String.toUtf8` and `String.fromUtf8` convert to and from `Vector(U8)`, which has indexing and slices |
 | Fast string building | **Done.** Appending to a [`StringBuilder`](../language-guide.md#string-builders-and-utf-8-bytes) in a loop takes [linear time](../../bench/string-builder/README.md) on C and direct Wasm, and nearly so on Go |

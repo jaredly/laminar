@@ -1,7 +1,7 @@
 // The compiler-supplied bundled member definitions, checked once with the ordinary front end.
 //
 // Bundled sources are not loaded through a module host. Each is checked under its stable identity
-// (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`), its schemes become builtin
+// (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`, `laminar:vector`), its schemes become builtin
 // member bindings for every unit, and its lowered definitions join a program only when a unit refers to one of them.
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { canonicalElaboration } from './frontend/canonical-elaboration.ts';
@@ -44,6 +44,12 @@ import {
     walkerModuleId,
     walkerModulePath,
 } from './frontend/walker-library.ts';
+import {
+    vectorLibrarySource,
+    vectorMemberSpellings,
+    vectorModuleId,
+    vectorModulePath,
+} from './frontend/vector-library.ts';
 import { parseSource } from './parse.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { analyzeUnit } from './frontend/unit-check.ts';
@@ -113,6 +119,12 @@ const librarySources: readonly BundledLibrarySource[] = [
         source: walkerLibrarySource,
         spellings: walkerMemberSpellings,
     },
+    {
+        id: vectorModuleId,
+        path: vectorModulePath,
+        source: vectorLibrarySource,
+        spellings: vectorMemberSpellings,
+    },
 ];
 
 function checkLibrary(library: BundledLibrarySource): BundledLibraryMembers {
@@ -145,7 +157,9 @@ function checkLibrary(library: BundledLibrarySource): BundledLibraryMembers {
     });
     if (analysis.diagnostics.length)
         throw new Error(
-            `The bundled ${library.id} library failed to check: ${analysis.diagnostics[0]!.message}`,
+            `The bundled ${library.id} library failed to check: ${
+                analysis.diagnostics[0]!.message
+            }`,
         );
     const bindings = new Map<string, BundledMemberBinding>();
     const spellings = new Set(library.spellings);

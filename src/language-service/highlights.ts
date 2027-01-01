@@ -81,7 +81,15 @@ export function documentHighlights(
     const { declarations, occurrences } = sourceIndex([document], checked, {
         namesOnly: true,
     });
-    const { text } = document.source;
+    return indexedHighlights(document.source.text, declarations, occurrences, pure);
+}
+
+export function indexedHighlights(
+    text: string,
+    declarations: readonly Declaration[],
+    occurrences: readonly Occurrence[],
+    pure: boolean,
+): Highlight[] {
     const found = new Map<number, Highlight>();
     const add = (span: Span, named: Named): void => {
         // Only a written name: not a generated `$` binding, nor an operator that names a builtin.

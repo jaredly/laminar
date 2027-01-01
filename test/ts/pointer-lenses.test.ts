@@ -511,7 +511,7 @@ fn first(mut ~s) { s[0] = {a: 77}
     v[1][0] = 9
     let mut old = v[0][0] := 8
     let mut r = [:{a: 1}, {a: 2}, {a: 3}:]
-    first(~Vector.slice(1, 3, ~r))
+    first(~Vector.slice(~r, 1, 3))
     (old, v, r)
 }`,
     },

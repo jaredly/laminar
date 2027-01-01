@@ -25,12 +25,14 @@ export function ReplStatus({ status, busy }: { status: ReplDriverStatus; busy: b
 export function ReplPane({
     only,
     onShowPlatform,
+    onPlatformStart,
     ...props
 }: Omit<React.ComponentProps<typeof ReplPanel>, 'platformFocus'> & {
     only?: 'repl' | 'platform';
     onShowPlatform?: () => void;
+    onPlatformStart: (args: unknown) => void;
 }) {
-    const { repl, visible, source, engine } = props;
+    const { repl, visible } = props;
     const { state } = repl;
     const { suspension, platform } = state;
     const pane = React.useRef<PlatformPaneHandle>(null);
@@ -85,10 +87,7 @@ export function ReplPane({
                                 send={repl.send}
                                 sendKey={repl.sendKey}
                                 schemas={state.platformSchemas}
-                                start={(args) => {
-                                    if (!state.running && engine !== undefined)
-                                        void repl.runDocument(source, { engine, args });
-                                }}
+                                start={onPlatformStart}
                                 dispatch={(event) => repl.dispatchPlatform(platform, event)}
                             />
                         )

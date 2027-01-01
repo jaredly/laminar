@@ -968,6 +968,11 @@ export function lowerTypedUnit(
         b: IRBlock,
         lensBody: boolean,
     ): IRValue => {
+        // A dot call that borrowed its receiver skipped the shared receiver copy.
+        if (n.receiverCopy && n.body.type === 'apply') {
+            const selected = e.methodCalls?.find((m) => m.node === id(n.body));
+            if (selected?.lens) return lensBody ? lens(n.body as Lens, b) : linear(n.body, b);
+        }
         const nested = block(n);
         if (n.value.type === 'lens') {
             const loan = e.borrows.find((loan) => loan.node === id(n));
@@ -1223,6 +1228,39 @@ export function lowerTypedUnit(
     const pass = (n: For, into: IRBlock): void => {
         const value = linear(n.body, into);
         bind(into, n, value, { kind: 'drop', type: plainType(n.body) });
+    };
+    /**
+     * `value` as owned storage. A shared read is a copy the backend may alias; a `mut` match arm
+     * and a thrown error own what they bind, so a shared scrutinee is duplicated here. The copy
+     * reads through a temporary place, the same way an explicit `dup(~place)` does.
+     */
+    const ownedValue = (value: IRValue, n: object, into: IRBlock): IRValue => {
+        if (value.type.tag !== 'plain' || value.type.mode !== 'shared') return value;
+        const type = value.type.value,
+            slot = newPlace('shared-copy');
+        into.instructions.push({
+            op: 'bind',
+            origin: id(n),
+            value: value.id,
+            pattern: { kind: 'bind', slot, type },
+        });
+        const view = emitAt(into, id(n), { op: 'acquire', slot }, lensOf(type));
+        const copy = specialize(nativeDefinition('dup'), [type]);
+        const callee = emitAt(into, id(n), { op: 'global', instance: copy }, irPlain(copy.type));
+        const copied = emitAt(
+            into,
+            id(n),
+            { op: 'call', callee: callee.id, args: [view.id] },
+            irPlain(type),
+        );
+        const original = emitAt(into, id(n), { op: 'move', slot }, irPlain(type));
+        into.instructions.push({
+            op: 'bind',
+            origin: id(n),
+            value: original.id,
+            pattern: { kind: 'drop', type },
+        });
+        return copied;
     };
     /** The shared value of type `type` that `place` is a lens on, which stays where it is. */
     const shareOf = (n: object, place: IRValue, type: SemanticType, into: IRBlock): IRValue => {
@@ -1812,7 +1850,7 @@ export function lowerTypedUnit(
                 return emit(b, n, { op: 'scope', body: nested });
             }
             case 'throw': {
-                const value = linear(n.value, b);
+                const value = ownedValue(linear(n.value, b), n, b);
                 return emit(b, n, { op: 'throw', value: value.id, unwind: [] });
             }
             case 'try':
@@ -1985,7 +2023,10 @@ export function lowerTypedUnit(
                         cases: cases.map(({ source: _, ...arm }) => arm),
                     });
                 }
-                const value = linear(n.value, b);
+                const scrutinee = linear(n.value, b);
+                const value = n.cases.some((arm) => arm.mut)
+                    ? ownedValue(scrutinee, n, b)
+                    : scrutinee;
                 const lowered = n.cases.map((arm) => ({
                     pattern: armPattern(arm.pat),
                     body: block(arm.body),

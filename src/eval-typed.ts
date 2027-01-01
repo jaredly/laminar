@@ -1406,23 +1406,27 @@ function* runTypedProgram(
             return raised('ResourceLimit', [arrayResourceMessage]);
         }
         if (callee.name === '[]' || callee.name === 'swapElements') {
-            const parent = lens(args[callee.name === '[]' ? 1 : 2]!);
+            const lensAt = callee.name === '[]' ? 1 : 0;
+            const parent = lens(args[lensAt]!);
             const length = BigInt(vector(parent.peek()).items.length);
-            for (const index of (callee.name === '[]' ? [first] : [first, second]) as Data[])
+            const indexes = (callee.name === '[]' ? [first] : [args[1], args[2]]) as Data[];
+            for (const index of indexes)
                 if ((index as bigint) < 0n || (index as bigint) >= length)
                     return raised('IndexOutOfBounds', [
                         named([index, length], ['index', 'length']),
                     ]);
         }
         if (callee.name === 'slice') {
-            const length = BigInt(vector(lens(args[2]!).peek()).items.length);
+            const length = BigInt(vector(lens(args[0]!).peek()).items.length);
+            const start = data(args[1]),
+                end = data(args[2]);
             if (
-                (first as bigint) < 0n ||
-                (second as bigint) < (first as bigint) ||
-                (second as bigint) > length
+                (start as bigint) < 0n ||
+                (end as bigint) < (start as bigint) ||
+                (end as bigint) > length
             )
                 return raised('InvalidSlice', [
-                    named([second, length, first], ['end', 'length', 'start']),
+                    named([end, length, start], ['end', 'length', 'start']),
                 ]);
         }
         if (callee.name === 'assert')
@@ -1660,6 +1664,32 @@ function* runTypedProgram(
                 // The vector is this place's alone, as `[:reverse:]` made it.
                 return items.pop()!;
             }
+            case 'vectorPush': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                items.push(owned(data(args[1])));
+                return null;
+            }
+            case 'vectorTakeLast': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                if (!items.length) return error('No element to take');
+                return owned(items.pop()!);
+            }
+            case 'vectorMove': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                const from = Number(int(1)),
+                    to = Number(int(2));
+                if (from < 0 || to < 0 || from >= items.length || to >= items.length)
+                    return error('Vector index out of bounds');
+                const [moved] = items.splice(from, 1);
+                items.splice(to, 0, moved!);
+                return null;
+            }
             case '[]': {
                 const at = Number(int(0)),
                     parent = lens(args[1]);
@@ -1682,9 +1712,9 @@ function* runTypedProgram(
                 );
             }
             case 'swapElements': {
-                const i = Number(int(0)),
-                    j = Number(int(1)),
-                    parent = lens(args[2]);
+                const parent = lens(args[0]),
+                    i = Number(int(1)),
+                    j = Number(int(2));
                 const whole = vector(parent.peek()),
                     items = [...whole.items];
                 if (i < 0 || j < 0 || i >= items.length || j >= items.length)
@@ -1694,9 +1724,9 @@ function* runTypedProgram(
                 return null;
             }
             case 'slice': {
-                const start = Number(int(0)),
-                    end = Number(int(1)),
-                    parent = lens(args[2]);
+                const parent = lens(args[0]),
+                    start = Number(int(1)),
+                    end = Number(int(2));
                 const whole = vector(parent.peek());
                 if (start < 0 || end < start || end > whole.items.length)
                     return error('Slice bounds out of range');

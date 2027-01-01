@@ -61,11 +61,13 @@
     "devDependencies": {
         "@codemirror/autocomplete": "6.20.4",
         "@codemirror/commands": "6.11.2",
+        "@codemirror/lang-javascript": "6.2.5",
         "@codemirror/language": "6.13.1",
         "@codemirror/lint": "6.9.8",
         "@codemirror/lsp-client": "6.3.2",
         "@codemirror/state": "6.7.6",
         "@codemirror/view": "6.44.5",
+        "@lezer/highlight": "1.2.5",
         "@types/bun": "^1.4.3",
         "@types/node": "^26.6.5",
         "@types/prompt-sync": "^4.2.3",
@@ -77,6 +79,7 @@
         "react-dom": "^19.3.1",
         "tree-sitter-cli": "0.27.3",
         "typescript": "^7.0.2",
+        "typescript-browser": "npm:typescript@5.9.3",
         "vite": "^8.3.8",
         "web-tree-sitter": "0.27.3"
     },

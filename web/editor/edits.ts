@@ -22,7 +22,7 @@ export function versionedChanges(
     version: number,
     doc: Text,
 ): ChangeSpec[] | undefined {
-    if (!edit.documentChanges) return undefined;
+    if (!edit.documentChanges || edit.changes) return undefined;
     const changes: ChangeSpec[] = [];
     for (const change of edit.documentChanges) {
         if (!('edits' in change)) return undefined;
@@ -71,7 +71,8 @@ function rename(plugin: LSPPlugin, pos: number, newName: string): Promise<void> 
         { textDocument: { uri }, position: plugin.toPosition(pos), newName },
         (edit, doc, version) => {
             const changes = versionedChanges(edit, uri, version, doc);
-            if (!changes) throw new Error('the answer is about another version of the document');
+            if (!changes)
+                throw new Error('the answer does not match the open document and version');
             view.dispatch({ changes, userEvent: 'rename' });
         },
         'Rename failed',

@@ -1,3 +1,5 @@
+import { remapCompileError } from '../src/source-origin.ts';
+import type { ProjectOverlay } from '../src/project-files.ts';
 // A persistent reference-engine worker for hot reload (docs/plans/hot-reload.md, phase 4a).
 // One worker owns a running document, its platform host and a hot session. A `load` replaces the
 // session; `eval`, `swap-check`, `swap-apply` and `reply` operate on the live one. The worker
@@ -81,6 +83,7 @@ type Precheck = {
     pure: boolean;
     source: string;
     path: string | undefined;
+    overlay?: ProjectOverlay;
     /** A cheap content key for the load arguments, so a check built with them is never reused. */
     argsKey: string | undefined;
     outcome: Loaded;
@@ -197,12 +200,14 @@ function adoptChecked(
     args: unknown,
     run: CheckedRun,
     pure = false,
+    overlay?: ProjectOverlay,
 ): void {
     const checked = restoreChecked(run);
     precheck = {
         pure,
         source,
         path,
+        overlay,
         argsKey: argsKeyOf(args),
         outcome: { ok: true, info: programInfo(checked, run.summary) },
         hosted: checked.hosted,
@@ -221,6 +226,7 @@ function checkProgram(
     path: string | undefined,
     args?: unknown,
     pure = false,
+    overlay?: ProjectOverlay,
 ): Precheck {
     const argsKey = argsKeyOf(args);
     if (
@@ -228,6 +234,7 @@ function checkProgram(
         precheck.source === source &&
         precheck.pure === pure &&
         precheck.path === path &&
+        precheck.overlay === overlay &&
         precheck.argsKey === argsKey
     )
         return precheck;
@@ -241,6 +248,7 @@ function checkProgram(
             {
                 typeErrors: 'defer',
                 path,
+                overlay,
                 args,
                 // Both engines run a document's expressions as REPL cells.
                 cells: true,
@@ -264,13 +272,17 @@ function checkProgram(
     } catch (error) {
         outcome = {
             ok: false,
-            message: error instanceof CompileError ? error.render() : messageOf(error),
+            message:
+                error instanceof CompileError
+                    ? remapCompileError(error).render()
+                    : messageOf(error),
         };
     }
     precheck = {
         pure,
         source,
         path,
+        overlay,
         argsKey,
         outcome,
         hosted,
@@ -432,6 +444,8 @@ function handleLoad(request: HotLoadRequest): void {
     awaiting = undefined;
     documentRequest = request.request;
     engine = requested;
+    activeOverlay = request.overlay;
+    swapOverlay = undefined;
 
     // A checker's check folds the expressions into the platform entry; a document that runs them
     // as cells is checked here instead, in the shape the session runs.
@@ -444,13 +458,20 @@ function handleLoad(request: HotLoadRequest): void {
                 request.args,
                 request.checked as CheckedRun,
                 request.pure,
+                request.overlay,
             );
         // In the background: a swap that comes before it arrives just checks more.
         void tiers?.then((opened) =>
             prepareTiers(opened, scopeOf('inspect', request.path), undefined),
         );
     }
-    const checked = checkProgram(request.source, request.path, request.args, request.pure);
+    const checked = checkProgram(
+        request.source,
+        request.path,
+        request.args,
+        request.pure,
+        request.overlay,
+    );
     typeErrors = checked.typeErrors;
     platformDocument = checked.platform;
     if (!checked.outcome.ok) {
@@ -491,9 +512,14 @@ function handleLoad(request: HotLoadRequest): void {
         // Every later check in this session is the same document with the same view input, so
         // the session's loader keeps the load request's arguments.
         const loadDocument: HotDocumentLoader = (source, path) =>
-            checkProgram(source, path, request.args, request.pure).outcome;
+            checkProgram(source, path, request.args, request.pure, activeOverlay).outcome;
         const makeCellChecker = (source: string, path?: string) =>
-            playgroundPromptChecker(source, { typeErrors: 'defer', path, pure: request.pure });
+            playgroundPromptChecker(source, {
+                typeErrors: 'defer',
+                path,
+                pure: request.pure,
+                overlay: activeOverlay,
+            });
         // Both engines expose the same control surface; only the implementation differs.
         // A load starts a new session, so its adapter binds the operations to this document's checked
         // signatures and program (`Int` representation and nominals), for both engines.
@@ -613,6 +639,9 @@ function handleEval(message: HotEvalRequest): void {
     });
 }
 
+let activeOverlay: ProjectOverlay | undefined;
+let swapOverlay: { token: number; overlay?: ProjectOverlay } | undefined;
+
 function handleSwapCheck(message: HotSwapCheckRequest): void {
     if (!session) {
         send({
@@ -623,16 +652,21 @@ function handleSwapCheck(message: HotSwapCheckRequest): void {
         return;
     }
     let check;
+    const previous = activeOverlay;
+    activeOverlay = message.overlay;
     try {
         check = session.checkSwap(message.source, message.path, message.accepted);
     } catch (error) {
         fail(message.request, messageOf(error));
         return;
+    } finally {
+        activeOverlay = previous;
     }
     if (!check.ok) {
         send({ kind: 'swap-rejected', request: message.request, message: check.message });
         return;
     }
+    swapOverlay = { token: check.token, overlay: message.overlay };
     send({
         kind: 'swap-checked',
         request: message.request,
@@ -653,16 +687,21 @@ function handleSwapApply(message: HotSwapApplyRequest): void {
         return;
     }
     let applied;
+    const previous = activeOverlay;
+    if (swapOverlay?.token === message.token) activeOverlay = swapOverlay.overlay;
     try {
         applied = session.applySwap(message.token);
     } catch (error) {
+        activeOverlay = previous;
         fail(message.request, messageOf(error));
         return;
     }
     if (!applied.ok) {
+        activeOverlay = previous;
         fail(message.request, applied.message);
         return;
     }
+    swapOverlay = undefined;
     send({
         kind: 'swapped',
         request: message.request,
@@ -701,6 +740,8 @@ function handleReset(): void {
     awaiting = undefined;
     documentRequest = undefined;
     precheck = undefined;
+    activeOverlay = undefined;
+    swapOverlay = undefined;
     engine = 'reference';
     send({ kind: 'status', status: { kind: 'idle', entry: false } });
 }

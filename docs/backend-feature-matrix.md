@@ -37,7 +37,7 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
-| String interpolation & builtin members (`String.*` but UTF-8 conversion, `Vector.*`, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
+| String interpolation & builtin members (`String.*` but UTF-8 conversion, `Vector.*` including resizing, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `StringBuilder`, `String.toUtf8` & `String.fromUtf8` | Yes | No | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
 | Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |

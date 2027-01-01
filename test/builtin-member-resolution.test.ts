@@ -41,12 +41,12 @@ function file(source: string): File {
     });
 
     it(`resolves qualified lens callees, lens results and first-class slice values`, () => {
-        const source = `fn part(mut ~v) ~Vector.slice(1, 3, ~v)
+        const source = `fn part(mut ~v) ~Vector.slice(~v, 1, 3)
         try { let mut v = [:1, 2, 3:]
           { let cut = Vector.slice
-            let s = ~cut(0, 1, ~part(~v))
+            let s = ~cut(~part(~v), 0, 1)
             s[0] = 8
-            Vector.swapElements(0, 0, ~s)
+            Vector.swapElements(~s, 0, 0)
             () }
           dup(~v[1]) } catch { _ -> 0 }`;
         expect(executeTypedProgram(checkSource(source))).toBe(8);

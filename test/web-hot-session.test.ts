@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
@@ -10,12 +11,12 @@ import type { ReplDriverWorker } from '../web/repl-driver.ts';
 import { ReplSession } from '../web/repl-session.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 // Registers the bundled platforms the main-thread strict check and both workers resolve.
-import '../web/bundled-platform-files.ts';
+import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
 import { inProcessChecker } from './web-checker-support.ts';
 
 /** The one-shot worker bundle: the run path for an explicit Run. */
 const replBundle = Bun.build({
-    entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL('../web/repl.worker.ts', import.meta.url))],
     target: 'browser',
     format: 'iife',
 }).then((build) => {
@@ -25,7 +26,7 @@ const replBundle = Bun.build({
 
 /** The persistent worker bundle: the live reference program. */
 const hotBundle = Bun.build({
-    entrypoints: [new URL('../web/hot.worker.ts', import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL('../web/hot.worker.ts', import.meta.url))],
     target: 'browser',
     format: 'iife',
 }).then((build) => {
@@ -848,3 +849,46 @@ it('shares the supplied session across playground document and prompt checks', (
         }
     });
 });
+
+it('hot-swaps an overlay-only edit and keeps a pending drop scoped to that snapshot', async () => {
+    const { session, hotWorkers } = await sessionFor(1);
+    try {
+        const path = '/playground/platforms/demo-io/Console.lm';
+        const base = bundledPlaygroundFiles[path]!.trimEnd().slice(0, -1);
+        const overlay = (label: string, keep = true) => ({
+            [path]:
+                base +
+                '\n    fn prefix(): String { "' +
+                label +
+                '" }\n' +
+                (keep ? '    fn retained(): Int { 42 }\n' : '') +
+                '}\n',
+        });
+        const source = tickSource('overlay').replace(
+            'Console.print("overlay',
+            'Console.print("\${Console.prefix()}',
+        );
+        const first = overlay('first');
+        session.setDocumentPath(tickPath);
+        expect(await session.runDocument(source, { overlay: first })).toMatchObject({
+            kind: 'activated',
+        });
+        await waitFor(() => session.getState().output.includes('first 0'), 'initial overlay run');
+        expect(await session.submit('fn usesPeer() { Console.retained() }')).toBe('accepted');
+
+        session.setEditorSource(source, 'reference', overlay('discarded', false));
+        await waitFor(() => session.getState().proposal !== undefined, 'overlay proposal');
+        session.setEditorSource(source, 'reference', overlay('latest'));
+        expect(session.getState().proposal).toBeUndefined();
+        await waitFor(
+            () => session.getState().announcement.includes('reloaded'),
+            'new overlay swap',
+        );
+        expect(hotWorkers).toHaveLength(1);
+        expect(session.ledger).toHaveLength(1);
+        expect(await session.submit('Console.prefix()')).toBe('accepted');
+        expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"latest"' });
+    } finally {
+        session.dispose();
+    }
+}, 20_000);

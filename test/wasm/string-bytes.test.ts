@@ -77,7 +77,7 @@ for (const { name, stride, declarations, use } of storages)
   let back = match String.fromUtf8(~one) { Result.Ok(s) -> s
     Result.Err(_) -> "<error>" }
   one[0] = U8.fromInteger(72)
-  Vector.swapElements(1, 2, ~two)
+  Vector.swapElements(~two, 1, 2)
   let none = String.toUtf8("")
   (text, back, one, two, none)
 } catch { mut IndexOutOfBounds(_) -> ("", "", [::], [::], [::]) }`);
@@ -94,7 +94,7 @@ for (const { name, stride, declarations, use } of storages)
 
         it('decodes a slice, counting the offset from its start', () => {
             const source = `fn at(start, end, mut ~bytes) {
-  try { match String.fromUtf8(~Vector.slice(start, end, ~bytes)) {
+  try { match String.fromUtf8(~Vector.slice(~bytes, start, end)) {
     Result.Ok(text) -> (text, -1)
     Result.Err({offset}) -> ("", offset)
   } } catch { mut InvalidSlice(_) -> ("", -2) }

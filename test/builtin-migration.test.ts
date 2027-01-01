@@ -153,8 +153,8 @@ impl Local { fn size(x) { x + 1 } }
     it(`all moved operations have qualified success examples`, () => {
         const source = `try {
  let mut v = Vector.array(3, 7)
- Vector.swapElements(0, 2, ~v)
- let n = { let s = ~Vector.slice(1, 3, ~v)\n Vector.size(~s) }
+ Vector.swapElements(~v, 0, 2)
+ let n = { let s = ~Vector.slice(~v, 1, 3)\n Vector.size(~s) }
  (n, String.charList("a"), Char.code(Char.fromCode(97)), Float.fromInt(2),
   Float.round(2.5), Float.floor(2.5), Float.ceil(2.5), Float.trunc(2.5),
   Int.fromInteger(U8.fromInteger(257)), U32.fromInteger(2), U64.fromInteger(3), Bool.not(false))

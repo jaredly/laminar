@@ -3,13 +3,10 @@
 import { Glob } from 'bun';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-    importFilename,
-    ModuleHostError,
-    moduleDirectory,
-    toModulePath,
-} from '../src/module-path.ts';
+import { moduleDirectory, toModulePath } from '../src/module-path.ts';
 import { parseSource } from '../src/parse.ts';
+import { createExampleCatalog, examplePlatformManifests } from '../web/example-catalog.ts';
+import { exampleImportClosure } from '../web/example-imports.ts';
 
 const root = join(import.meta.dir, '..');
 const examples = 'examples';
@@ -55,14 +52,37 @@ export function collectPlaygroundFiles(): Record<string, string> {
         for (const file of candidates) if (file.startsWith(`${directory}/`)) files.add(file);
     }
 
-    // The editor supplies each example's root text. Include its ordinary imported modules, some
-    // of which (e.g. restricted/cross/Report.lm) are outside the selected platform directory.
-    const visited = new Set<string>();
+    const exampleSources = Object.fromEntries(
+        exampleModules.map((path) => [
+            `../examples/${path.slice('/playground/'.length)}`,
+            text(path),
+        ]),
+    );
+    const benchmarkEntries = benchmarkModules.filter((path) =>
+        path.startsWith(benchmarkPath('laminar/')),
+    );
+    const benchmarkSources = Object.fromEntries(
+        benchmarkEntries.map((path) => [`../${path.slice('/playground/'.length)}`, text(path)]),
+    );
+    const manifestInventory = examplePlatformManifests(
+        Object.fromEntries(manifests.map((path) => [path, text(path)])),
+    );
+    const catalog = createExampleCatalog(exampleSources, benchmarkSources, manifestInventory);
+    for (const { entryPath, source, appFiles, platform } of Object.values(catalog)) {
+        // Starter examples share main.lm. The editor supplies the selected starter's entry.
+        if (!candidates.has(entryPath)) continue;
+        sources.set(entryPath, source);
+        for (const path of [...appFiles, ...(platform?.files ?? [])]) {
+            if (!candidates.has(path) && !files.has(path))
+                throw new Error(`Example ${entryPath} lists an unbundled file: ${path}`);
+            files.add(path);
+        }
+    }
+
+    // Also mount ordinary dependencies of sources opened outside the example picker.
     const imports = new Map<string, string[]>();
-    const visit = (file: string, sourceRoot: string) => {
-        const key = `${sourceRoot}\0${file}`;
-        if (visited.has(key)) return;
-        visited.add(key);
+    const importsOf = (file: string) => {
+        if (!candidates.has(file)) return undefined;
         let paths = imports.get(file);
         if (!paths) {
             paths = parseSource(text(file)).items.flatMap((item) =>
@@ -70,24 +90,10 @@ export function collectPlaygroundFiles(): Record<string, string> {
             );
             imports.set(file, paths);
         }
-        for (const path of paths) {
-            let dependency: string;
-            try {
-                dependency = importFilename(path, file, sourceRoot);
-            } catch (error) {
-                // Qualified platform imports are already provided by the package inventory.
-                // Invalid imports in negative fixtures are still diagnosed when checked.
-                if (error instanceof ModuleHostError) continue;
-                throw error;
-            }
-            if (!candidates.has(dependency)) continue;
-            files.add(dependency);
-            visit(dependency, sourceRoot);
-        }
+        return paths;
     };
-    for (const file of exampleModules) visit(file, moduleDirectory(file));
-    for (const file of benchmarkModules)
-        if (file.startsWith(benchmarkPath('laminar/'))) visit(file, moduleDirectory(file));
+    for (const file of [...exampleModules, ...benchmarkEntries])
+        for (const peer of exampleImportClosure(file, importsOf).peers) files.add(peer);
 
     return Object.fromEntries([...files].sort().map((file) => [file, text(file)]));
 }

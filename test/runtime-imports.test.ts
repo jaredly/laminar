@@ -84,8 +84,11 @@ const probes: Record<string, string> = {
     fst: '{let mut x = (1, 2)\n fst(~x) := true\n x}',
     dup: '{let x = 1\n dup(~x)}',
     array: 'Vector.array(2, 0)',
-    swapElements: '{let mut v = [:1, 2:]\n Vector.swapElements(0, 1, ~v)}',
-    slice: '{let mut v = [:1, 2:]\n let s = ~Vector.slice(0, 1, ~v)\n Vector.size(~s)}',
+    swapElements: '{let mut v = [:1, 2:]\n Vector.swapElements(~v, 0, 1)}',
+    slice: '{let mut v = [:1, 2:]\n let s = ~Vector.slice(~v, 0, 1)\n Vector.size(~s)}',
+    vectorPush: '{let mut v = [:1, 2:]\n v.push(3)\n v}',
+    vectorTakeLast: '{let mut v = [:1, 2:]\n vectorTakeLast(~v)}',
+    vectorMove: '{let mut v = [:1, 2:]\n vectorMove(~v, 0, 1)\n v}',
     size: '{let mut v = [:1:]\n Vector.size(~v)}',
     '[]': '{let mut v = [:1:]\n dup(~v[0])}',
     '[::]': '[::]',
@@ -142,6 +145,10 @@ const probes: Record<string, string> = {
     taskEnd: 'Task.cancel(~async (fn () { () })())',
     taskDetach: 'Task.detach(~async (fn () { () })())',
 };
+/** Library natives are probed by their runtime names in a minimal environment. */
+const libraryProbes = new Set(['vectorTakeLast', 'vectorMove']);
+const runtimeEnvironment = () => new Map(builtinTypes());
+
 /** A target that does not run `async` still compiles the channel operations. */
 const withoutTasks: Record<string, string> = {
     chanSend: '{let ch = chanNew()\n if false { chanSend(ch, 1) } else { () }}',
@@ -200,18 +207,29 @@ for (const entry of runtimeImports) {
                 runsAsync(backend)
                     ? source
                     : written(withoutTasks[entry.name] ?? probes[entry.name]!);
-            if (entry.backends.includes('wasm'))
-                expect(
-                    runWasm(
-                        emitWasm(
-                            compile(source, wasmTarget({ stdin: entry.capability === 'stdin' })),
-                        ),
-                    ).results[0],
-                ).toMatchObject({
+            const program = (text: string) =>
+                libraryProbes.has(entry.name)
+                    ? typedProgram(checkedEntry(text), { environment: runtimeEnvironment() })
+                    : typed(checkedEntry(text));
+            const concrete = (text: string, target = cTestTarget('test')) => {
+                const p = program(text);
+                return compileConcreteProgram(p, target, [
+                    { unit: p.units.at(-1)!.id, arguments: [] },
+                ]);
+            };
+            if (entry.backends.includes('wasm')) {
+                const p = program(source);
+                const wasm = compileConcreteProgram(
+                    p,
+                    wasmTarget({ stdin: entry.capability === 'stdin' }),
+                    [{ unit: p.units.at(-1)!.id, arguments: [] }],
+                );
+                expect(runWasm(emitWasm(wasm)).results[0]).toMatchObject({
                     name: returned(null).name,
                 });
+            }
             if (entry.backends.includes('reference'))
-                expect(referenceRun(typed(checkedEntry(source)), 'line\n').result).toMatchObject({
+                expect(referenceRun(program(source), 'line\n').result).toMatchObject({
                     name: returned(null).name,
                 });
             if (
@@ -220,10 +238,10 @@ for (const entry of runtimeImports) {
             )
                 expect(() => compileLinear(checkedEntry(source))).not.toThrow();
             if (entry.backends.includes('ts'))
-                expect(() => compileTs(typed(checkedEntry(compiled('ts'))))).not.toThrow();
-            if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
+                expect(() => compileTs(program(compiled('ts')))).not.toThrow();
+            if (entry.backends.includes('c')) expect(() => emitC(concrete(source))).not.toThrow();
             if (entry.backends.includes('go'))
-                expect(() => emitGo(compile(compiled('go'), goTarget('test')))).not.toThrow();
+                expect(() => emitGo(concrete(compiled('go'), goTarget('test')))).not.toThrow();
         });
 }
 

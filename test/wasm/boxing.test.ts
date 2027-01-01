@@ -107,7 +107,7 @@ fn choose(flag, a, b) {
   let cells = (x, joined, permute(5, 0, 8, 16))
   let squeezed = try {
     let mut v = [:0, 8, 16, 24:]
-    Vector.swapElements(0, 3, ~v)
+    Vector.swapElements(~v, 0, 3)
     let first = dup(~v[0])
     if first == 0 { 32 } else { first + dup(~v[1]) }
   } catch { mut IndexOutOfBounds(_) -> 40 }

@@ -1000,9 +1000,9 @@ const vectorPrograms: Record<string, string> = {
     'a slice, written and swapped through': `{
     let v = [:1, 2, 3, 4:]
     {
-        let s = ~Vector.slice(1, 3, ~v)
+        let s = ~Vector.slice(~v, 1, 3)
         s[0] = 20
-        Vector.swapElements(0, 1, ~s)
+        Vector.swapElements(~s, 0, 1)
     }
     v
 }`,
@@ -1061,8 +1061,8 @@ describe('natives that can fail', () => {
         ['a negative array length', 'Vector.array(0 - 1, 0)', 'InvalidArrayLength(n)', '${n}'],
         ['an array too large', 'Vector.array(3000000000, 0)', 'ResourceLimit(text)', '${text}'],
         ['an index past the end', '{let v = [:1:]\n v[1] := 2}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
-        ['a swap past the end', '{let v = [:1:]\n Vector.swapElements(0, 5, ~v)}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
-        ['a slice that is not one', '{let v = [:1:]\n let s = ~Vector.slice(1, 0, ~v)\n ()}', 'InvalidSlice(e)', '${e.start} ${e.end} ${e.length}'], // prettier-ignore
+        ['a swap past the end', '{let v = [:1:]\n Vector.swapElements(~v, 0, 5)}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
+        ['a slice that is not one', '{let v = [:1:]\n let s = ~Vector.slice(~v, 1, 0)\n ()}', 'InvalidSlice(e)', '${e.start} ${e.end} ${e.length}'], // prettier-ignore
     ];
     for (const [name, expression, label, shown] of failures)
         it(`gives the handler the error of ${name}`, () => {

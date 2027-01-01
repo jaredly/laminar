@@ -217,6 +217,9 @@ export function scalarLowering(
         else if (n === '[]') e = `rt.element(${a},${b},${exact})`;
         else if (n === 'swapElements') e = `rt.swapElements(${a},${b},${c},${exact})`;
         else if (n === 'slice') e = `rt.slice(${a},${b},${c},${exact})`;
+        else if (n === 'vectorPush') e = `rt.vectorPush(${a},${b})`;
+        else if (n === 'vectorTakeLast') e = `rt.vectorTakeLast(${a})`;
+        else if (n === 'vectorMove') e = `rt.vectorMove(${a},${b},${c})`;
         else if (n === 'write') e = `rt.write(${a})`;
         else if (n === 'getInput') e = `rt.getInput(${a})`;
         else if (n === 'waitKey') e = `rt.waitKey(${a})`;

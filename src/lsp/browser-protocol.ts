@@ -1,4 +1,6 @@
 // What the browser's language server adds to LSP. The page imports this without the server.
+import type { VirtualProject } from '../language-service/virtual-project.ts';
+import type { Highlight } from '../language-service/highlights.ts';
 
 /**
  * Request: the text of a file that the open document's project loads but that is not open, for a
@@ -14,3 +16,15 @@ export type DocumentContentResult = { text: string } | null;
  */
 export const exampleMethod = 'laminar/example';
 export type ExampleParams = { uri: string; example?: string };
+
+/** Replace the project snapshot, including edits that are no longer open. */
+export const projectMethod = 'laminar/project';
+export type ProjectParams = { project: VirtualProject };
+
+export const highlightsMethod = 'laminar/highlights';
+export type HighlightsParams = {
+    uri: string;
+    version: number;
+    source: string;
+    highlights: Highlight[];
+};

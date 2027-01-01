@@ -14,7 +14,7 @@ algorithms and containers programs expect:
 - there is no settled way to ship these as reusable Laminar modules rather than adding a new
   compiler builtin for each one.
 
-The [growable vectors plan](../plans/growable-vectors.md) explicitly leaves `Deque`, `reserve`,
+The [growable vectors plan](../done/growable-vectors.md) explicitly leaves `Deque`, `reserve`,
 sorting and vector `map`/`filter` out of scope. The
 [algorithms benchmark plan](../plans/algorithms-and-data-structures-benchmark-plan.md) already has
 hand-written Laminar mergesort, a ring queue, a vector AVL tree and an integer-probing map in
@@ -84,7 +84,7 @@ complexity and ownership behavior and no unnecessary compiler special cases.
 
 ## Depends on
 
-- [Growable vectors](../plans/growable-vectors.md) for in-place vector operations, queue growth
+- [Growable vectors](../done/growable-vectors.md) for in-place vector operations, queue growth
   helpers, and in-place sorting/walkers.
 - [Ordering and comparators](../done/tasks/ordering-and-comparators.md) for sorting, priority queues and
   ordered collections.

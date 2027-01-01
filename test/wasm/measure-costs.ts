@@ -839,7 +839,7 @@ export const SMALL_FIXTURES: readonly SmallFixture[] = [
   if i == n { acc } else {
     let a = dup(~v[i % 8])
     let b = dup(~v[(i + 3) % 8])
-    Vector.swapElements(i % 8, (i + 5) % 8, ~v)
+    Vector.swapElements(~v, i % 8, (i + 5) % 8)
     spin(i + 1, n, (acc * 31 + a * 7 + b) % 1000000007, ~v)
   }
 }

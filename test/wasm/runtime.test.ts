@@ -62,7 +62,7 @@ const cases: [string, string, unknown][] = [
     ],
     [
         'slice error payload',
-        '{let mut v = [:1, 2:]\n try {let s = ~Vector.slice(0, 3, ~v)\n Vector.size(~s)} catch {mut InvalidSlice({end, length, start}) -> end + length + start}}',
+        '{let mut v = [:1, 2:]\n try {let s = ~Vector.slice(~v, 0, 3)\n Vector.size(~s)} catch {mut InvalidSlice({end, length, start}) -> end + length + start}}',
         5,
     ],
     [

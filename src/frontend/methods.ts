@@ -2,7 +2,10 @@
 // known nominal type. No method table or second call convention: the result is the ordinary
 // binding that `${ownerIdentity}.${member}` names.
 import { similarName } from './similar-name.ts';
-import { TypeDiagnostic, type Scheme } from './types.ts';
+import { OWN_LENS_NAME, READ_LENS_NAME, TypeDiagnostic, type Scheme, type Ty } from './types.ts';
+
+/** How a member takes its receiver: plainly, through a borrowed lens, or as an owned lens. */
+export type MethodReceiver = 'plain' | 'read' | 'write' | 'own';
 
 /** A member selected for a dot call, with the definition ID a qualified call would use. */
 export type MethodTarget = {
@@ -10,6 +13,8 @@ export type MethodTarget = {
     definition: string;
     /** The full name the member is visible under, `${owner}.${member}`. */
     qualified: string;
+    /** Whether the member takes its receiver as a borrowed lens (`~` or `mut ~`). */
+    lensReceiver?: true;
 };
 
 /** What method selection may consult: only bindings the source can see. */
@@ -20,6 +25,26 @@ export type MethodLookup = {
     isType: (owner: string) => boolean;
     /** Members declared in the source, for suggestions only. */
     declaredMembers?: ReadonlySet<string>;
+};
+
+/** How a function type takes its first parameter, which is a method's receiver. */
+export function methodReceiver(body: Ty): MethodReceiver | undefined {
+    if (body.tag !== 'fn' || !body.args.length) return undefined;
+    const first = body.args[0]!;
+    if (first.tag === 'plain') return 'plain';
+    if (first.tag === 'flow') {
+        const mode = first.lensMode;
+        if (mode.tag === 'con' && mode.name === OWN_LENS_NAME) return 'own';
+        if (mode.tag === 'con' && mode.name === READ_LENS_NAME) return 'read';
+        return 'write';
+    }
+    return undefined;
+}
+
+/** Whether `body` takes its receiver as a borrowed lens, which a dot call may lend. */
+export const takesBorrowedLens = (body: Ty): boolean => {
+    const receiver = methodReceiver(body);
+    return receiver === 'read' || receiver === 'write';
 };
 
 /**
@@ -41,6 +66,7 @@ export function resolveMethod(
             qualified,
             lookup.definitions.get(qualified) ?? qualified,
             loc,
+            true,
         );
     if (!lookup.isType(owner))
         throw new TypeDiagnostic(
@@ -72,7 +98,7 @@ export function methodTargetFromScheme(
     qualified: string,
     definition: string,
     loc: number,
-    /** A `where` clause may ask for a method that takes its receiver as a lens. */
+    /** A known nominal receiver, or a `where` clause, may ask for a borrowed lens receiver. */
     lensReceiver = false,
 ): MethodTarget {
     const body = scheme.body;
@@ -82,24 +108,26 @@ export function methodTargetFromScheme(
             `\`${qualified}\` is not a function, so it cannot be called as a method`,
             qualified,
         );
-    requireMethodEligibility(
-        body.args.length,
-        !lensReceiver && body.args[0] !== undefined && body.args[0].tag !== 'plain',
+    const receiver = methodReceiver(body);
+    requireMethodEligibility(body.args.length, receiver, qualified, loc, lensReceiver);
+    return {
+        scheme,
+        definition,
         qualified,
-        loc,
-    );
-    return { scheme, definition, qualified };
+        ...(receiver === 'read' || receiver === 'write' ? { lensReceiver: true as const } : {}),
+    };
 }
 
 /**
- * A method needs a receiver argument it may read: at least one parameter, and a plain first
- * one. A member still being checked has only its written parameters to say this.
+ * A method needs a receiver argument it may read: at least one parameter, and a first one that
+ * is plain or a borrowed lens. An owned lens receiver is never selected by a dot call.
  */
 export function requireMethodEligibility(
     count: number,
-    firstIsLens: boolean,
+    receiver: MethodReceiver | undefined,
     qualified: string,
     loc: number,
+    allowLens = true,
 ): void {
     if (count === 0)
         throw notCallable(
@@ -107,7 +135,13 @@ export function requireMethodEligibility(
             `\`${qualified}\` takes no arguments, so it cannot be called as a method; write \`${qualified}()\``,
             `${qualified}()`,
         );
-    if (firstIsLens)
+    if (receiver === 'own')
+        throw notCallable(
+            loc,
+            `\`${qualified}\` takes an owned lens first, so it cannot be called as a method; write \`${qualified}(~receiver, ...)\``,
+            `${qualified}(~receiver, ...)`,
+        );
+    if (!allowLens && (receiver === 'read' || receiver === 'write'))
         throw notCallable(
             loc,
             `\`${qualified}\` takes a lens first, so it cannot be called as a method; write \`${qualified}(~receiver, ...)\``,

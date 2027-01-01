@@ -1,3 +1,7 @@
+import { locate } from '../src/diagnostics.ts';
+import { playgroundMainPath } from '../src/project-files.ts';
+import { remapCompileError } from '../src/source-origin.ts';
+import type { ProjectOverlay } from '../src/project-files.ts';
 import { printOptimizedProgram } from '../src/optimized-ir/print.ts';
 import {
     compileProgram,
@@ -22,6 +26,13 @@ import prettier from 'prettier/standalone';
 // @ts-ignore
 import babel from 'prettier/parser-babel';
 
+export type InspectionLocation = {
+    path: string;
+    offset: number;
+    line: number;
+    column: number;
+};
+
 export type Inspection = {
     typed: string;
     optimized: string;
@@ -30,6 +41,7 @@ export type Inspection = {
     concrete: string;
     code: string;
     error?: string;
+    diagnosticLocations?: InspectionLocation[];
     /** Each top-level item's inferred type and source position. */
     items: TopLevelItem[];
     /** Calls and `throw`s that explain each definition's thrown cases. */
@@ -60,8 +72,9 @@ export function inspectSource(
     path?: string,
     {
         pure = false,
+        overlay,
         check = checkPlaygroundSource,
-    }: { pure?: boolean; check?: typeof checkPlaygroundSource } = {},
+    }: { pure?: boolean; overlay?: ProjectOverlay; check?: typeof checkPlaygroundSource } = {},
 ): Inspection {
     const result: Inspection = {
         typed: '',
@@ -73,6 +86,25 @@ export function inspectSource(
         throwProvenance: { definitions: [] },
         effectProvenance: { definitions: [] },
     };
+    const report = (error: CompileError): string => {
+        const authored = remapCompileError(error);
+        const sources = new Map(authored.sources?.list().map((unit) => [unit.id, unit]));
+        const locations = (result.diagnosticLocations ??= []);
+        for (const { primary } of authored.diagnostics) {
+            if (!primary) continue;
+            const unit = primary.sourceId === undefined ? undefined : sources.get(primary.sourceId);
+            if (primary.sourceId !== undefined && !unit) continue;
+            const offset = primary.span.start;
+            const text = unit?.text ?? source;
+            if (offset < 0 || offset > text.length) continue;
+            const path = unit?.path ?? authoredPath;
+            if (locations.some((one) => one.path === path && one.offset === offset)) continue;
+            const { line, column } = locate(text, offset);
+            locations.push({ path, offset, line, column });
+        }
+        return authored.render();
+    };
+    const authoredPath = path ?? playgroundMainPath;
     try {
         // Deferred errors are still errors here: they are shown beside what compiled anyway.
         const checked = check(
@@ -81,9 +113,10 @@ export function inspectSource(
                 pure,
                 typeErrors: 'defer',
                 onTypeErrors: (errors) => {
-                    result.error = errors.render();
+                    result.error = report(errors);
                 },
                 path,
+                overlay,
             },
             defaultPlatform,
         );
@@ -105,7 +138,7 @@ export function inspectSource(
                     }),
                 );
             } catch (error) {
-                result.linearError = error instanceof CompileError ? error.render() : String(error);
+                result.linearError = error instanceof CompileError ? report(error) : String(error);
             }
         }
         if (backend === 'reference') {
@@ -129,9 +162,10 @@ export function inspectSource(
             if (checked.hosted && hasPlatformWasmAdapter(source, path)) {
                 const inspected = inspectPlatformWasm(source, {
                     path,
+                    overlay,
                     typeErrors: 'defer',
                     onTypeErrors: (errors) => {
-                        result.error = errors.render();
+                        result.error = report(errors);
                     },
                 });
                 result.optimized = printOptimizedProgram(inspected.optimized);
@@ -161,9 +195,10 @@ export function inspectSource(
             // this backend's boundary profile and emitted with its bindings. Text only.
             const emitted = emitPlatformSource(source, backend, {
                 path,
+                overlay,
                 typeErrors: 'defer',
                 onTypeErrors: (errors) => {
-                    result.error = errors.render();
+                    result.error = report(errors);
                 },
             });
             result.optimized = printOptimizedProgram(emitted.optimized);
@@ -183,12 +218,19 @@ export function inspectSource(
     } catch (error) {
         // A missing module or platform is not in the playground's tree; say so instead of
         // repeating the compiler's module-host diagnostic.
-        const missing = !pure && missingImportMessage(source, path);
+        const missing =
+            error instanceof CompileError &&
+            (error.code === 'platform/header-context' ||
+                error.code === 'import-loader-required' ||
+                (Object.keys(overlay ?? {}).length === 0 &&
+                    error.code === 'import-not-found' &&
+                    error.diagnostics[0]?.primary?.sourceId === authoredPath)) &&
+            missingImportMessage(source, path);
         if (missing) {
             result.error = missing;
             return result;
         }
-        const message = error instanceof CompileError ? error.render() : String(error);
+        const message = error instanceof CompileError ? report(error) : String(error);
         result.error = result.error ? `${result.error}\n\n${message}` : message;
     }
     return result;

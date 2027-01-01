@@ -85,6 +85,7 @@ export type Workspace = {
     prepare?(uri: string): Promise<void>;
     /** Invalidate cached discovery after watched file changes, if the host caches it. */
     invalidateFiles?(uris: readonly string[]): void;
+    publishAnalysis?(analysis: DocumentAnalysis, unit: AnalysisUnit): void;
     logError(context: string, error: unknown): void;
 };
 
@@ -186,6 +187,7 @@ export type LanguageServer = {
     documentContent(uri: string, token: CancellationToken): Promise<string | null>;
     /** Forget the documents and cancel the pending check, before dropping the connection. */
     stop(): void;
+    invalidate(): void;
 };
 
 export function registerLanguageServer(
@@ -255,6 +257,7 @@ export function registerLanguageServer(
         const reports = new Map<string, Map<string, Diagnostic>>();
         const discovered = new Set<string>();
         const versions = new Map<string, number>();
+        const accepted: Analysis[] = [];
         const add = (uri: string, diagnostic: Diagnostic): void => {
             const report = reports.get(uri) ?? new Map<string, Diagnostic>();
             report.set(structureKey(diagnostic), diagnostic);
@@ -286,6 +289,7 @@ export function registerLanguageServer(
                 });
                 continue;
             }
+            accepted.push(analysis);
             for (const unit of analysis.result.units) {
                 const dependency = workspace.documentKey(uriFor(unit));
                 if (dependency) discovered.add(dependency);
@@ -298,6 +302,7 @@ export function registerLanguageServer(
 
         await yieldToClient();
         if (generation !== revision || lifecycle !== 'running') return;
+        for (const { result, unit } of accepted) workspace.publishAnalysis?.(result, unit);
         for (const [uri, report] of reports) {
             publish(uri, [...report.values()], versions.get(uri));
         }
@@ -997,5 +1002,6 @@ export function registerLanguageServer(
             return null;
         },
         stop,
+        invalidate,
     };
 }

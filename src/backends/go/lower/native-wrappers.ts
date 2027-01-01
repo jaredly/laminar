@@ -21,7 +21,7 @@ import { failure, raises, recordPayload, type NativeFunction } from './native-fa
 import { simpleNative, stringFromUtf8 } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { appendText, render } from './render.ts';
-import { readLens } from './storage.ts';
+import { flush, readLens } from './storage.ts';
 import { builderNative } from './string-builders.ts';
 import {
     chanRecv,
@@ -31,7 +31,7 @@ import {
     taskWait,
     taskWaitAll,
 } from './task-natives.ts';
-import { swapElements, vectorSlice } from './vectors.ts';
+import { swapElements, vectorMove, vectorSlice } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
 export function addNativeWrapper(
@@ -174,16 +174,16 @@ function checkArrayLength(n: NativeFunction): void {
 
 function checkIndexes(n: NativeFunction): void {
     const { op, low } = n;
-    const { source } = vectorArgument(n, op === '[]' ? 1 : 2);
+    const { source } = vectorArgument(n, op === '[]' ? 1 : 0);
     const length = low.code.go`int64(len(${source}))`;
     if (op === 'slice')
         return check(
             n,
-            goText`arg0 < 0 || arg1 < arg0 || arg1 > ${length}`,
+            goText`arg1 < 0 || arg2 < arg1 || arg2 > ${length}`,
             'InvalidSlice',
-            recordPayload(n, 'InvalidSlice', ['arg1', length, 'arg0']),
+            recordPayload(n, 'InvalidSlice', ['arg2', length, 'arg1']),
         );
-    for (const index of op === '[]' ? ['arg0'] : ['arg0', 'arg1'])
+    for (const index of op === '[]' ? ['arg0'] : ['arg1', 'arg2'])
         check(
             n,
             goText`${index} < 0 || ${index} >= ${length}`,
@@ -221,13 +221,43 @@ function nativeResult(n: NativeFunction): Expr | undefined {
             body.push(go`at := &(${vectorArgument(n, 1).source})[arg0]`);
             return go`${type(abi.result)}{read: at${hasReplacement(n) ? ', replacement: at' : ''}}`;
         case 'slice': {
-            const { vector, source } = vectorArgument(n, 2);
-            body.push(go`header := ${vectorSlice(low, vector)}(${source}, arg0, arg1)`);
+            const { vector, source } = vectorArgument(n, 0);
+            body.push(go`header := ${vectorSlice(low, vector)}(${source}, arg1, arg2)`);
             return go`${type(abi.result)}{read: &header${hasReplacement(n) ? ', replacement: &header' : ''}}`;
         }
         case 'swapElements': {
-            const { vector, source } = vectorArgument(n, 2);
-            body.push(go`${swapElements(low, vector)}(${source}, arg0, arg1)`);
+            const { vector, source } = vectorArgument(n, 0);
+            body.push(go`${swapElements(low, vector)}(${source}, arg1, arg2)`);
+            return zero(abi.result);
+        }
+        case 'vectorPush': {
+            // The longer slice goes back through the lens; the array may be its own already.
+            const { vector, source } = vectorArgument(n, 0);
+            flush(
+                low,
+                goText`arg0`,
+                abi.arguments[0]!,
+                { expression: go`append(${source}, arg1)`, layout: vector },
+                body,
+            );
+            return zero(abi.result);
+        }
+        case 'vectorTakeLast': {
+            const { vector, source } = vectorArgument(n, 0);
+            const taken = go`${source}[len(${source})-1]`;
+            flush(
+                low,
+                goText`arg0`,
+                abi.arguments[0]!,
+                { expression: go`${source}[:len(${source})-1]`, layout: vector },
+                body,
+            );
+            return taken;
+        }
+        case 'vectorMove': {
+            // The move rearranges the shared array in place, so the header is still right.
+            const { vector, source } = vectorArgument(n, 0);
+            body.push(go`${vectorMove(low, vector)}(${source}, arg1, arg2)`);
             return zero(abi.result);
         }
         case 'size':

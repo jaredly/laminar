@@ -3,7 +3,7 @@
 fn up(i, mut ~buf) {
     if i == 0 { () } else {
         let p = (i - 1) / 2
-        if dup(~buf[i]) < dup(~buf[p]) { Vector.swapElements(i, p, ~buf)
+        if dup(~buf[i]) < dup(~buf[p]) { Vector.swapElements(~buf, i, p)
  up(p, ~buf) } else { () }
     }
 }
@@ -11,7 +11,7 @@ fn down(i, n, mut ~buf) {
     let l = 2 * i + 1
     if l >= n { () } else {
         let j = if l + 1 < n { (if dup(~buf[l + 1]) < dup(~buf[l]) { l + 1 } else { l }) } else { l }
-        if dup(~buf[j]) < dup(~buf[i]) { Vector.swapElements(i, j, ~buf)
+        if dup(~buf[j]) < dup(~buf[i]) { Vector.swapElements(~buf, i, j)
  down(j, n, ~buf) } else { () }
     }
 }

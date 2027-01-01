@@ -31,11 +31,11 @@ const program = `{
         Result.Err(_) -> "<error>"
     }
     let mut whole = String.toUtf8("héllo")
-    let part = match String.fromUtf8(~Vector.slice(1, 5, ~whole)) {
+    let part = match String.fromUtf8(~Vector.slice(~whole, 1, 5)) {
         Result.Ok(text) -> (text, -1)
         Result.Err({offset}) -> ("", offset)
     }
-    let inside = match String.fromUtf8(~Vector.slice(2, 4, ~whole)) {
+    let inside = match String.fromUtf8(~Vector.slice(~whole, 2, 4)) {
         Result.Ok(text) -> (text, -1)
         Result.Err({offset}) -> ("", offset)
     }
@@ -82,7 +82,7 @@ const uses: readonly (readonly [name: string, source: string, expected: unknown]
         Result.Ok(text) -> text
         Result.Err(_) -> "<error>"
     }
-    let bad = match decoded(~Vector.slice(0, 3, ~bytes)) {
+    let bad = match decoded(~Vector.slice(~bytes, 0, 3)) {
         Result.Ok(_) -> -1
         Result.Err({offset}) -> offset
     }
