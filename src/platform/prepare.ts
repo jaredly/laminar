@@ -1,6 +1,7 @@
 // Source-level package coordinator. Contract semantics live in platform.lm; JSON only selects
 // the local source inventory and adapters. Foreign bindings remain the boundary API's concern.
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { verifyIR } from '../verification.ts';
 import { dischargeEntries } from '../typed-ir/cancellation.ts';
 import { lowerCheckedProgram } from '../modules.ts';
 import { analyzeEditorProgram } from '../module-check.ts';
@@ -274,8 +275,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         program,
         exports.map((e) => e.definition),
     );
-    // Assembly relies on a valid program, so this is not only an assertion for tests.
-    verifyTypedProgram(program, { verified: input.session?.verified });
+    if (verifyIR) verifyTypedProgram(program);
     const resources = authorizedResources(checked, declared);
     const spec = boundarySpec({
         config: input.config,

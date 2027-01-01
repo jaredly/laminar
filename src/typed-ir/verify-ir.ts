@@ -4,7 +4,7 @@ import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
 import { CANCELLED, eachParameter, receiverType } from '../core/semantic.ts';
 import { structuralEqual } from '../structural-equal.ts';
-import { child, key, pathKey, structureKey } from '../keys.ts';
+import { pathKey } from '../keys.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import {
     borrowedArguments,
@@ -80,7 +80,6 @@ import {
 } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
-import type { VerifiedUnits } from './verified-units.ts';
 import {
     nativeDefinition,
     isNative,
@@ -198,11 +197,10 @@ export type PositionObserver = (
 
 /**
  * Independent typed-IR validation: does not inspect source ASTs, inference state, or evaluator values.
- * With `verified`, a unit that was already verified against the same surroundings is not again.
  */
 export function verifyTypedProgram(
     program: TypedProgram,
-    { observe, verified }: { observe?: PositionObserver; verified?: VerifiedUnits } = {},
+    { observe }: { observe?: PositionObserver } = {},
 ): void {
     try {
         verifyRuntimeAuthority(program);
@@ -858,46 +856,13 @@ export function verifyTypedProgram(
             defined.set(u.definition, u);
         }
     }
-    const recursive = recursionGroups(defined, verified);
+    const recursive = recursionGroups(defined);
     /** The body type a use in `u` of a definition of its own recursion group goes by. */
     const groupType = (u: IRUnit, definition: string): SemanticType | undefined =>
         u.definition && recursive.get(u.definition)?.has(definition)
             ? bodyType(defined.get(definition)!)
             : undefined;
-    /** The other definitions that the unit being verified has used. */
-    let uses = new Set<string>();
-    if (!verified) program.units.forEach(verifyUnit);
-    else {
-        // What `verifyUnit` reads of the program, but for the definitions `instantiate` looks up.
-        const context = structureKey([
-            program.phase,
-            program.effectsErased ?? false,
-            program.imports,
-            program.nominalTypes ?? null,
-            program.runtimeAuthority ?? null,
-        ]);
-        const signatures = new Map<string, string>();
-        const read = (u: IRUnit, definition: string): string => {
-            let signature = signatures.get(definition);
-            if (signature === undefined) {
-                const scheme = definitions.get(definition);
-                signature = scheme === undefined ? '' : structureKey(scheme);
-                signatures.set(definition, signature);
-            }
-            const type = groupType(u, definition);
-            return key(
-                'definition-read',
-                signature === '' ? null : child(signature),
-                type ? child(structureKey(type)) : null,
-            );
-        };
-        for (const u of program.units) {
-            if (verified.holds(u, context, (definition) => read(u, definition))) continue;
-            uses = new Set();
-            verifyUnit(u);
-            verified.remember(u, context, new Map([...uses].map((name) => [name, read(u, name)])));
-        }
-    }
+    program.units.forEach(verifyUnit);
     function verifyUnit(u: IRUnit): void {
         checksEffects = checksOwnership && !program.effectsErased && !u.methodsResolved;
         const origins = new Set(u.origins.map((n) => n.id));
@@ -1615,7 +1580,6 @@ export function verifyTypedProgram(
                 eq(type, i.type);
                 return type;
             }
-            uses.add(i.definition);
             if (
                 i.display &&
                 (i.definition !== nativeDefinition('assertEqual') || !closedShape(i.display))
@@ -3268,14 +3232,11 @@ const bodyType = (u: IRUnit): SemanticType | undefined => definedFunction(u)?.ty
  */
 function recursionGroups(
     defined: ReadonlyMap<string, IRUnit>,
-    verified?: VerifiedUnits,
 ): ReadonlyMap<string, ReadonlySet<string>> {
     const names = [...defined.keys()];
     const index = new Map(names.map((name, i) => [name, i]));
     const edges = [...defined.values()].map((u) =>
-        [...(verified?.references(u, referencesOf) ?? referencesOf(u))].flatMap(
-            (name) => index.get(name) ?? [],
-        ),
+        [...referencesOf(u)].flatMap((name) => index.get(name) ?? []),
     );
     const groups = new Map<string, ReadonlySet<string>>();
     for (const members of stronglyConnected(names.length, (i) => edges[i]!)) {

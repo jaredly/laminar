@@ -100,7 +100,7 @@ These are well under the cold times in "What was measured" (12 to 19 s), so this
 differs from the one that reported them. Compare later phases against this table, not the earlier
 numbers.
 
-## Phase 1: verify IR only under `LAMINAR_VERIFY_IR` (simple)
+## Phase 1: verify IR only under `LAMINAR_VERIFY_IR` (simple) — done
 
 - Guard the `verifyTypedProgram` call in `preparePlatformProject` and the `verifyLinearProgram`
   call in `compileLinearDefinition` with `verifyIR`. Remove the comment saying assembly relies on
@@ -110,6 +110,37 @@ numbers.
 - Leave the `verifyTypedProgram` call in `src/lowering/erase-records.ts` for now. It is not an
   assertion: it finds each field's position during specialization, and `check` does not reach it.
   Phase 7 removes it.
+
+Result: `verifyIR` also guards `verifyTypedProgram` in `preparePlatformProject` and the
+`verifyTypedProgram` option `verified` is gone, with `VerifiedUnits`, `session.verified` and
+`test/verified-units.test.ts`. The verifier's own `observe` option stays, for `erase-records.ts`.
+Two other calls were found and fixed the same way: `verifyLinearProgram` in `compileLinearDefinition`
+(the Lean path) is now guarded. The verifier's `recursionGroups` and `referencesOf` stay, since
+`verifyUnit` still uses the recursion groups.
+
+Left unguarded on purpose: `verifyRuntimeAuthority` in `executionBehavior`
+(`src/execution-behavior.ts`). It is part of the behavior analysis, not an IR assertion.
+
+Benchmark (`bun run bench:check`, five runs each). The base commit `83a3d92e` was run in the same
+session from a `git archive` export, since the phase 1 changes were not stashed:
+
+| App | Run | Base (`83a3d92e`) | Phase 1 |
+| --- | --- | --- | --- |
+| asteroids | cold | 6.53 s (min 6.47, max 6.71) | 5.27 s (min 5.21, max 5.45) |
+| asteroids | warm | 5.10 s (min 5.06, max 5.23) | 3.80 s (min 3.77, max 3.86) |
+| empty | cold | 2.37 s (min 2.31, max 2.46) | 2.20 s (min 2.16, max 2.24) |
+| empty | warm | 2.08 s (min 2.05, max 2.16) | 1.95 s (min 1.93, max 1.99) |
+
+Against the phase 0 table, the asteroids cold run went from 6.15 s to 5.27 s. That is about 0.9 s
+to 1.3 s saved, less than the 1.7 s estimate.
+
+Tests run: `test/verification.test.ts`, `test/item-cache.test.ts`, `test/hot-session.test.ts`,
+`test/linear-ir.test.ts`, `test/lean-backend.test.ts`, `test/platforms/assembly-defaults.test.ts`,
+`test/platforms/check-context-cli.test.ts`, `test/checker-cache.test.ts`,
+`test/module-check-outcomes.test.ts`, `test/aslens.test.ts`, `test/borrowed-matches.test.ts` all
+pass except six tests in `test/cache-keys.test.ts` (five) and `test/item-cache.test.ts` (one,
+"over every example"). Those six also fail on the base commit: the pinned salts and keys differ, and
+the "over every example" test fails after about 70 s. They were not caused by this phase.
 
 ## Phase 2: snapshot the bundled libraries (complex)
 

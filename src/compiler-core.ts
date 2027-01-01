@@ -408,7 +408,7 @@ function compileLinearDefinition(program: TypedProgram, root: string): LinearPro
     refuseReleasedArguments(program, 'Lean');
     // Only a loop has canonical reads this early.
     const linear = lowerLinearProgram(expandNativeProgram(program), root);
-    verifyLinearProgram(linear, { typed: true });
+    if (verifyIR) verifyLinearProgram(linear, { typed: true });
     return linear;
 }
 

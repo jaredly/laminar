@@ -468,7 +468,6 @@
     "test/union.test.ts": 954,
     "test/unit-cache.test.ts": 382475,
     "test/verification.test.ts": 2252,
-    "test/verified-units.test.ts": 987,
     "test/verify-representations.test.ts": 4084,
     "test/wasm/arena.test.ts": 8933,
     "test/wasm/boxing.test.ts": 7478,
