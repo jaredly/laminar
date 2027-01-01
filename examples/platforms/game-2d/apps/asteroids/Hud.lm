@@ -1,0 +1,31 @@
+// The text over the game.
+import pf.Draw
+import ./Space
+import ./Game
+
+type Hud = []
+
+impl Hud {
+    fn draw(~game: ~Game, frameMs: Float, faults: Int, touch: Bool) {
+        // The bottom of the screen, clear of the host's debug overlay in the top left corner.
+        // A backing strip, so the text stays readable over thousands of asteroids.
+        let height = Space.height()
+        Draw.rect(0.0, height - 60.0, Space.width(), 60.0, true, Draw.rgba(8, 8, 18, 215))
+        Draw.text(12.0, height - 52.0, 2.0, "SCORE ${game.field.score}", Draw.white())
+        if game.stress {
+            let ms = try { Float.floor(frameMs) } catch { _ -> 0 }
+            Draw.text(12.0, height - 28.0, 2.0, "STRESS  ${game.field.rocks.count} ASTEROIDS  ${game.field.boids.count} BOIDS  ${ms} MS/FRAME", Draw.green())
+        } else {
+            let stats = "LIVES ${game.lives}  WAVE ${game.wave}  BOIDS ${game.field.boids.count}"
+            let line = if touch { stats } else { "${stats}  [2] STRESS" }
+            Draw.text(12.0, height - 28.0, 2.0, line, Draw.green())
+        }
+        if faults > 0 {
+            Draw.text(12.0, height - 76.0, 2.0, "INTERNAL ERRORS ${faults}", Draw.red())
+        }
+        if game.over {
+            let over = if touch { "GAME OVER - TAP TO RESTART" } else { "GAME OVER - PRESS ENTER" }
+            Draw.text((Space.width() - Draw.textWidth(over, 4.0)) * 0.5, height * 0.5 - 16.0, 4.0, over, Draw.white())
+        }
+    }
+}

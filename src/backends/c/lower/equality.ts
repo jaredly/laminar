@@ -1,6 +1,7 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { isWordStorage } from '@/src/scalars.ts';
 import { unsupported } from './layouts.ts';
+import { equalTables, isTable } from './maps.ts';
 import type { CLowering } from './module.ts';
 
 /** The layouts C compares with `==` and passes to a host by value. */
@@ -22,6 +23,7 @@ export function equalValues(low: CLowering, left: Expr, right: Expr, id: string)
     const { pairHelper } = low.registry;
     const l = layout(id);
     if (isDirect(l.kind)) return cc`(${left} == ${right})`;
+    if (isTable(l.kind)) return equalTables(low, id, left, right);
     if (l.kind === 'unit') return '1';
     if (l.kind === 'string') return cc`${use('string_same')}(${left}, ${right})`;
     if (l.kind === 'union')

@@ -273,7 +273,13 @@ export type PlaceState = {
 };
 
 /** A parameter index is stable across solver renaming and serialized IR. */
-export type Predicate = 'Comparable' | 'Copyable' | 'Droppable' | 'Display' | NumberPredicate;
+export type Predicate =
+    | 'Comparable'
+    | 'Copyable'
+    | 'Droppable'
+    | 'Display'
+    | 'Hashable'
+    | NumberPredicate;
 export type NumberPredicate = 'Numeric' | 'Ordered' | 'Integer' | 'Word';
 
 /**

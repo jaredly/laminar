@@ -282,14 +282,21 @@ export type RejectsItem = {
 };
 /** Source method requirement; elaboration gives its type the signature's variables. */
 export type MethodConstraint = { receiver: Type; member: Id; ann: Type; loc: Loc };
-export type WhereClause = MethodConstraint[];
+export type PredicateConstraint = { predicate: 'Hashable'; variable: Id; loc: Loc };
+export type WhereRequirement = MethodConstraint | PredicateConstraint;
+export type WhereClause = WhereRequirement[];
 /** The type of a signature with a `where` clause, which the grammar reads as one. */
-export type ConstrainedType = { ann: Type; constraints: WhereClause };
+export type ConstrainedType = {
+    ann: Type;
+    constraints: MethodConstraint[];
+    predicateConstraints?: PredicateConstraint[];
+};
 export type Decl = {
     type: 'decl';
     name: Id;
     ann: Type;
-    constraints?: WhereClause;
+    constraints?: MethodConstraint[];
+    predicateConstraints?: PredicateConstraint[];
     loc: number;
     hosted?: true;
 };

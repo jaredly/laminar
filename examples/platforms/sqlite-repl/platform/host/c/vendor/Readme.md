@@ -15,10 +15,10 @@ amalgamation built from SQLite's source with `make sqlite3.c` and applies one sm
 (`1208.patch`, constant folding of two date-conversion constants). Two independent copies of that
 package (a local package cache and a fresh registry download) have identical bytes:
 
-| File (original) | sha256 |
-| --- | --- |
-| `sqlite3.c` | `05740b9b59faec55fa8fff99c4a5e4b166c96ff15700afac814d248babf477ce` |
-| `sqlite3.h` | `4ff81af4849acabc76fc8349abb926814395072617ca18e08800abf734ab7612` |
+| File (original) | sha256                                                             |
+| --------------- | ------------------------------------------------------------------ |
+| `sqlite3.c`     | `05740b9b59faec55fa8fff99c4a5e4b166c96ff15700afac814d248babf477ce` |
+| `sqlite3.h`     | `4ff81af4849acabc76fc8349abb926814395072617ca18e08800abf734ab7612` |
 
 Replace these files with the official amalgamation zip when the network allows; the platform does
 not depend on the patch.
@@ -35,10 +35,10 @@ compiles. `../../../../tools/vendor-sqlite.ts` rewrites exactly those lines and 
   `windows.h`, `tclsqlite.h`, `sqlite3rtree.h`) becomes `#include <x>`;
 - the one non-literal include (`SQLITE_CUSTOM_INCLUDE`) becomes an `#error`.
 
-| File (vendored) | sha256 |
-| --- | --- |
-| `sqlite3.c` | `4bb7380ff2eb07f74011438f97835c5fe2e5c5e04a6b76b91b497049f8a3a42e` |
-| `sqlite3.h` | `97fff2067aae5e439455b6037cb4f6542086f5b7a6c1716d4e202c4f651744e1` |
+| File (vendored) | sha256                                                             |
+| --------------- | ------------------------------------------------------------------ |
+| `sqlite3.c`     | `4bb7380ff2eb07f74011438f97835c5fe2e5c5e04a6b76b91b497049f8a3a42e` |
+| `sqlite3.h`     | `97fff2067aae5e439455b6037cb4f6542086f5b7a6c1716d4e202c4f651744e1` |
 
 The test suite pins these hashes and, given the original files in `LAMINAR_SQLITE_ORIGINAL`,
 re-derives the vendored files byte for byte.

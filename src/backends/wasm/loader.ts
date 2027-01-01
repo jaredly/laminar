@@ -776,7 +776,14 @@ export function createProgram(source, operations, options = {}) {
     }
 
     const exportNames = new Set(WebAssembly.Module.exports(module).map((entry) => entry.name));
-    for (const name of ['memory', 'allocate', 'reset', 'bridge_version'])
+    for (const name of [
+        'memory',
+        'allocate',
+        'reset',
+        'scratch_reset',
+        'scratch_allocate',
+        'bridge_version',
+    ])
         if (!exportNames.has(name))
             throw new Error(
                 'wasm-direct loader: module is missing the required export ' +
@@ -956,7 +963,10 @@ ${
                     String(result.status),
             );
 
-        const pointer = instance.exports.allocate(response.length);
+        // The argument frame has been decoded into host values; reuse the scratch region for the
+        // response. The ordinary arena is untouched by this crossing.
+        instance.exports.scratch_reset();
+        const pointer = instance.exports.scratch_allocate(response.length);
         if (
             !Number.isInteger(pointer) ||
             pointer < 0 ||
@@ -1006,7 +1016,9 @@ ${
         );
     if (
         typeof instance.exports.reset !== 'function' ||
-        typeof instance.exports.allocate !== 'function'
+        typeof instance.exports.allocate !== 'function' ||
+        typeof instance.exports.scratch_reset !== 'function' ||
+        typeof instance.exports.scratch_allocate !== 'function'
     )
         throw new Error('wasm-direct loader: module bridge exports are not callable');
 
@@ -1056,9 +1068,9 @@ ${
         try {
             instance.exports.reset();
             const frame = writeArgumentFrame(entry.parameters, args);
-            const pointer = instance.exports.allocate(frame.length);
+            const pointer = instance.exports.scratch_allocate(frame.length);
             if (!Number.isInteger(pointer) || pointer < 0)
-                fail('the allocator returned an invalid pointer');
+                fail('the scratch allocator returned an invalid pointer');
             if (pointer + frame.length > memory.buffer.byteLength)
                 fail('argument frame is outside linear memory');
             if (frame.length) region(pointer, frame.length).set(frame);

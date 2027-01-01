@@ -1,6 +1,6 @@
 # Plan: check files in their project context
 
-Status: proposed (2026-12-30).
+Status: done (2026-12-30).
 
 ## Goal
 
@@ -101,14 +101,14 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 
 ## Phases
 
-### Phase 1: Separate source checking from host assembly (simple)
+### Phase 1: Separate source checking from host assembly (simple) [done]
 
 - In `src/platform-project.ts` / `src/platform/prepare.ts`, split validation of the checked application/boundary from `attachAssembly`/`deriveAssemblyFiles`. Add a check-oriented preparation path (or a request option) that runs the same contract/adapter/profile selection and source/boundary checks but skips host file defaults and assembly derivation.
 - Make `cli/laminar.ts` `check` use it while preserving lockfile/distribution handling in `cli/distribution/prepare.ts` (locked packages should still be verified; only host assembly reading is skipped).
 - Remove the stale expectation in `test/platforms/composition.test.ts` that `check` reports a missing `host.c`; assert `emit` or `build` reports it instead.
 - Add regression tests: `laminar check` succeeds on `examples/platforms/game-2d/apps/{pong,empty,asteroids}.lm` even though the `wasm-direct-browser` adapter has no standalone host; a profile-specific source/boundary error still fails check.
 
-### Phase 2: Platform package checking API (complex)
+### Phase 2: Platform package checking API (complex) [done]
 
 - Extract package-only contract validation from `src/platform/contract.ts` so a package directory can be validated without an application header or `root`: identity, manifest inventory, `exposes`, `uses`, entries, duplicate bindings and adapter metadata that do not need an application.
 - Add `src/platform/check-package.ts` (or an equivalent module) with `validatePlatformPackage`, `analyzePlatformPackage`, and an editor variant. It uses `platformModuleOptions`/package loading so:
@@ -120,7 +120,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Add the minimal graph option needed for selection-supplied compiler libraries rather than duplicating module-graph logic.
 - Tests: `Draw.lm`, `Driver.lm` and `Input.lm` check; `platform.lm` validates; `image-draw/Cli.lm` and `tea-ui/platform/{Driver,Snapshot}.lm` resolve `Schema`; a hosted/effect/resource declaration in a non-package library is still rejected; private platform modules stay private; package contract errors point at `platform.lm`.
 
-### Phase 3: Shared file context discovery (complex)
+### Phase 3: Shared file context discovery (complex) [done]
 
 - Add a shared context resolver with a small filesystem interface (`exists`, `read`, `readdir`, `realpath`), canonical paths, an overlay map for open documents, and optional workspace root and explicit application path.
 - Implement the context union and precedence from the design decisions: explicit application, app-header root, enclosing platform package role, owning application search, standalone fallback.
@@ -128,7 +128,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Add CLI `--application <file>` for `check` (and document it) so ambiguous shared libraries and entry fragments can be pinned to an application. The language server's existing `application` setting uses the same override.
 - Tests with temporary workspaces: package module/contract/entry classification; app submodule in a nested directory; multiple applications loading one module; symlink/canonical paths; overlay changes to an open app header or contract; workspace root boundary; deterministic selection.
 
-### Phase 4: CLI `check` integration and source maps (complex)
+### Phase 4: CLI `check` integration and source maps (complex) [done]
 
 - Replace the ad-hoc header/standalone/platform branching in `cli/laminar.ts` with context dispatch:
   - application -> source-only platform application check (keep existing single/multi-profile check behavior);
@@ -141,7 +141,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Ensure `check` stays strict and `--type-errors` remains rejected; profile selection for explicitly selected platforms does not change.
 - Tests: CLI checks `Draw.lm`, a platform contract, each kind of `entry.lm` (with an entry error located in `entry.lm`), `game-2d` modules/apps, `image-draw/Cli.lm`, `tea-ui` platform modules, `go-chat/apps/Wire.lm`, `image-draw-panel/Settings.lm`, multi-app shared module, explicit `--application`, and a hostile fixture still failing when checked through its app.
 
-### Phase 5: Language server integration (complex)
+### Phase 5: Language server integration (complex) [done]
 
 - Update `src/language-service/filesystem.ts` to use the shared context resolver with overlay-aware filesystem access. Recognize platform package files, contract files, entry fragments and workspace-owned modules in addition to application roots and same-directory helpers.
 - Add package analyses to `analyzeDocument`/`DocumentAnalysis`: platform module analysis returns a checked/editor program whose unit is the opened document; contract validation returns header/package diagnostics without inventing an executable program; entry analysis uses a representative application plus the open entry overlay.
@@ -150,7 +150,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Keep existing settings (`application`, `sourceRoot`, `profile`, `defaultPlatform`) working; `profile` selects the adapter for package/application checking where relevant.
 - Tests: `analyzeFileDocument` on a platform module (`Draw.lm`), contract, entry fragment, and helper module yields matching diagnostics; diagnostics in an open entry file land on entry offsets; hover/definition/references work in platform modules and entries; unsaved overlays in app/contract/entry are honored; changing an owner app rechecks an open helper; no full workspace scan for app/package-local files.
 
-### Phase 6: Examples corpus gate and example repairs (simple)
+### Phase 6: Examples corpus gate and example repairs (simple) [done]
 
 - Add `test/support/example-check-expectations.ts` with explicit entries for pure-mode examples, expected-error fixtures with their expected codes, and explicit application anchors for ambiguous shared files. Keep it data-only; the compiler does not interpret comments or table entries.
 - Add a corpus check (`test/examples-check.test.ts` and/or `scripts/check-examples.ts`, exposed as `bun run examples:check`) that walks every `examples/**/*.lm`, resolves its context and checks it. Default is plain strict check; use the expectation table for mode/negative/anchor entries. Assert that every file is either a passing check or listed with its expected failure and that every expectation names an existing file.
@@ -161,7 +161,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Update `test/changed.ts` so example/platform changes select the corpus check in the appropriate tier.
 - Done when the corpus gate passes and all valid example `.lm` files pass both CLI check and language-server analysis.
 
-### Phase 7: Documentation and closeout (simple)
+### Phase 7: Documentation and closeout (simple) [done]
 
 - Update CLI usage/help text for `check` context discovery, `--application`, and that `check` does not require adapter host files.
 - Update `docs/language-server.md` (file discovery/context behavior, `application` override, platform package/entry diagnostics and ranges).

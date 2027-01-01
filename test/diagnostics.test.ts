@@ -25,6 +25,7 @@ function report(source: string, file: string): string {
 
 const programs = (readdirSync(directory, { recursive: true }) as string[])
     .filter((f) => f.endsWith('.lm'))
+    .map((f) => f.replaceAll('\\', '/'))
     .sort();
 
 for (const file of programs) {

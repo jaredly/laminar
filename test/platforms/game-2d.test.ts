@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import {
     cpSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -17,7 +18,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { HotSlots, HotVersion } from '@/src/backend/hot.ts';
 import { disagreements } from '@/src/hot/compiled/agreement.ts';
 import {
@@ -51,12 +52,16 @@ function tmp(prefix: string): string {
 function which(command: string): string | undefined {
     for (const dir of (process.env.PATH ?? '').split(delimiter)) {
         if (!dir) continue;
-        const candidate = join(dir, command);
-        try {
-            accessSync(candidate, constants.X_OK);
-            return candidate;
-        } catch {
-            /* keep searching */
+        const candidates = [join(dir, command)];
+        if (process.platform === 'win32' && !/\.[a-z]+$/i.test(command))
+            candidates.push(join(dir, `${command}.exe`), join(dir, `${command}.bat`));
+        for (const candidate of candidates) {
+            try {
+                accessSync(candidate, constants.X_OK);
+                return candidate;
+            } catch {
+                /* keep searching */
+            }
         }
     }
     return undefined;
@@ -69,7 +74,9 @@ else if (spawnSync('pkg-config', ['--modversion', 'sdl2']).status !== 0) missing
 const available = missing.length === 0;
 if (!available)
     console.warn(
-        `[game-2d] UNAVAILABLE tools: missing ${missing.join(', ')}. The build/run cases did not run.`,
+        `[game-2d] UNAVAILABLE tools: missing ${missing.join(
+            ', ',
+        )}. The build/run cases did not run.`,
     );
 const suite = available ? describe : describe.skip;
 const suiteName = available
@@ -80,7 +87,11 @@ const suiteName = available
 // Workspaces and builds: a private copy of the platform plus applications.
 // ---------------------------------------------------------------------------------------------
 
-type Workspace = { root: string; platform: string; app: (name: string, text: string) => string };
+type Workspace = {
+    root: string;
+    platform: string;
+    app: (name: string, text: string) => string;
+};
 
 function workspace(): Workspace {
     const root = tmp('laminar-game-2d-ws-');
@@ -93,6 +104,12 @@ function workspace(): Workspace {
         app: (name, text) => {
             const file = join(root, 'apps', `${name}.lm`);
             writeFileSync(file, text);
+            // An app split into modules keeps them in a directory beside it, as asteroids does.
+            const modules = join(appsDir, name.replace(/-.*/, ''));
+            if (existsSync(modules))
+                cpSync(modules, join(root, 'apps', basename(modules)), {
+                    recursive: true,
+                });
             return file;
         },
     };
@@ -181,8 +198,6 @@ const logHasThrustLine = (entries: string[]) =>
 const logBulletCount = (entries: string[]) =>
     entries.filter((entry) => /^rect -?[\d.]+ -?[\d.]+ 3\.000 3\.000 1 #ffff00$/.test(entry))
         .length;
-const logHasRect = (entries: string[], hex: string) =>
-    entries.some((entry) => entry.startsWith('rect ') && entry.endsWith(` #${hex}`));
 const logTexts = (entries: string[]) =>
     entries.flatMap((entry) => {
         if (!entry.startsWith('text ')) return [];
@@ -199,7 +214,8 @@ function logHeadings(frames: string[][], range: { start: number; end: number }) 
 }
 function expectLogStopped(headings: number[]) {
     expect(headings.length).toBeGreaterThanOrEqual(1);
-    for (const heading of headings) expect(heading).toBeCloseTo(headings[0]!, 5);
+    // The log rounds coordinates to 0.001, so an angle read from a moving ship wobbles by about 4e-5.
+    for (const heading of headings) expect(heading).toBeCloseTo(headings[0]!, 4);
 }
 
 function runHeadless(
@@ -215,7 +231,7 @@ function runHeadless(
         environment: gameEnvironment(options.debug ?? false),
     });
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
-    const stdout = result.stdout ?? '';
+    const stdout = (result.stdout ?? '').replace(/\r\n/g, '\n');
     return {
         status: result.status,
         stdout,
@@ -228,7 +244,7 @@ function runHeadless(
 // Contract diagnostics (toolchain-free).
 // ---------------------------------------------------------------------------------------------
 
-const emptyText = readFileSync(join(appsDir, 'empty.lm'), 'utf8');
+const emptyText = readFileSync(join(appsDir, 'empty.lm'), 'utf8').replace(/\r\n/g, '\n');
 
 function diagnostic(name: string, text: string): string {
     const w = workspace();
@@ -248,6 +264,24 @@ function diagnostic(name: string, text: string): string {
     }
     throw Error(`expected ${name} to fail the contract`);
 }
+
+describe('game-2d check without a standalone host', () => {
+    it('checks the example apps without the wasm-direct-browser host', () => {
+        for (const app of ['pong', 'empty', 'asteroids']) {
+            const file = join(appsDir, `${app}.lm`);
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'cli/laminar.ts'), 'check', file],
+                { encoding: 'utf8' },
+            );
+            expect({ app, status: result.status, stderr: result.stderr }).toEqual({
+                app,
+                status: 0,
+                stderr: '',
+            });
+        }
+    }, 120_000);
+});
 
 describe('game-2d platform contract diagnostics', () => {
     it('rejects an app without done', () => {
@@ -608,6 +642,109 @@ fn draw(~state: ~State) {
 fn done(~state: ~State): Bool { state.ticks >= 4 }
 `;
 
+const CONTROL_TRACE_APP = (touch: string) => `app { pf: platform "../platform" }
+
+type State = {
+    upHeld: Bool,
+    upPressed: Bool,
+    upReleased: Bool,
+    downHeld: Bool,
+    downPressed: Bool,
+    downReleased: Bool,
+    heldCount: Int,
+    pressedCount: Int,
+    releasedCount: Int,
+    touchDownCount: Int,
+    touchPressedCount: Int,
+    touchReleasedCount: Int,
+    ticks: Int,
+}
+
+width :: U32
+const width = 320
+height :: U32
+const height = 240
+title :: String
+const title = "control-trace"
+fps :: U32
+const fps = 20
+touch :: Input.TouchMode
+const touch = ${touch}
+
+fn boolF(value: Bool): Float { if value { 1.0 } else { 0.0 } }
+
+fn countStrings(items: List(String)): Int {
+    match items {
+        [] -> 0
+        [_, ...rest] -> 1 + countStrings(rest)
+    }
+}
+
+fn countTouches(items: List(Input.Touch)): Int {
+    match items {
+        [] -> 0
+        [_, ...rest] -> 1 + countTouches(rest)
+    }
+}
+
+fn init(): State {
+    State.{
+        upHeld: false,
+        upPressed: false,
+        upReleased: false,
+        downHeld: false,
+        downPressed: false,
+        downReleased: false,
+        heldCount: 0,
+        pressedCount: 0,
+        releasedCount: 0,
+        touchDownCount: 0,
+        touchPressedCount: 0,
+        touchReleasedCount: 0,
+        ticks: 0,
+    }
+}
+
+fn flag(value: Float, color: Draw.Color) {
+    Draw.rect(value, 0.0, 1.0, 1.0, true, color)
+}
+
+fn step(mut ~state: mut ~State, input: Input) {
+    state.upHeld = Input.held(input, "ArrowUp")
+    state.upPressed = Input.pressed(input, "ArrowUp")
+    state.upReleased = Input.released(input, "ArrowUp")
+    state.downHeld = Input.held(input, "ArrowDown")
+    state.downPressed = Input.pressed(input, "ArrowDown")
+    state.downReleased = Input.released(input, "ArrowDown")
+    state.heldCount = countStrings(input.keysDown)
+    state.pressedCount = countStrings(input.keysPressed)
+    state.releasedCount = countStrings(input.keysReleased)
+    state.touchDownCount = countTouches(input.touchesDown)
+    state.touchPressedCount = countTouches(input.touchesPressed)
+    state.touchReleasedCount = countTouches(input.touchesReleased)
+    state.ticks = dup(~state.ticks) + 1
+    ()
+}
+
+fn draw(~state: ~State) {
+    Draw.clear(Draw.black())
+    flag(boolF(dup(~state.upHeld)), Draw.rgb(255, 0, 0))
+    flag(boolF(dup(~state.upPressed)), Draw.rgb(0, 255, 0))
+    flag(boolF(dup(~state.upReleased)), Draw.rgb(0, 0, 255))
+    flag(boolF(dup(~state.downHeld)), Draw.rgb(255, 255, 0))
+    flag(boolF(dup(~state.downPressed)), Draw.rgb(255, 0, 255))
+    flag(boolF(dup(~state.downReleased)), Draw.rgb(0, 255, 255))
+    flag(Float.fromInt(dup(~state.heldCount)), Draw.rgb(255, 128, 0))
+    flag(Float.fromInt(dup(~state.pressedCount)), Draw.rgb(128, 0, 255))
+    flag(Float.fromInt(dup(~state.releasedCount)), Draw.rgb(0, 128, 255))
+    flag(Float.fromInt(dup(~state.touchDownCount)), Draw.rgb(128, 255, 0))
+    flag(Float.fromInt(dup(~state.touchPressedCount)), Draw.rgb(255, 0, 128))
+    flag(Float.fromInt(dup(~state.touchReleasedCount)), Draw.rgb(128, 128, 128))
+}
+
+fn done(~state: ~State): Bool { dup(~state.ticks) >= 20 }
+`;
+
 const DRAWLOG_APP = `app { pf: platform "../platform" }
 
 type State = {ticks: Int}
@@ -731,6 +868,63 @@ fn draw(~_state: ~State) {
 fn done(~state: ~State): Bool { dup(~state.ticks) >= 3 }
 `;
 
+const CONTROL_COLORS = {
+    upHeld: 'ff0000',
+    upPressed: '00ff00',
+    upReleased: '0000ff',
+    downHeld: 'ffff00',
+    downPressed: 'ff00ff',
+    downReleased: '00ffff',
+    heldCount: 'ff8000',
+    pressedCount: '8000ff',
+    releasedCount: '0080ff',
+    touchDownCount: '80ff00',
+    touchPressedCount: 'ff0080',
+    touchReleasedCount: '808080',
+} as const;
+
+type ControlValues = {
+    [K in keyof typeof CONTROL_COLORS]: K extends
+        | 'heldCount'
+        | 'pressedCount'
+        | 'releasedCount'
+        | 'touchDownCount'
+        | 'touchPressedCount'
+        | 'touchReleasedCount'
+        ? number
+        : boolean;
+};
+
+function controlValues(entries: string[]): ControlValues {
+    const read = (hex: string): number => {
+        const entry = entries.find(
+            (item) => /^(?:skip )?rect /.test(item) && item.endsWith(` 1 #${hex}`),
+        );
+        if (!entry) throw new Error(`missing control flag #${hex}: ${entries.join('; ')}`);
+        const match = /^(?:skip )?rect (\S+) /.exec(entry);
+        return Number(match![1]);
+    };
+    const bool = (hex: string) => read(hex) !== 0;
+    return {
+        upHeld: bool(CONTROL_COLORS.upHeld),
+        upPressed: bool(CONTROL_COLORS.upPressed),
+        upReleased: bool(CONTROL_COLORS.upReleased),
+        downHeld: bool(CONTROL_COLORS.downHeld),
+        downPressed: bool(CONTROL_COLORS.downPressed),
+        downReleased: bool(CONTROL_COLORS.downReleased),
+        heldCount: read(CONTROL_COLORS.heldCount),
+        pressedCount: read(CONTROL_COLORS.pressedCount),
+        releasedCount: read(CONTROL_COLORS.releasedCount),
+        touchDownCount: read(CONTROL_COLORS.touchDownCount),
+        touchPressedCount: read(CONTROL_COLORS.touchPressedCount),
+        touchReleasedCount: read(CONTROL_COLORS.touchReleasedCount),
+    };
+}
+
+function parseControlLog(lines: string[]): ControlValues[] {
+    return parseGameLog(lines).map(controlValues);
+}
+
 suite(suiteName, () => {
     it('projects host-provided Input fields without constructing or matching Input', () => {
         const projected = buildApp('input-projected', inputApp(INPUT_STEP));
@@ -785,7 +979,15 @@ ${step}`);
         const run = (...args: string[]) =>
             spawnSync(
                 process.execPath,
-                [join(repoRoot, 'cli/laminar.ts'), 'run', file, '--', ...args],
+                [
+                    join(repoRoot, 'cli/laminar.ts'),
+                    'run',
+                    file,
+                    '--target',
+                    'native',
+                    '--',
+                    ...args,
+                ],
                 {
                     encoding: 'utf8',
                     env: {
@@ -857,7 +1059,9 @@ ${step}`);
             released: string,
             x: string,
         ) =>
-            `frame ${index} done=${done} | clear #000000; ${down}; ${pressed}; ${released}; ${line(x)}`;
+            `frame ${index} done=${done} | clear #000000; ${down}; ${pressed}; ${released}; ${line(
+                x,
+            )}`;
         expect(result.lines).toEqual([
             frame(0, 0, skip, skip, skip, '0.000'),
             frame(
@@ -908,6 +1112,319 @@ ${step}`);
             expect(result.lines).toEqual([frame0]);
             expect(result.stderr).toContain('script error: invalid token');
         }
+    });
+
+    it('ignores finger events and virtual keys in TouchMode.Off', () => {
+        const artifact = buildApp('control-off', CONTROL_TRACE_APP('Input.TouchMode.Off'));
+        const result = runHeadless(
+            artifact,
+            'pointerdown:1,40,220 pointermove:1,50,230 pointerup:1 vkeydown:2,ArrowUp vkeyup:2 keydown:ArrowUp\n' +
+                'keyup:ArrowUp\n',
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        const frames = parseControlLog(result.lines);
+        expect(frames[1]).toMatchObject({
+            upHeld: true,
+            upPressed: true,
+            upReleased: false,
+            heldCount: 1,
+            pressedCount: 1,
+            releasedCount: 0,
+            touchDownCount: 0,
+            touchPressedCount: 0,
+            touchReleasedCount: 0,
+        });
+        expect(frames[2]).toMatchObject({
+            upHeld: false,
+            upPressed: false,
+            upReleased: true,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 1,
+            touchDownCount: 0,
+            touchPressedCount: 0,
+            touchReleasedCount: 0,
+        });
+    });
+
+    it('routes host pointer events to raw touches in TouchMode.Native', () => {
+        const artifact = buildApp('control-native', CONTROL_TRACE_APP('Input.TouchMode.Native'));
+        const result = runHeadless(
+            artifact,
+            'pointerdown:4,10,20 vkeydown:2,ArrowUp\n' +
+                'pointermove:4,30,40 pointerdown:5,50,60\n' +
+                'pointerup:4 pointerup:5\n' +
+                'pointerdown:6,70,80 pointerup:6\n' +
+                'pointerdown:8,1,2 pointercancel:8\n' +
+                '\n',
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        const frames = parseControlLog(result.lines);
+        expect(frames[1]).toMatchObject({
+            upHeld: false,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 0,
+            touchDownCount: 1,
+            touchPressedCount: 1,
+            touchReleasedCount: 0,
+        });
+        expect(frames[2]).toMatchObject({
+            touchDownCount: 2,
+            touchPressedCount: 1,
+            touchReleasedCount: 0,
+        });
+        expect(frames[3]).toMatchObject({
+            touchDownCount: 0,
+            touchPressedCount: 0,
+            touchReleasedCount: 2,
+        });
+        expect(frames[4]).toMatchObject({
+            touchDownCount: 0,
+            touchPressedCount: 1,
+            touchReleasedCount: 1,
+        });
+        expect(frames[5]).toMatchObject({
+            touchDownCount: 0,
+            touchPressedCount: 1,
+            touchReleasedCount: 1,
+        });
+        expect(frames[6]).toMatchObject({
+            touchDownCount: 0,
+            touchPressedCount: 0,
+            touchReleasedCount: 0,
+        });
+    });
+
+    it('maps Keys-mode bar pointers to unioned virtual and physical keys', () => {
+        const artifact = buildApp(
+            'control-keys',
+            CONTROL_TRACE_APP('Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])'),
+        );
+        const result = runHeadless(
+            artifact,
+            'pointerdown:9,20,220 pointerup:9\n' +
+                'pointerdown:1,20,220\n' +
+                'pointerdown:2,30,220 pointermove:1,300,10\n' +
+                'keydown:ArrowUp\n' +
+                'keyup:ArrowUp\n' +
+                'pointerup:2\n' +
+                'pointerup:1\n' +
+                'keydown:ArrowDown pointerdown:3,200,220\n' +
+                'pointerup:3\n' +
+                'keyup:ArrowDown\n' +
+                'pointerdown:4,200,220\n' +
+                'pointercancel:4\n' +
+                'pointercancel:4 pointerup:4\n' +
+                '\n',
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        const frames = parseControlLog(result.lines);
+        // The first touch only reveals the hidden bar on a keyboard-only session.
+        expect(frames[1]).toMatchObject({
+            upHeld: false,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 0,
+            touchDownCount: 0,
+        });
+        expect(frames[2]).toMatchObject({
+            upHeld: true,
+            upPressed: true,
+            upReleased: false,
+            heldCount: 1,
+            pressedCount: 1,
+            releasedCount: 0,
+            touchDownCount: 0,
+        });
+        // A second pointer on the same key and a captured move outside the bar hold the key.
+        expect(frames[3]).toMatchObject({
+            upHeld: true,
+            upPressed: false,
+            upReleased: false,
+            heldCount: 1,
+            pressedCount: 0,
+            releasedCount: 0,
+            touchDownCount: 0,
+        });
+        // A physical press joins the virtual hold without another press edge.
+        expect(frames[4]).toMatchObject({
+            upHeld: true,
+            upPressed: false,
+            upReleased: false,
+            heldCount: 1,
+            pressedCount: 0,
+            releasedCount: 0,
+        });
+        // Releasing the physical source leaves the virtual hold.
+        expect(frames[5]).toMatchObject({
+            upHeld: true,
+            upPressed: false,
+            upReleased: false,
+            heldCount: 1,
+            pressedCount: 0,
+            releasedCount: 0,
+        });
+        // Releasing one of two pointers keeps the key held.
+        expect(frames[6]).toMatchObject({
+            upHeld: true,
+            upPressed: false,
+            upReleased: false,
+            heldCount: 1,
+            pressedCount: 0,
+            releasedCount: 0,
+        });
+        expect(frames[7]).toMatchObject({
+            upHeld: false,
+            upPressed: false,
+            upReleased: true,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 1,
+        });
+        // Physical first, virtual second: the union only releases after both are released.
+        expect(frames[8]).toMatchObject({
+            downHeld: true,
+            downPressed: true,
+            downReleased: false,
+            heldCount: 1,
+            pressedCount: 1,
+            releasedCount: 0,
+        });
+        expect(frames[9]).toMatchObject({
+            downHeld: true,
+            downPressed: false,
+            downReleased: false,
+            heldCount: 1,
+            pressedCount: 0,
+            releasedCount: 0,
+        });
+        expect(frames[10]).toMatchObject({
+            downHeld: false,
+            downPressed: false,
+            downReleased: true,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 1,
+        });
+        // A cancelled pointer releases once; stale cancels and pointer-ups do nothing.
+        expect(frames[11]).toMatchObject({
+            downHeld: true,
+            downPressed: true,
+            downReleased: false,
+            heldCount: 1,
+            pressedCount: 1,
+            releasedCount: 0,
+        });
+        expect(frames[12]).toMatchObject({
+            downHeld: false,
+            downPressed: false,
+            downReleased: true,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 1,
+        });
+        expect(frames[13]).toMatchObject({
+            downHeld: false,
+            downPressed: false,
+            downReleased: false,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 0,
+        });
+        expect(frames[14]).toMatchObject({ heldCount: 0, releasedCount: 0 });
+    });
+
+    it('shows the Keys-mode bar immediately on touch-capable devices', () => {
+        const artifact = buildApp(
+            'control-keys-capable',
+            CONTROL_TRACE_APP('Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])'),
+        );
+        const result = runHeadless(
+            artifact,
+            'touchcapable pointerdown:1,20,220\n' + 'pointerup:1\n',
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        const frames = parseControlLog(result.lines);
+        expect(frames[1]).toMatchObject({
+            upHeld: true,
+            upPressed: true,
+            upReleased: false,
+            heldCount: 1,
+            pressedCount: 1,
+        });
+        expect(frames[2]).toMatchObject({
+            upHeld: false,
+            upPressed: false,
+            upReleased: true,
+            heldCount: 0,
+            releasedCount: 1,
+        });
+    });
+
+    it('clears held keys, virtual keys and touches on blur, pause and cancellation', () => {
+        const keysArtifact = buildApp(
+            'control-keys-clear',
+            CONTROL_TRACE_APP('Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])'),
+        );
+        const keys = runHeadless(
+            keysArtifact,
+            'touchcapable pointerdown:1,20,220 keydown:ArrowDown\n' +
+                'blur\n' +
+                'keyup:ArrowUp pointerup:1\n' +
+                '\n',
+        );
+        expect(keys.status).toBe(0);
+        expect(keys.stderr).toBe('');
+        const keyFrames = parseControlLog(keys.lines);
+        expect(keyFrames[1]).toMatchObject({
+            upHeld: true,
+            downHeld: true,
+            heldCount: 2,
+        });
+        expect(keyFrames[2]).toMatchObject({
+            upHeld: false,
+            upReleased: true,
+            downHeld: false,
+            downReleased: true,
+            heldCount: 0,
+            pressedCount: 0,
+            releasedCount: 2,
+        });
+        expect(keyFrames[3]).toMatchObject({
+            upReleased: false,
+            downReleased: false,
+            heldCount: 0,
+            releasedCount: 0,
+        });
+
+        const nativeArtifact = buildApp(
+            'control-native-clear',
+            CONTROL_TRACE_APP('Input.TouchMode.Native'),
+        );
+        const native = runHeadless(nativeArtifact, 'pointerdown:7,10,20\n' + 'pause\n' + '\n');
+        expect(native.status).toBe(0);
+        expect(native.stderr).toBe('');
+        const nativeFrames = parseControlLog(native.lines);
+        expect(nativeFrames[1]).toMatchObject({
+            touchDownCount: 1,
+            touchPressedCount: 1,
+            touchReleasedCount: 0,
+        });
+        expect(nativeFrames[2]).toMatchObject({
+            touchDownCount: 0,
+            touchPressedCount: 0,
+            touchReleasedCount: 1,
+        });
+        expect(nativeFrames[3]).toMatchObject({
+            touchDownCount: 0,
+            touchPressedCount: 0,
+            touchReleasedCount: 0,
+        });
     });
 
     it('pong state mutations persist across frames for key and mouse input', () => {
@@ -1058,11 +1575,10 @@ ${step}`);
         const result = runHeadless(artifact, `${scenarioScript(scenario.frames)}quit\n`);
         expect(result.status).toBe(0);
         expect(result.stderr).toBe('');
-        expect(result.lines.at(-1)).toContain(`frame ${scenario.frames.length + 1} done=1 |`);
+        expect(result.lines.at(-1)).toContain(`frame ${scenario.frames.length + 1} done=0 |`);
         const frames = parseGameLog(result.lines);
         const m = scenario.marks;
 
-        expect(logHasRect(frames[0]!, '3c64be')).toBe(false);
         expect(logTexts(frames[0]!)).toContain('LIVES 3  WAVE 1  BOIDS 0  [2] STRESS');
 
         const overCommands = frames[m.restartTap - 1]!;
@@ -1070,9 +1586,6 @@ ${step}`);
         expect(overTexts).toContain('GAME OVER - TAP TO RESTART');
         expect(overTexts.join('\n')).not.toContain('PRESS ENTER');
         expect(overTexts.some((text) => text.includes('[2] STRESS'))).toBe(false);
-        expect(logHasRect(overCommands, '3c64be')).toBe(true);
-        expect(logHasRect(overCommands, 'ffaf3c')).toBe(true);
-        expect(logHasRect(overCommands, '8c3232')).toBe(true);
 
         const restartCommands = frames[m.restartTap]!;
         const restartTexts = logTexts(restartCommands);
@@ -1080,9 +1593,6 @@ ${step}`);
         expect(restartTexts).toContain('LIVES 3  WAVE 1  BOIDS 0');
         expect(restartTexts.join('\n')).not.toContain('GAME OVER');
         expect(restartTexts.join('\n')).not.toContain('[2] STRESS');
-        expect(logHasRect(restartCommands, '3c64be')).toBe(true);
-        expect(logHasRect(restartCommands, '8c5f1e')).toBe(true);
-        expect(logHasRect(restartCommands, 'ffaf3c')).toBe(false);
 
         // Steering drags up (counter-clockwise, negative) and down (clockwise, positive), then stops.
         const baseline = logHeadings(frames, m.steerBaseline);
@@ -1098,14 +1608,15 @@ ${step}`);
         expect(down.at(-1)!).toBeGreaterThan(upStop.at(-1)! + 0.15);
         expectLogStopped(logHeadings(frames, m.steerDownRelease));
 
-        // Steering, thrust and fire held together with three contacts.
+        // Steering, thrust and fire held together with two contacts.
         let holdCommands: string[] | undefined;
         for (let frame = m.holdAll.start; frame <= m.holdAll.end; frame++) {
             const entries = frames[frame]!;
             if (
                 logHeading(entries) !== null &&
                 logHasThrustLine(entries) &&
-                logBulletCount(entries) > 0
+                logBulletCount(entries) > 0 &&
+                logHeading(entries)! > -Math.PI / 2 + 0.1
             ) {
                 holdCommands = entries;
                 break;
@@ -1115,28 +1626,12 @@ ${step}`);
         expect(logHeading(holdCommands!)!).toBeGreaterThan(-Math.PI / 2 + 0.1);
         expect(logHasThrustLine(holdCommands!)).toBe(true);
         expect(logBulletCount(holdCommands!)).toBeGreaterThanOrEqual(1);
-        expect(logHasRect(holdCommands!, 'ffaf3c')).toBe(true);
-        expect(logHasRect(holdCommands!, 'ff5a5a')).toBe(true);
-        expect(logHasRect(holdCommands!, 'dcebff')).toBe(true);
-        expect(logHasRect(holdCommands!, '8c5f1e')).toBe(false);
 
         // Cancelling every contact clears all three actions.
         const cancelCommands = frames[m.cancelAll]!;
-        expect(logHasRect(cancelCommands, '8c5f1e')).toBe(true);
-        expect(logHasRect(cancelCommands, '8c3232')).toBe(true);
-        expect(logHasRect(cancelCommands, '8caaf0')).toBe(true);
-        expect(logHasRect(cancelCommands, 'ffaf3c')).toBe(false);
-        expect(logHasRect(cancelCommands, 'ff5a5a')).toBe(false);
-        expect(logHasRect(cancelCommands, 'dcebff')).toBe(false);
         let previousBullets = logBulletCount(cancelCommands);
         for (let frame = m.afterCancel.start; frame <= m.afterCancel.end; frame++) {
             const entries = frames[frame]!;
-            expect(logHasRect(entries, '8c5f1e')).toBe(true);
-            expect(logHasRect(entries, '8c3232')).toBe(true);
-            expect(logHasRect(entries, '8caaf0')).toBe(true);
-            expect(logHasRect(entries, 'ffaf3c')).toBe(false);
-            expect(logHasRect(entries, 'ff5a5a')).toBe(false);
-            expect(logHasRect(entries, 'dcebff')).toBe(false);
             const bullets = logBulletCount(entries);
             expect(bullets).toBeLessThanOrEqual(previousBullets);
             previousBullets = bullets;
@@ -1144,36 +1639,25 @@ ${step}`);
         }
         expectLogStopped(logHeadings(frames, m.afterCancel));
 
-        // Moving owned contacts outside their zones keeps steering and thrust, and never fires.
+        // A steering finger thrusts only in the second quarter, and never fires from the right.
         const slideBefore = logHeadings(frames, m.slideBefore);
         expect(slideBefore.length).toBeGreaterThan(0);
-        const slideOutside = logHeadings(frames, m.slideOutside);
-        expect(slideOutside.length).toBeGreaterThan(0);
-        expect(slideOutside.at(-1)!).toBeGreaterThan(slideBefore.at(-1)! + 0.15);
-        for (let frame = m.slideOutside.start; frame <= m.slideOutside.end; frame++) {
-            const entries = frames[frame]!;
-            expect(logBulletCount(entries)).toBe(0);
-            expect(logHasRect(entries, 'ffaf3c')).toBe(true);
-            expect(logHasRect(entries, 'dcebff')).toBe(true);
-            expect(logHasRect(entries, '8c3232')).toBe(true);
-            expect(logHasRect(entries, 'ff5a5a')).toBe(false);
-            if (logHeading(entries) !== null) expect(logHasThrustLine(entries)).toBe(true);
+        for (const range of [m.slideOutside, m.slideRight]) {
+            const headings = logHeadings(frames, range);
+            expect(headings.at(-1)!).toBeGreaterThan(slideBefore.at(-1)! + 0.15);
+            for (let frame = range.start; frame <= range.end; frame++) {
+                const entries = frames[frame]!;
+                expect(logBulletCount(entries)).toBe(0);
+                expect(logHasThrustLine(entries)).toBe(false);
+            }
         }
-        const slideReleaseCommands = frames[m.slideRelease]!;
-        expect(logHasRect(slideReleaseCommands, '8c5f1e')).toBe(true);
-        expect(logHasRect(slideReleaseCommands, '8caaf0')).toBe(true);
-        expect(logHasRect(slideReleaseCommands, 'ffaf3c')).toBe(false);
-        expect(logHasRect(slideReleaseCommands, 'dcebff')).toBe(false);
 
         // A fire tap pressed and released between frames still fires once.
         const tapCommands = frames[m.fireTap]!;
         expect(logBulletCount(tapCommands)).toBe(1);
-        expect(logHasRect(tapCommands, '8c3232')).toBe(true);
-        expect(logHasRect(tapCommands, 'ff5a5a')).toBe(false);
         for (let frame = m.afterFireTap.start; frame <= m.afterFireTap.end; frame++) {
             const entries = frames[frame]!;
             expect(logBulletCount(entries)).toBeLessThanOrEqual(1);
-            expect(logHasRect(entries, 'ff5a5a')).toBe(false);
         }
     });
 

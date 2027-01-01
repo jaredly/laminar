@@ -114,6 +114,9 @@ const CATEGORY_IDS: Record<AllocationCategory, string> = {
 const categoryCounter = (category: AllocationCategory, metric: string) =>
     `cost_${CATEGORY_IDS[category]}_${metric}`;
 const categoryWrapper = (category: AllocationCategory) => `cost_allocate_${CATEGORY_IDS[category]}`;
+const functionCounter = (slot: number, metric: string) => `cost_fn_${slot}_${metric}`;
+const functionWrapper = (slot: number, category: AllocationCategory) =>
+    `cost_allocate_fn_${slot}_${CATEGORY_IDS[category]}`;
 
 const COUNTERS = {
     allocEntries: 'cost_alloc_entries',
@@ -324,10 +327,16 @@ const instrumentCallIndirects = (array: I[], counter: string): I[] => {
  * Rewrites an instruction tree. Avoids double-rewriting nested blocks: `rewriteInstruction`
  * already descends into `then` and `else`, so the outer loop only calls it.
  */
-const rewriteAllocateInFunction = (body: I[], categories: Map<I, AllocationCategory>): void => {
+const rewriteAllocateInFunction = (
+    body: I[],
+    categories: Map<I, AllocationCategory>,
+    functionWrappers?: Map<I, string>,
+): void => {
     const rewriteInstruction = (instruction: I): void => {
         if (isAllocateCall(instruction)) {
-            instruction.immediate = categoryWrapper(categories.get(instruction) ?? 'unclassified');
+            instruction.immediate =
+                functionWrappers?.get(instruction) ??
+                categoryWrapper(categories.get(instruction) ?? 'unclassified');
             return;
         }
         for (const argument of instruction.args) rewriteInstruction(argument);
@@ -337,30 +346,12 @@ const rewriteAllocateInFunction = (body: I[], categories: Map<I, AllocationCateg
     for (const instruction of body) rewriteInstruction(instruction);
 };
 
-const instrumentAllocate = (module: WasmModule): void => {
-    const fn = module.functions.find((candidate) => candidate.name === 'allocate');
-    if (!fn) throw Error('Missing runtime function allocate');
+const instrumentGrowth = (fn: WasmFunction): void => {
     const temp = '__cost_tmp';
     const grow = '__cost_grow';
     fn.locals.push({ name: temp, type: 'i32' }, { name: grow, type: 'i32' });
-    fn.body.unshift(
-        ...incrementOne(COUNTERS.allocEntries),
-        ...addToGlobal(COUNTERS.allocRequested, get('p0'), temp),
-    );
-    const endIndex = fn.body.findIndex(
-        (instruction) => instruction.op === 'local.set' && instruction.immediate === 'end',
-    );
-    if (endIndex < 0) throw Error('allocate has no end assignment');
-    fn.body.splice(
-        endIndex + 1,
-        0,
-        ...addToGlobal(COUNTERS.allocAligned, ins('i32.sub', [get('end'), get('old')]), temp),
-        iff(ins('i32.gt_u', [get('end'), globalGet(COUNTERS.peakHeap)]), [
-            globalSet(COUNTERS.peakHeap, get('end')),
-        ]),
-    );
     const growIndex = fn.body.findIndex((instruction) => containsOp(instruction, 'memory.grow'));
-    if (growIndex < 0) throw Error('allocate has no memory.grow');
+    if (growIndex < 0) throw Error(`${fn.name} has no memory.grow`);
     fn.body.splice(
         growIndex,
         1,
@@ -379,6 +370,32 @@ const instrumentAllocate = (module: WasmModule): void => {
     );
 };
 
+const instrumentAllocate = (module: WasmModule): void => {
+    const fn = module.functions.find((candidate) => candidate.name === 'allocate');
+    if (!fn) throw Error('Missing runtime function allocate');
+    const temp = '__cost_tmp';
+    fn.locals.push({ name: temp, type: 'i32' });
+    fn.body.unshift(
+        ...incrementOne(COUNTERS.allocEntries),
+        ...addToGlobal(COUNTERS.allocRequested, get('p0'), temp),
+    );
+    const endIndex = fn.body.findIndex(
+        (instruction) => instruction.op === 'local.set' && instruction.immediate === 'end',
+    );
+    if (endIndex < 0) throw Error('allocate has no end assignment');
+    fn.body.splice(
+        endIndex + 1,
+        0,
+        ...addToGlobal(COUNTERS.allocAligned, ins('i32.sub', [get('end'), get('old')]), temp),
+        iff(ins('i32.gt_u', [get('end'), globalGet(COUNTERS.peakHeap)]), [
+            globalSet(COUNTERS.peakHeap, get('end')),
+        ]),
+    );
+    instrumentGrowth(fn);
+    const scratch = module.functions.find((candidate) => candidate.name === 'scratch_allocate');
+    if (scratch) instrumentGrowth(scratch);
+};
+
 const categoryWrapperFunction = (category: AllocationCategory): WasmFunction => {
     const fn = func(categoryWrapper(category), 1);
     const temp = '__cost_tmp';
@@ -393,11 +410,23 @@ const categoryWrapperFunction = (category: AllocationCategory): WasmFunction => 
     return fn;
 };
 
+export type FunctionAttribution = { name: string; origin: string };
+export type InstrumentOptions = {
+    /**
+     * Also count allocation sites by the lowered function that contains them. The origin is
+     * carried into the snapshot so attribution does not depend on a module function index.
+     */
+    functions?: readonly FunctionAttribution[];
+};
+
 /**
  * A counted copy of a lowered module. Classification and rewriting happen only on this copy;
  * the input module is cloned and untouched.
  */
-export function instrumentModule(module: WasmModule): WasmModule {
+export function instrumentModule(
+    module: WasmModule,
+    instrumentOptions: InstrumentOptions = {},
+): WasmModule {
     const counted = structuredClone(module);
     const heapInitial = counted.globals.find((global) => global.name === 'heap')?.value;
     if (heapInitial === undefined) throw Error('Module has no heap global');
@@ -423,7 +452,45 @@ export function instrumentModule(module: WasmModule): WasmModule {
 
     const sites = collectSites(counted);
     const categories = classifySites(sites);
-    for (const fn of counted.functions) rewriteAllocateInFunction(fn.body, categories);
+    const functionSlots = new Map(
+        instrumentOptions.functions?.map((entry, slot) => [entry.name, slot]) ?? [],
+    );
+    const functionWrappers = new Map<I, string>();
+    const attributedWrappers: WasmFunction[] = [];
+    if (instrumentOptions.functions) {
+        const used = new Map<string, { slot: number; categories: Set<AllocationCategory> }>();
+        for (const site of sites) {
+            const slot = functionSlots.get(site.fn.name);
+            if (slot === undefined) continue;
+            let entry = used.get(site.fn.name);
+            if (!entry) {
+                entry = { slot, categories: new Set() };
+                used.set(site.fn.name, entry);
+            }
+            const category = categories.get(site.alloc) ?? 'unclassified';
+            entry.categories.add(category);
+            functionWrappers.set(site.alloc, functionWrapper(slot, category));
+        }
+        for (const { slot, categories: usedCategories } of used.values()) {
+            for (const metric of ['entries', 'requested', 'aligned'])
+                addCounterGlobal(counted, functionCounter(slot, metric));
+            for (const category of usedCategories) {
+                const fn = func(functionWrapper(slot, category), 1);
+                const temp = '__cost_tmp';
+                fn.locals = [{ name: temp, type: 'i32' }];
+                const aligned = ins('i32.and', [ins('i32.add', [get('p0'), i32(15)]), i32(-8)]);
+                fn.body = [
+                    ...incrementOne(functionCounter(slot, 'entries')),
+                    ...addToGlobal(functionCounter(slot, 'requested'), get('p0'), temp),
+                    ...addToGlobal(functionCounter(slot, 'aligned'), aligned, temp),
+                    call(categoryWrapper(category), get('p0')),
+                ];
+                attributedWrappers.push(fn);
+            }
+        }
+    }
+    for (const fn of counted.functions)
+        rewriteAllocateInFunction(fn.body, categories, functionWrappers);
 
     instrumentAllocate(counted);
     instrumentFunctionEntry(counted, 'lens_get', COUNTERS.lensGet, COUNTERS.overflow, true);
@@ -440,12 +507,14 @@ export function instrumentModule(module: WasmModule): WasmModule {
     }
     for (const category of ALLOCATION_CATEGORIES)
         counted.functions.push(categoryWrapperFunction(category));
+    counted.functions.push(...attributedWrappers);
     return counted;
 }
 
 // ---- Cost snapshot -----------------------------------------------------------------------
 
 export type CategoryBytes = { entries: number; requestedBytes: number; alignedBytes: number };
+export type FunctionCost = CategoryBytes & { origin: string };
 export type CostSnapshot = {
     allocations: {
         entries: number;
@@ -465,16 +534,21 @@ export type CostSnapshot = {
         finalMemoryBytes: number;
         finalMemoryPages: number;
     };
+    /** Present when the module exposes the private bridge scratch globals. */
+    scratch?: { capacityBytes: number; highWaterBytes: number };
     lensOps: { get: number; set: number; finish: number };
     dynamicCalls: { wrapper: number; restoration: number; disposer: number };
     overflow: boolean;
     reconciled: boolean;
+    /** Present when instrumentation attributed allocation sites by lowered function. */
+    functions?: FunctionCost[];
 };
 
-const readCostCounters = (
+export const readCostCounters = (
     instance: WebAssembly.Instance,
     startOffset: number,
     module: WasmModule,
+    functions?: readonly FunctionAttribution[],
 ): CostSnapshot => {
     const exports = instance.exports as Record<string, unknown>;
     let overflow = false;
@@ -519,6 +593,36 @@ const readCostCounters = (
     const memory = exports.memory as WebAssembly.Memory;
     const finalMemoryBytes = memory.buffer.byteLength;
     const finalMemoryPages = finalMemoryBytes / 65536;
+    const scratchCapacity = exports.scratch_capacity as WebAssembly.Global | undefined;
+    const scratchHighWater = exports.scratch_high_water as WebAssembly.Global | undefined;
+    const scratch =
+        scratchCapacity && scratchHighWater
+            ? {
+                  capacityBytes: Number(scratchCapacity.value) >>> 0,
+                  highWaterBytes: Number(scratchHighWater.value) >>> 0,
+              }
+            : undefined;
+    let attributed: FunctionCost[] | undefined;
+    if (functions) {
+        attributed = [];
+        for (const [slot, entry] of functions.entries()) {
+            const counter = functionCounter(slot, 'entries');
+            if (!exports[counter]) continue;
+            const bucket = {
+                entries: read(counter),
+                requestedBytes: read(functionCounter(slot, 'requested')),
+                alignedBytes: read(functionCounter(slot, 'aligned')),
+            };
+            if (bucket.entries || bucket.requestedBytes || bucket.alignedBytes)
+                attributed.push({ origin: entry.origin, ...bucket });
+        }
+        attributed.sort(
+            (a, b) =>
+                b.alignedBytes - a.alignedBytes ||
+                b.entries - a.entries ||
+                a.origin.localeCompare(b.origin),
+        );
+    }
     return {
         allocations: { entries, requestedBytes, alignedBytes, byCategory, external },
         heap: {
@@ -532,6 +636,7 @@ const readCostCounters = (
             finalMemoryBytes,
             finalMemoryPages,
         },
+        ...(scratch ? { scratch } : {}),
         lensOps: {
             get: read(COUNTERS.lensGet),
             set: read(COUNTERS.lensSet),
@@ -548,6 +653,7 @@ const readCostCounters = (
             siteRequested + external.requestedBytes === requestedBytes &&
             siteAligned + external.alignedBytes === alignedBytes &&
             module.memory.min + growthPages <= finalMemoryPages,
+        ...(attributed ? { functions: attributed } : {}),
     };
 };
 
@@ -604,10 +710,13 @@ const runtimeFunctionNames = new Set([
     'make_union',
     'drop_value',
     'reborrow_target',
+    'relocate_scratch',
+    'scratch_reset',
+    'scratch_allocate',
 ]);
 
 const codeCategory = (name: string): CodeCategory => {
-    if (/^code\d+$/.test(name)) return 'generated';
+    if (/^code\d+(?:_direct)?$/.test(name)) return 'generated';
     if (/^code\d+_build$/.test(name)) return 'constantBuild';
     if (/^wrapper\d+$/.test(name)) return 'wrapper';
     if (/^print\d+$/.test(name)) return 'printer';
@@ -997,23 +1106,25 @@ const prepareWorkload = (workload: Workload): WorkloadBuild => {
     try {
         const benchRoot = join(repoRoot, 'bench/algorithms');
         const platformRoot = join(benchRoot, 'platform');
-        const text = (name: string) => readFileSync(join(platformRoot, name), 'utf8');
+        // Source line endings and paths must not change the captured baseline.
+        const readText = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+        const text = (name: string) => readText(join(platformRoot, name));
         const source = checkedEntry(
-            readFileSync(join(benchRoot, 'laminar/io.lm'), 'utf8') +
+            readText(join(benchRoot, 'laminar/io.lm')) +
                 '\n' +
-                readFileSync(join(benchRoot, `laminar/${workload}.lm`), 'utf8'),
+                readText(join(benchRoot, `laminar/${workload}.lm`)),
         );
         // The order of the compiled functions follows the module paths, so the paths that the compiler
         // sees must not depend on where the repository is checked out.
         const virtualRoot = '/laminar/bench/algorithms';
-        const virtualPlatform = join(virtualRoot, 'platform');
-        const contractPath = join(virtualPlatform, 'platform.lm');
-        const configPath = join(virtualPlatform, 'platform.json');
-        const applicationPath = join(virtualRoot, 'laminar', `${workload}.lm`);
+        const virtualPlatform = `${virtualRoot}/platform`;
+        const contractPath = `${virtualPlatform}/platform.lm`;
+        const configPath = `${virtualPlatform}/platform.json`;
+        const applicationPath = `${virtualRoot}/laminar/${workload}.lm`;
         const host = new MemoryModuleHost({
             [contractPath]: text('platform.lm'),
             [configPath]: text('platform.json'),
-            [join(virtualPlatform, 'Console.lm')]: text('Console.lm'),
+            [`${virtualPlatform}/Console.lm`]: text('Console.lm'),
         });
         const compileStart = performance.now();
         const project = preparePlatformProject({

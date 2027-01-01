@@ -1,4 +1,11 @@
-import { wasmRecordSize } from '../layout.ts';
+import {
+    lensDescriptor,
+    loadField,
+    unionBox,
+    wasmRecordSize,
+    wasmScalarSize,
+    type FieldAccess,
+} from '../layout.ts';
 import {
     call,
     get,
@@ -57,16 +64,24 @@ export class Builder {
         this.emit(set(name, value));
         return get(name);
     }
+    /** A point that `rollback` can restore if an attempted lowering proves unsupported. */
+    checkpoint(): { readonly body: number; readonly locals: number } {
+        return { body: this.body.length, locals: this.fn.locals.length };
+    }
+    rollback(point: { readonly body: number; readonly locals: number }): void {
+        this.body.length = point.body;
+        this.fn.locals.length = point.locals;
+    }
     alloc(size: number): I {
         return this.save(call('allocate', i32(Math.max(size, 8))));
     }
     words(values: I[]): I {
-        const p = this.alloc(wasmRecordSize(values.length));
+        const p = this.alloc(wasmRecordSize(values.length * 4));
         values.forEach((v, n) => this.emit(store(p, v, n * 4)));
         return p;
     }
     scalar(value: I, type: ValueType): I {
-        const p = this.alloc(8);
+        const p = this.alloc(wasmScalarSize);
         this.emit(ins(`${type}.store`, [p, value]));
         return p;
     }
@@ -80,16 +95,28 @@ export class Builder {
         this.disposerHeader(pointer, disposer);
         return pointer;
     }
-    /** Construct a descriptor other than a transparent borrow; use `reborrow` for kind 5. */
-    lens(kind: 0 | 1 | 2 | 3 | 4 | 6, target: I, n = 0, callback: I | number = 0, env = i32(0)): I {
-        return this.words([
-            i32(kind),
-            target,
-            i32(n),
-            typeof callback === 'number' ? i32(callback) : callback,
-            env,
-            i32(0),
-        ]);
+    /** Construct a lens descriptor using the physical descriptor offsets from `layout.ts`. */
+    lens(
+        kind: 0 | 1 | 2 | 3 | 4 | 5 | 6,
+        target: I,
+        n = 0,
+        callback: I | number = 0,
+        context: I | number = 0,
+    ): I {
+        const p = this.alloc(lensDescriptor.size);
+        const values: [number, I][] = [
+            [lensDescriptor.fields.kind, i32(kind)],
+            [lensDescriptor.fields.target, target],
+            [lensDescriptor.fields.index, i32(n)],
+            [
+                lensDescriptor.fields.callback,
+                typeof callback === 'number' ? i32(callback) : callback,
+            ],
+            [lensDescriptor.fields.context, typeof context === 'number' ? i32(context) : context],
+            [lensDescriptor.fields.done, i32(0)],
+        ];
+        for (const [offset, value] of values) this.emit(store(p, value, offset));
+        return p;
     }
     /**
      * A fresh transparent borrow of `target` (kind 5, no callback, its own finished flag).
@@ -107,29 +134,17 @@ export class Builder {
      * arena keeps the target alive for the whole execution.
      */
     reborrow(target: I): I {
-        return this.words([
-            i32(transparentLensKind),
-            call(reborrowTargetName, target),
-            i32(0),
-            i32(0),
-            i32(0),
-            i32(0),
-        ]);
+        return this.lens(transparentLensKind, call(reborrowTargetName, target));
     }
     own(value: I): I {
         return this.lens(0, this.words([value]));
     }
-    project(lens: I, n: number): I {
-        return this.lens(2, lens, n);
+    project(lens: I, n: number, context = 0): I {
+        return this.lens(2, lens, n, 0, context);
     }
     finish(lens: I): void {
         this.emit(drop(call('lens_finish', lens)));
     }
-}
-
-/** A vector value: pointer to the element buffer, length and capacity. */
-export function vectorHeader(b: Builder, data: I, length: I, capacity: I = length): I {
-    return b.words([data, length, capacity]);
 }
 
 /** `block end { loop label { body } }`: `br end` leaves the loop, and `br label` runs it again. */
@@ -162,16 +177,25 @@ export function each(b: Builder, count: I, emit: (index: I) => void): void {
  * reference. It is a plain loop, never a recursive call, so stack use is independent of the
  * list's length.
  */
-export function eachCons(b: Builder, cons: number, head: I, emit: (pair: I) => void): void {
+export function eachCons(
+    b: Builder,
+    cons: number,
+    head: I,
+    headField: FieldAccess,
+    tailField: FieldAccess,
+    emit: (pair: I, headField: FieldAccess, tailField: FieldAccess) => void,
+): void {
     const node = b.local(),
         pair = b.local(),
         label = `chain${b.fn.locals.length}`;
     b.emit(set(node, head));
     const body = b.into(() => {
-        b.emit(ins('br_if', [op('i32.ne', load(get(node)), i32(cons))], label + 'end'));
-        b.emit(set(pair, load(get(node), 4)));
-        emit(get(pair));
-        b.emit(set(node, load(get(pair), 4)));
+        b.emit(
+            ins('br_if', [op('i32.ne', load(get(node), unionBox.tag), i32(cons))], label + 'end'),
+        );
+        b.emit(set(pair, load(get(node), unionBox.payload)));
+        emit(get(pair), headField, tailField);
+        b.emit(set(node, loadField(tailField, get(pair))));
         b.emit(ins('br', [], label));
     });
     blockLoop(b, label + 'end', label, body);

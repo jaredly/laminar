@@ -19,16 +19,16 @@ fn main() {
 
 ## Modules
 
-| Module | Operation | Effects | Checked errors |
-| --- | --- | --- | --- |
-| `Console` | `print :: (String) -> ()` | `Stdout` | `IoError` |
-| | `write :: (String) -> ()` | `Stdout` | `IoError` |
-| | `getInput :: (String) -> String` | `Stdout`, `Stdin` | `IoError` |
-| | `waitKey :: (Int) -> String` | `Stdout`, `Stdin` | `IoError` |
-| `File` | `readBytes :: (String) -> Vector(U8)` | `Read` | `IoError` |
-| | `writeFile :: (String, Vector(Int)) -> ()` | `Write` | `IoError`, `InvalidByte` |
-| | `writeBytes :: (String, Vector(U8)) -> ()` | `Write` | `IoError` |
-| `Random` | `below :: (Int) -> Int` | `Draw` | `InvalidRandomBound` |
+| Module    | Operation                                  | Effects           | Checked errors           |
+| --------- | ------------------------------------------ | ----------------- | ------------------------ |
+| `Console` | `print :: (String) -> ()`                  | `Stdout`          | `IoError`                |
+|           | `write :: (String) -> ()`                  | `Stdout`          | `IoError`                |
+|           | `getInput :: (String) -> String`           | `Stdout`, `Stdin` | `IoError`                |
+|           | `waitKey :: (Int) -> String`               | `Stdout`, `Stdin` | `IoError`                |
+| `File`    | `readBytes :: (String) -> Vector(U8)`      | `Read`            | `IoError`                |
+|           | `writeFile :: (String, Vector(Int)) -> ()` | `Write`           | `IoError`, `InvalidByte` |
+|           | `writeBytes :: (String, Vector(U8)) -> ()` | `Write`           | `IoError`                |
+| `Random`  | `below :: (Int) -> Int`                    | `Draw`            | `InvalidRandomBound`     |
 
 The semantics are the former builtins', unchanged:
 

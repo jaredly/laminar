@@ -1554,3 +1554,36 @@ try { run(fn () { 5 }, false) } catch { Mine -> 1 }`;
         expect(evaluate(lowered(source))).toBe(5);
     });
 });
+
+describe('a recursive call of an unannotated lens parameter', () => {
+    const self = 'fn go(mut ~pool) { if pool.i < pool.count { pool.i = pool.i + 1\n go(~pool) } }';
+    const mutual = `
+        fn go(mut ~pool) { if pool.i < pool.count { pool.i = pool.i + 1\n other(~pool) } }
+        fn other(mut ~pool) { go(~pool) }
+    `;
+    const entry = '{ let mut p = {i: 0, count: 3}\n go(~p)\n p.i }';
+
+    for (const [name, functions] of Object.entries({ self, mutual }))
+        it(`checks and runs: ${name}`, async () => {
+            await expectRun('reference', `${entry}\n${functions}`, { expected: 3 });
+        });
+
+    it('says to annotate the parameter for a nominal record, in an impl member', () => {
+        const source = `
+            type Pool = {i: Int, count: Int}
+            impl Pool { ${self} }
+            fn main() { let mut p = Pool.{i: 0, count: 3}\n Pool.go(~p) }
+        `;
+        let error: unknown;
+        try {
+            checkSource(source);
+        } catch (e) {
+            error = e;
+        }
+        expect(error).toBeInstanceOf(CompileError);
+        const [found] = (error as CompileError).diagnostics;
+        expect(found!.code).toBe('type-mismatch');
+        expect(found!.primary).toBeDefined();
+        expect(found!.help?.join()).toContain('annotate parameter 1 of `Pool.go`');
+    });
+});

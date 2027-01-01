@@ -9,8 +9,20 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { HotVersion } from './backend/hot.ts';
-import { detectTarget, detectTsBrowserTarget, detectTsTarget } from './backend/host.ts';
-import { wasmTarget, type TargetConfig } from './backend/target.ts';
+import {
+    detectAndroidTarget,
+    detectTarget,
+    detectTsBrowserTarget,
+    detectTsTarget,
+} from './backend/host.ts';
+import { androidTarget, wasmTarget, type TargetConfig } from './backend/target.ts';
+import {
+    ANDROID_ABI_TRIPLES,
+    androidIconStagePath,
+    androidRecipeMetadata,
+    loadAndroidAppConfig,
+    type ResolvedAndroidApp,
+} from './backends/c/android-config.ts';
 import {
     assembleArtifact,
     canonicalJson,
@@ -20,22 +32,26 @@ import {
     memoryInputMaterializer,
     runArtifact,
     validateAssemblyDeclaration,
+    validateBoundary,
     writeEmittedArtifact,
     type AssemblyFile,
     type AssemblyResult,
     isBrowserProfile,
+    isCAssemblySection,
     isDirectWasmProfile,
     isReferenceAbi,
     type BoundaryProfile,
     type CachePolicy,
     type EmittedBoundary,
+    type EmittedFile,
     type ToolchainResolver,
     type ValidatedAssemblySection,
     type ValidatedBoundary,
 } from './boundary/index.ts';
 import { collectFile, collectTree, type InputMaterializer } from './boundary/assemble/index.ts';
-import { isGeneratedPath, joinRelative } from './boundary/assemble/path.ts';
-import type { ReusedTsOperations } from './boundary/emit/types.ts';
+import { isGeneratedPath, joinRelative, parentDir } from './boundary/assemble/path.ts';
+import { binaryFile, textFile } from './boundary/emit/files.ts';
+import type { AssemblyRecipe, ReusedTsOperations } from './boundary/emit/types.ts';
 import {
     defaultAssemblyDrivers,
     defaultBoundaryTargets,
@@ -175,6 +191,8 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
          * and imports go through `moduleHost`.
          */
         reads?: ReadObserver;
+        /** Overrides the package entry source text when checking an entry fragment. */
+        entryText?: string;
     };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -294,7 +312,7 @@ export function deriveAssemblyFiles(
             files.push({ path, bytes: file.file.bytes });
         }
     };
-    if (section.profile === 'c-native') {
+    if (isCAssemblySection(section)) {
         const c = section.section;
         for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
         for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
@@ -331,6 +349,18 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     reusedTsOperations: readonly ReusedTsOperations[];
     /** Fingerprints of every package input not otherwise visible in the generated code. */
     fingerprints: readonly { id: string; fingerprint: string }[];
+    /** Resolved `android.json` metadata for `c-android` applications. */
+    androidApp?: ResolvedAndroidApp;
+};
+
+/** A checked platform application with no assembly host files read or derived. */
+export type CheckedPlatformProject = ReturnType<typeof preparePlatformProject> & {
+    root: SourceUnit;
+    /** Offset in `root.text` where platform-appended text (link source, prompt) begins. */
+    linkStart: number;
+    packageRoot: string;
+    profile: BoundaryProfile;
+    product: 'executable' | 'embedded';
 };
 
 function requiredStringArgument(
@@ -347,28 +377,17 @@ function requiredStringArgument(
     return value;
 }
 
-/**
- * Check a platform application and everything it needs to assemble. The adapter is
- * selected before the target is resolved, so an unsupported selection fails before any tool runs.
- *
- * Preparation writes nothing. When `writeGeneratedSources` is not `false`, the returned project
- * records `generatedSourceRoot`, the package directory that `emitArtifact` and `buildArtifact`
- * mirror generated host files into.
- *
- * @returns A `PreparedPlatformProject` with the checked/lowered project, the linked `root` and
- *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`, assembly
- *   `files`, and cache `fingerprints`. There is no `.ok` flag: a failure throws instead.
- * @throws {TypeError} When `request` is not an object or a required string field (`file`,
- *   `text`, `sourceId`, `target`) is missing or not a string.
- * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
- *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes), check errors
- *   (the first diagnostic's stage and code), or an invalid assembly declaration
- *   (`stage: 'build'`, code `assembly/invalid-declaration`).
- * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
- *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
- *   escapes when `file` cannot be resolved.
- */
-export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
+type PreparedPlatformSource = {
+    prepared: ReturnType<typeof preparePlatformProject>;
+    root: SourceUnit;
+    linkStart: number;
+    packageRoot: string;
+    /** Derive and capture the assembly host files and cache inputs for a full preparation. */
+    assemble: () => PreparedPlatformProject;
+};
+
+/** Select, check and lower a platform application, without touching its assembly host files. */
+function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatformSource {
     const input: unknown = request;
     if (input === null || typeof input !== 'object')
         throw new TypeError('prepareProject: request must be an object');
@@ -403,28 +422,45 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             onTypeErrors: request.onTypeErrors,
             session: request.session,
         });
-        return attachAssembly(
+        return {
             prepared,
-            prepared.root,
-            prepared.packageRoot,
-            prepared.packageContents,
-            undefined,
-            memoryInputMaterializer({ files: defaultPlatformHostFiles }),
-            prepared.linkStart,
-        );
+            root: prepared.root,
+            linkStart: prepared.linkStart,
+            packageRoot: prepared.packageRoot,
+            assemble: () =>
+                attachAssembly(
+                    prepared,
+                    prepared.root,
+                    prepared.packageRoot,
+                    prepared.packageContents,
+                    undefined,
+                    memoryInputMaterializer({ files: defaultPlatformHostFiles }),
+                    prepared.linkStart,
+                ),
+        };
     }
     const { reads } = request;
     const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
         application,
         reads && observedFiles(reads),
         request.session?.parse,
+        request.entryText,
     );
     const profile = profileForTarget(targetName);
     // Adapter availability is decided here, before any target probing or tool invocation.
     const adapter = selectPlatformAdapter(configured, config, profile);
     const entries = adapter.entries ?? configured.entries;
-    const { link, root, linkStart } = linkSource(entries);
-    const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
+    const { link, root, linkStart, sourceOrigins } = linkSource(entries);
+    // Packaging metadata is read before target selection so an explicit ABI selects its triple.
+    const androidApp = profile === 'c-android' ? loadAndroidAppConfig(application.path) : undefined;
+    const requestedTarget =
+        request.resolveTarget?.(profile) ?? resolveProfileTarget(profile, androidApp);
+    const target =
+        androidApp &&
+        requestedTarget.runtime === 'android' &&
+        requestedTarget.triple !== androidApp.triple
+            ? androidTarget(requestedTarget.toolchain.version, { triple: androidApp.triple })
+            : requestedTarget;
     const prepared = preparePlatformProject({
         root,
         contract,
@@ -441,27 +477,98 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         session: request.session,
         linkedModules: configured.linkImports,
         linkStart,
+        sourceOrigins,
     });
-
-    // Another package counts in full, including the modules nothing lists. Reused host modules
-    // are captured separately by attachAssembly.
-    const dependencies = prepared.packages.all
-        .filter((one) => one !== prepared.packages.selected)
-        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules, reads));
-    return attachAssembly(
+    return {
         prepared,
         root,
-        packageRoot,
-        {
-            ...packageContents(packageRoot, contract, config, configured.modules ?? [], reads),
-            link,
-            ...(dependencies.length ? { dependencies } : {}),
-        },
-        request.writeGeneratedSources === false ? undefined : packageRoot,
-        reads && observedMaterializer(packageRoot, reads),
         linkStart,
-        reads,
-    );
+        packageRoot,
+        assemble: () => {
+            // Another package counts in full, including the modules nothing lists. Reused host
+            // modules are captured separately by attachAssembly.
+            const dependencies = prepared.packages.all
+                .filter((one) => one !== prepared.packages.selected)
+                .map((one) =>
+                    packageContents(one.root, one.contract!, one.config!, one.modules, reads),
+                );
+            return attachAssembly(
+                prepared,
+                root,
+                packageRoot,
+                {
+                    ...packageContents(
+                        packageRoot,
+                        contract,
+                        config,
+                        configured.modules ?? [],
+                        reads,
+                    ),
+                    link,
+                    ...(dependencies.length ? { dependencies } : {}),
+                },
+                request.writeGeneratedSources === false ? undefined : packageRoot,
+                reads && observedMaterializer(packageRoot, reads),
+                linkStart,
+                reads,
+                androidApp,
+            );
+        },
+    };
+}
+
+/**
+ * Check a platform application, its contract, adapter selection and profile-dependent source and
+ * boundary rules without reading or deriving assembly host files.
+ *
+ * @returns A `CheckedPlatformProject` with the checked/lowered project, the linked `root` and
+ *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`. There is no
+ *   `.ok` flag: a failure throws instead.
+ * @throws {TypeError} When `request` is not an object or a required string field (`file`,
+ *   `text`, `sourceId`, `target`) is missing or not a string.
+ * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
+ *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes) or check errors (the
+ *   first diagnostic's stage and code).
+ * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
+ *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
+ *   escapes when `file` cannot be resolved.
+ */
+export function checkProject(request: PlatformProjectRequest): CheckedPlatformProject {
+    const source = preparePlatformSource(request);
+    const { adapter } = source.prepared;
+    return {
+        ...source.prepared,
+        root: source.root,
+        linkStart: source.linkStart,
+        packageRoot: source.packageRoot,
+        profile: adapter.profile,
+        product: adapter.product ?? defaultProduct(adapter.profile),
+    };
+}
+
+/**
+ * Check a platform application and everything it needs to assemble. The adapter is
+ * selected before the target is resolved, so an unsupported selection fails before any tool runs.
+ *
+ * Preparation writes nothing. When `writeGeneratedSources` is not `false`, the returned project
+ * records `generatedSourceRoot`, the package directory that `emitArtifact` and `buildArtifact`
+ * mirror generated host files into.
+ *
+ * @returns A `PreparedPlatformProject` with the checked/lowered project, the linked `root` and
+ *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`, assembly
+ *   `files`, and cache `fingerprints`. There is no `.ok` flag: a failure throws instead.
+ * @throws {TypeError} When `request` is not an object or a required string field (`file`,
+ *   `text`, `sourceId`, `target`) is missing or not a string.
+ * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
+ *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes), check errors
+ *   (the first diagnostic's stage and code), or an invalid assembly declaration
+ *   (`stage: 'build'`, code `assembly/invalid-declaration`).
+ * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
+ *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
+ *   escapes when `file` cannot be resolved.
+ */
+export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
+    return preparePlatformSource(request).assemble();
 }
 
 /** What a package contributes to the build key. */
@@ -535,6 +642,7 @@ export function readLocalPlatformApplication(
     application: SourceUnit,
     host: PlatformFiles = platformFiles,
     parse: Parse = parseSource,
+    entryText?: string,
 ) {
     const read = (path: string, what: string): string => {
         try {
@@ -570,10 +678,15 @@ export function readLocalPlatformApplication(
     };
     const configured = loadPlatformConfig(config);
     const linkSource = (entries: readonly string[] | undefined = configured.entries) => {
-        const link = entries?.length
-            ? read(toModulePath(join(packageRoot, platformEntryFile)), 'entry source')
-            : '';
-        return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
+        const entryPath = toModulePath(join(packageRoot, platformEntryFile));
+        const link = entries?.length ? (entryText ?? read(entryPath, 'entry source')) : '';
+        const entrySource = entries?.length
+            ? { id: entryPath, path: entryPath, text: link }
+            : undefined;
+        return {
+            link,
+            ...linkApplication(application, configured, app.alias.text, link, parse, entrySource),
+        };
     };
     return { packageRoot, contract, config, configured, linkSource };
 }
@@ -606,7 +719,10 @@ export function platformApplicationAdapters(
     }
 }
 
-function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
+function resolveProfileTarget(
+    profile: BoundaryProfile,
+    androidApp?: ResolvedAndroidApp,
+): TargetConfig {
     switch (profile) {
         case 'ts-node':
             return detectTsTarget();
@@ -614,6 +730,8 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
             return detectTsBrowserTarget();
         case 'c-native':
             return detectTarget('native');
+        case 'c-android':
+            return detectAndroidTarget(androidApp?.triple);
         case 'go-native':
             return detectTarget('go');
         case 'wasm-direct-node':
@@ -652,6 +770,9 @@ export function defaultAssemblyDeclaration(input: {
     switch (profile) {
         case 'c-native':
             defaults.sources = ['host/c/main.c'];
+            break;
+        case 'c-android':
+            defaults.sources = ['host/android/main.c'];
             break;
         case 'go-native':
             defaults.module = 'host/go';
@@ -722,6 +843,7 @@ function attachAssembly(
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
     reads?: ReadObserver,
+    androidApp?: ResolvedAndroidApp,
 ): PreparedPlatformProject {
     const { adapter } = prepared;
     const { profile } = adapter;
@@ -804,6 +926,7 @@ function attachAssembly(
         files,
         reusedTsOperations,
         fingerprints,
+        ...(androidApp ? { androidApp } : {}),
     };
 }
 
@@ -889,11 +1012,55 @@ export function validateProject(
     return validated.value;
 }
 
-export function emitProject(
+function validateProjectForTarget(
+    project: PreparedPlatformProject,
+    target: TargetConfig,
+): ValidatedBoundary {
+    const validated = validateBoundary(project.program, { ...project.spec, target });
+    if (!validated.ok)
+        throw new CompileError(
+            'build',
+            'boundary',
+            validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
+        );
+    return validated.value;
+}
+
+/** Rebuild an emission after adding metadata-only files or combining ABI emissions. */
+function rebuildEmission(
+    emitted: EmittedBoundary,
+    filesWithoutRecipe: readonly EmittedFile[],
+    recipe: AssemblyRecipe,
+): EmittedBoundary {
+    const generated = filesWithoutRecipe
+        .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
+        .map((file) => ({ path: file.path, role: file.role, sha256: file.sha256 }));
+    const nextRecipe = { ...recipe, generated } as AssemblyRecipe;
+    const files: EmittedFile[] = [
+        ...filesWithoutRecipe.filter((file) => file.path !== 'build/recipe.json'),
+        textFile('build/recipe.json', 'recipe', JSON.stringify(nextRecipe, null, 2) + '\n'),
+    ];
+    const inventory = files.map((file) => ({
+        path: file.path,
+        role: file.role,
+        sha256: file.sha256,
+        bytes: file.bytes.length,
+    }));
+    return { ...emitted, files, inventory, recipe: nextRecipe };
+}
+
+function androidIconEmissionFile(project: PreparedPlatformProject): EmittedFile | undefined {
+    const icon = project.androidApp?.icon;
+    if (icon === undefined) return undefined;
+    const path = join(dirname(project.root.path), ...icon.replaceAll('\\', '/').split('/'));
+    return binaryFile(androidIconStagePath(icon), 'source', readFileSync(path));
+}
+
+function emitProjectWithOptions(
     project: PreparedPlatformProject,
     options: { optimize?: boolean; debug?: boolean; hot?: HotVersion } = {},
 ): EmittedBoundary {
-    return emitBoundary(validateProject(project), defaultBoundaryTargets, {
+    const emitOptions = {
         optimization: { optimize: options.optimize ?? false },
         ...(options.debug ? { debug: true } : {}),
         optimizationMemo: project.moduleOptions.optimization,
@@ -903,7 +1070,75 @@ export function emitProject(
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
         reusedTsOperations: project.reusedTsOperations,
         hostInterpreterSource,
-    });
+        ...(project.androidApp
+            ? {
+                  androidAppName: project.androidApp.name,
+                  androidApp: androidRecipeMetadata(project.androidApp),
+              }
+            : {}),
+    };
+    if (
+        project.profile === 'c-android' &&
+        project.androidApp &&
+        project.androidApp.abis.length > 1
+    ) {
+        const app = project.androidApp;
+        const primary = validateProject(project);
+        const appMeta = androidRecipeMetadata(app);
+        const variants = app.abis.map((abi) => {
+            const triple = ANDROID_ABI_TRIPLES[abi];
+            const target =
+                abi === app.abi
+                    ? primary.target
+                    : androidTarget(primary.target.toolchain.version, { triple });
+            const validated = abi === app.abi ? primary : validateProjectForTarget(project, target);
+            const emitted = emitBoundary(validated, defaultBoundaryTargets, {
+                ...emitOptions,
+                androidAppName: app.name,
+                androidApp: appMeta,
+                androidGeneratedSubdirectory: abi,
+            });
+            if (emitted.recipe.profile !== 'c-android')
+                throw Error('expected a c-android recipe for a multi-ABI Android build');
+            return { abi, emitted, recipe: emitted.recipe };
+        });
+        const primaryVariant = variants[0]!;
+        const abiTargets = variants.map(({ abi, emitted, recipe }) => ({
+            abi,
+            triple: emitted.target.triple,
+            targetKey: emitted.targetKey,
+            abiFingerprint: emitted.abiFingerprint,
+            loweringFingerprint: emitted.loweringFingerprint,
+            bindings: recipe.bindings,
+            generatedDirectory: parentDir(recipe.bindings),
+            sources: [...recipe.sources],
+            sourceRoots: [...recipe.sourceRoots],
+            includeRoots: [...recipe.includeRoots],
+        }));
+        const files: EmittedFile[] = [];
+        for (const { emitted } of variants)
+            for (const file of emitted.files)
+                if (file.path !== 'build/recipe.json') files.push(file);
+        const icon = androidIconEmissionFile(project);
+        if (icon) files.push(icon);
+        return rebuildEmission(primaryVariant.emitted, files, {
+            ...primaryVariant.recipe,
+            abiTargets,
+        });
+    }
+    const emitted = emitBoundary(validateProject(project), defaultBoundaryTargets, emitOptions);
+    if (project.profile !== 'c-android') return emitted;
+    const icon = androidIconEmissionFile(project);
+    if (!icon) return emitted;
+    const files = [...emitted.files.filter((file) => file.path !== 'build/recipe.json'), icon];
+    return rebuildEmission(emitted, files, emitted.recipe);
+}
+
+export function emitProject(
+    project: PreparedPlatformProject,
+    options: { optimize?: boolean; debug?: boolean; hot?: HotVersion } = {},
+): EmittedBoundary {
+    return emitProjectWithOptions(project, options);
 }
 
 /** Mirror the generated files a host imports into the authored package source tree. */
@@ -951,6 +1186,8 @@ export type PlatformArtifactOptions = {
     hot?: HotVersion;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
+    /** Explicit environment for toolchain probing and foreign tools (defaults to process.env). */
+    environment?: NodeJS.ProcessEnv;
     /** Command that prepares missing dependencies for this application, for diagnostics. */
     prepareCommand?: string;
 };
@@ -1011,6 +1248,7 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
             resolver: options.resolver ?? cachingToolchainResolver,
             optimization: options.optimize ? 2 : 0,
             cache: options.cache ?? assemblyCachePolicy(),
+            ...(options.environment ? { environment: options.environment } : {}),
             ...(options.prepareCommand ? { prepareCommand: options.prepareCommand } : {}),
         },
         defaultAssemblyDrivers,

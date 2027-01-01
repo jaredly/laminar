@@ -10,6 +10,7 @@ import {
     type SourceLocation,
 } from '../diagnostics.ts';
 import type { SourceRegistry } from '../sources.ts';
+import type { SourceOriginMap } from '../source-origin.ts';
 
 /** The most errors one run reports. */
 const mostErrors = 20;
@@ -23,6 +24,8 @@ export class CompileError extends Error {
     /** How many more were found than are kept. */
     readonly omitted: number;
     readonly sources?: SourceRegistry;
+    /** Origins of composed source text, when a presentation boundary may remap diagnostics. */
+    readonly sourceOrigins?: SourceOriginMap;
     constructor(
         readonly stage: CompileStage,
         readonly code: string,
@@ -33,6 +36,7 @@ export class CompileError extends Error {
             source?: string;
             sources?: SourceRegistry;
             omitted?: number;
+            sourceOrigins?: SourceOriginMap;
             /** The error this one reports, such as a compiler fault or a `BackendDiagnostic`. */
             cause?: unknown;
         } = {},
@@ -43,6 +47,7 @@ export class CompileError extends Error {
         this.source = detail.source;
         this.sources = detail.sources;
         this.omitted = detail.omitted ?? 0;
+        this.sourceOrigins = detail.sourceOrigins;
     }
     /** The error for `diagnostics`, which are about `source` and in its order. */
     static of(source: string, found: readonly Diagnostic[], cause?: unknown): CompileError {

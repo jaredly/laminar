@@ -32,16 +32,27 @@ const numberPredicates: Record<NumberPredicate, (name: string) => boolean> = {
  */
 export const isNumberPredicate = (predicate: Predicate): predicate is NumberPredicate =>
     Object.hasOwn(numberPredicates, predicate);
+export const impliesPredicate = (evidence: Predicate, required: Predicate): boolean =>
+    evidence === required ||
+    (evidence === 'Hashable' &&
+        (required === 'Comparable' || required === 'Copyable' || required === 'Droppable'));
 /** Structural facts stay independent of the public equality capability. */
 export type Nominal = {
     impossible: boolean;
     required: Set<number>;
     equalityImpossible?: boolean;
     equalityRequired?: Set<number>;
+    hashImpossible?: boolean;
+    hashRequired?: Set<number>;
 };
 /** What is known of the nominal types in scope, by name. */
 export type NominalFacts = { get(name: string): Nominal | undefined };
-type NominalIdentity = { name: string; opaque?: boolean; deriveEq?: { loc: number } };
+type NominalIdentity = {
+    name: string;
+    opaque?: boolean;
+    linear?: boolean;
+    deriveEq?: { loc: number };
+};
 type Constructor = { definition: string; type: SemanticType };
 
 // Solver variables have numeric identities; detached IR variables have namespaced strings.
@@ -80,7 +91,7 @@ export function requirements<V>(
             return ownership ? [] : undefined;
         case 'needs':
             // A row a union takes as a parameter; no value of it is ever held.
-            return [];
+            return predicate === 'Hashable' ? undefined : [];
         case 'tuple':
             children = type.items;
             break;
@@ -97,6 +108,7 @@ export function requirements<V>(
             break;
         case 'con': {
             if (type.name === OPENED) {
+                if (predicate === 'Hashable') return undefined;
                 const [whole, held] = type.args as [Shape<V> & { tag: 'con' }, Shape<V>];
                 if (!ownership) children = [whole];
                 else if (held.tag === 'tuple' && !held.items.length) children = [];
@@ -105,7 +117,18 @@ export function requirements<V>(
                 break;
             }
             if (predicate === 'Display') return isScalarType(type.name) ? [] : undefined;
-            if (ownership) {
+            if (predicate === 'Hashable') {
+                if (linear(type.name)) return undefined;
+                if (isScalarType(type.name)) return type.name === 'Float' ? undefined : [];
+                if (type.name === 'List' || type.name === 'Option' || type.name === 'Result') {
+                    children = type.args;
+                    break;
+                }
+                if (isBuiltinTypeName(type.name)) return undefined;
+                const summary = nominal.get(type.name);
+                if (summary?.hashImpossible !== false) return undefined;
+                children = [...summary.hashRequired!].map((index) => type.args[index]!);
+            } else if (ownership) {
                 if (linear(type.name)) return undefined;
                 children = type.name === 'Chan' ? [] : type.args;
             } else {
@@ -132,9 +155,8 @@ export function requirements<V>(
 }
 
 /**
- * Compute two monotone fixed points over the same nominal graph. Structural function
- * containment drives ownership; equality additionally seeds non-opted-in opaque
- * types as unavailable. Recursive parameter obligations can only grow in either pass.
+ * Compute the capability fixed points over the same nominal graph. Recursive
+ * parameter obligations can only grow.
  * Only the types given are solved for. `known` has the finished facts of any other they hold.
  */
 export function comparableUnions(
@@ -166,6 +188,18 @@ export function comparableUnions(
         identities,
         known,
     );
+    const hashFacts = (summary: Nominal | undefined) =>
+        summary && {
+            impossible: summary.hashImpossible ?? true,
+            required: summary.hashRequired ?? new Set<number>(),
+        };
+    const hash = structuralUnions(
+        constructors,
+        new Map([...imported].map(([name, summary]) => [name, hashFacts(summary)!])),
+        identities,
+        (name) => hashFacts(known(name)),
+        'Hashable',
+    );
     return new Map(
         [...structural].map(([name, s]) => [
             name,
@@ -173,6 +207,8 @@ export function comparableUnions(
                 ...s,
                 equalityImpossible: equality.get(name)?.impossible ?? false,
                 equalityRequired: equality.get(name)?.required ?? new Set(),
+                hashImpossible: hash.get(name)?.impossible ?? true,
+                hashRequired: hash.get(name)?.required ?? new Set(),
             },
         ]),
     );
@@ -183,6 +219,7 @@ function structuralUnions(
     imported: ReadonlyMap<string, Nominal>,
     identities: readonly NominalIdentity[],
     known: NominalFacts['get'],
+    predicate: 'Comparable' | 'Hashable' = 'Comparable',
 ): Map<string, Nominal> {
     const unions = new Map<string, Nominal>(
         [...imported].map(([name, summary]) => [
@@ -191,7 +228,10 @@ function structuralUnions(
         ]),
     );
     for (const identity of identities) {
-        if (identity.opaque && !identity.deriveEq)
+        if (
+            (identity.opaque && (!identity.deriveEq || predicate === 'Hashable')) ||
+            (identity.linear && predicate === 'Hashable')
+        )
             unions.set(identity.name, { impossible: true, required: new Set() });
         else if (!unions.has(identity.name))
             unions.set(identity.name, { impossible: false, required: new Set() });
@@ -209,7 +249,14 @@ function structuralUnions(
             unions.set(result.name, { impossible: false, required: new Set() });
         return [{ result, fields: type.args.flatMap((a) => (a.tag === 'plain' ? [a.value] : [])) }];
     });
-    const facts: NominalFacts = { get: (name) => unions.get(name) ?? known(name) };
+    const facts: NominalFacts = {
+        get: (name) => {
+            const summary = unions.get(name) ?? known(name);
+            return summary && predicate === 'Hashable'
+                ? { ...summary, hashImpossible: summary.impossible, hashRequired: summary.required }
+                : summary;
+        },
+    };
     let changed = true;
     while (changed) {
         changed = false;
@@ -217,12 +264,7 @@ function structuralUnions(
             const summary = unions.get(result.name)!;
             if (summary.impossible) continue;
             for (const field of fields) {
-                const needed = requirements<string | number>(
-                    'Comparable',
-                    field,
-                    facts,
-                    () => false,
-                );
+                const needed = requirements<string | number>(predicate, field, facts, () => false);
                 if (!needed) {
                     summary.impossible = changed = true;
                     break;
@@ -270,6 +312,10 @@ export const predicateErrors: Record<Predicate, [string, string]> = {
     Comparable: [
         'not-comparable',
         'Equality requires comparable data; opaque types must opt in with `derive eq`, and functions cannot be compared',
+    ],
+    Hashable: [
+        'not-hashable',
+        'Hashable requires copyable data built from supported scalar and structural types',
     ],
     Droppable: ['linear-unconsumed', 'This function may drop the argument, so it cannot be linear'],
     Copyable: ['dup-linear', 'This function may copy the argument, so it cannot be linear'],

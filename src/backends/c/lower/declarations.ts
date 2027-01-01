@@ -6,6 +6,7 @@ import { stringType, type StringRuntime } from '../strings.ts';
 import { cText } from './code.ts';
 import { counterDeclaration } from './counters.ts';
 import { unsupported } from './layouts.ts';
+import { isTable, tableFields } from './maps.ts';
 import type { CLowering, COptions } from './module.ts';
 import { publishedAliases } from './published.ts';
 
@@ -73,6 +74,15 @@ export function declareTypes(low: CLowering, strings: StringRuntime | undefined)
     for (const l of layouts) declareTypeName(low, l);
     declareFunctionTypes(low);
     for (const l of layouts) declareLayout(low, l);
+    for (const l of layouts) {
+        if (!isTable(l.kind)) continue;
+        const { type } = low.names;
+        const [key, value] = tableFields(low, l.id);
+        low.registry.declareType(
+            type(l.id),
+            cText`struct ${type(l.id)}_slot { bool occupied; uint64_t hash; ${type(key)} key;${value ? cText` ${type(value)} value;` : ''} };`,
+        );
+    }
     declareOutcomes(low);
 }
 
@@ -124,6 +134,11 @@ function declareLayout(low: CLowering, l: ConcreteLayout): void {
         declareType(
             type(l.id),
             cText`struct ${type(l.id)} { ${type(element(l.id))} *elements; size_t length; size_t capacity; };`,
+        );
+    } else if (isTable(l.kind)) {
+        declareType(
+            type(l.id),
+            cText`struct ${type(l.id)} { struct ${type(l.id)}_slot *slots; size_t length; size_t capacity; };`,
         );
     } else if (!isScalarStorage(l.kind)) {
         declareType(

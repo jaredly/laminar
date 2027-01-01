@@ -210,7 +210,7 @@ ordered payload types in the canonical wire fingerprint, so source order never c
 renamed case does. Wire unions are named `lm_u_<sha256>` (C), `LmU_<sha256>` (Go) and `LmU_<sha256>`
 (TypeScript); checked-error rows keep `lm_e_`/`LmE_` and their own, independent numbering.
 
-- **C** (`c-native`). A
+- **C** (`c-native`, `c-android`). A
   tagged struct, `uint32_t tag` plus `union { struct { ... } c<n>; ... } as` where `c<n>` is the case's
   number and fields are `v0`, `v1`, ... A nullary case is `struct { uint8_t reserved; }` (strict C11
   forbids an empty struct). `bindings.h` declares, per union: an enum of `LM_U_<FP>_TAG_<Case>` constants; per

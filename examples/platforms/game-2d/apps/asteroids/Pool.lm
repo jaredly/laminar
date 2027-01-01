@@ -1,0 +1,53 @@
+// A fixed-capacity vector with a count of the live items. Removing one moves the last into its
+// place. `for ~x in ~pool` and `for mut ~x in ~pool` visit the live items.
+//
+// A pass over every item is a `for`. A pass that removes an item and looks at the same index
+// again, or stops at the first match, is a recursion that compiles to a loop. The searches are
+// written out in Asteroid and Boid: they visit thousands of items, and on Wasm a call through a
+// function value allocates.
+type Pool(a) = {items: Vector(a), count: Int}
+
+impl Pool {
+    fn empty() { Pool.{items: [::], count: 0} }
+
+    fn make(room: Int, mut blank) { Pool.{items: Vector.array(room, blank), count: 0} }
+
+    // Does nothing when the pool is full.
+    fn add(mut ~pool: mut ~Pool(a), mut item: a) {
+        let n = pool.count
+        if n < Vector.size(~pool.items) {
+            pool.items[n] = item
+            pool.count = n + 1
+        }
+    }
+
+    fn walk(~pool: ~Pool(a), mut ~env, ~view, visit) {
+        for i in 0..pool.count { visit(~pool.items[i], ~env, ~view) }
+    }
+
+    fn walkMut(mut ~pool: mut ~Pool(a), mut ~env, ~view, visit) {
+        for mut ~item in ~Vector.slice(~pool.items, 0, pool.count) { visit(~item, ~env, ~view) }
+    }
+
+    // Keep the items for which `keep` returns true. `env` is what it may change besides the item.
+    retain :: (mut ~Pool(a), mut ~env, (mut ~a, mut ~env) ={[IndexOutOfBounds({index: Int, length: Int}), ...r]}> Bool) ={[IndexOutOfBounds({index: Int, length: Int}), ...r]}> ()
+    fn retain(mut ~pool: mut ~Pool(a), mut ~env, keep) { retainFrom(~pool, 0, ~env, keep) }
+
+    retainFrom :: (mut ~Pool(a), Int, mut ~env, (mut ~a, mut ~env) ={[IndexOutOfBounds({index: Int, length: Int}), ...r]}> Bool) ={[IndexOutOfBounds({index: Int, length: Int}), ...r]}> ()
+    fn retainFrom(mut ~pool: mut ~Pool(a), i: Int, mut ~env, keep) {
+        if i < pool.count {
+            if keep(~pool.items[i], ~env) {
+                retainFrom(~pool, i + 1, ~env, keep)
+            } else {
+                remove(~pool, i)
+                retainFrom(~pool, i, ~env, keep)
+            }
+        }
+    }
+
+    fn remove(mut ~pool: mut ~Pool(a), i: Int) {
+        let last = pool.count - 1
+        pool.items[i] = !pool.items[last]
+        pool.count = last
+    }
+}

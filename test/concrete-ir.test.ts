@@ -10,6 +10,7 @@ import { BackendDiagnostic } from '../src/backend/target.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { ConcreteLayoutTable } from '../src/concrete-ir/concrete-layouts.ts';
+import { mapLayoutDefinition, setLayoutDefinition } from '../src/concrete-ir/layout-definitions.ts';
 import type {
     ConcreteProgram,
     ConcreteBlock,
@@ -356,6 +357,25 @@ it('keeps concrete native and wasm layouts, wrappers, and ABIs separate', () => 
     expect(a.layouts.some((x) => b.layouts.some((y) => x.id === y.id))).toBe(false);
     expect(a.abis.some((x) => b.abis.some((y) => x.id === y.id))).toBe(false);
     expect(a.wrappers.some((x) => b.wrappers.some((y) => x.id === y.id))).toBe(false);
+});
+
+it('includes hash table key and value storage in the concrete layout identity', () => {
+    const layouts = new ConcreteLayoutTable(target, [mapLayoutDefinition, setLayoutDefinition]);
+    const int = { tag: 'con' as const, name: 'Int', args: [] };
+    const text = { tag: 'con' as const, name: 'String', args: [] };
+    const set = { tag: 'con' as const, name: 'Set', args: [text] };
+    const map = { tag: 'con' as const, name: 'Map', args: [int, set] };
+    const mapId = layouts.data(map);
+    const setId = layouts.data(set);
+    expect(layouts.layouts.get(mapId)?.fields).toEqual([
+        { name: 'key', kind: 'pointer', layout: layouts.data(int) },
+        { name: 'value', kind: 'pointer', layout: setId },
+    ]);
+    expect(layouts.layouts.get(setId)?.fields).toEqual([
+        { name: 'key', kind: 'pointer', layout: layouts.data(text) },
+    ]);
+    expect(layouts.data({ ...map, args: [text, set] })).not.toBe(mapId);
+    expect(layouts.data({ ...map, args: [int, int] })).not.toBe(mapId);
 });
 it('canonicalizes concrete callable keys independently of property order', () => {
     const p = compile('fn apply(mut f, mut x) f(x)\nfn id(mut x) x\napply(id, 1)');

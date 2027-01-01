@@ -23,6 +23,7 @@ import {
     requirements,
     linearUnions,
     isNumberPredicate,
+    impliesPredicate,
     type Predicate,
 } from '../frontend/constraints.ts';
 import {
@@ -703,6 +704,7 @@ export function verifyTypedProgram(
                 ![
                     'Display',
                     'Comparable',
+                    'Hashable',
                     'Copyable',
                     'Droppable',
                     'Numeric',
@@ -1544,7 +1546,9 @@ export function verifyTypedProgram(
                     return (
                         parameter >= 0 &&
                         !u.signature.bounds?.some(
-                            (b) => b.parameter === parameter && b.predicate === predicate,
+                            (b) =>
+                                b.parameter === parameter &&
+                                impliesPredicate(b.predicate, predicate),
                         )
                     );
                 })

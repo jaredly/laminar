@@ -1,0 +1,97 @@
+// Touch controls. Nothing is drawn: the screen itself is the control.
+//   left half   the first finger steers, by how far it has moved up or down since it went down;
+//               while it is in the second quarter of the width, the ship also thrusts
+//   right half  any finger fires
+import pf.Input
+import ./Ship
+import ./Space
+
+type TouchPad = {
+    // The touch that owns each control, or -1.
+    steerId: Int = -1,
+    fireId: Int = -1,
+    steerStartY: Float = 0.0,
+    // Set once a touch has been seen, so the HUD can talk about touch instead of keys.
+    seen: Bool = false,
+}
+
+impl TouchPad {
+    fn thrustLeft(): Float { Space.width() * 0.25 }
+    fn fireLeft(): Float { Space.width() * 0.5 }
+    fn fullTurnDrag(): Float { Space.height() * 0.12 }
+    fn steerDeadZone(): Float { 8.0 }
+
+    fn isDown(input: Input, id: Int): Bool {
+        match input.touchDown(id) {
+            Option.Some(_) -> true
+            Option.None -> false
+        }
+    }
+
+    // The first touch pressed this frame on the given side of the middle, or -1.
+    fn pressedOn(input: Input, right: Bool): Int {
+        let mut found = -1
+        for touch in input.touchesPressed {
+            if found < 0 && (touch.x >= fireLeft()) == right { found = touch.id }
+        }
+        found
+    }
+
+    // Give up every control, as a new game does.
+    fn letGo(mut ~pad: mut ~TouchPad) {
+        pad.steerId = -1
+        pad.fireId = -1
+        pad.steerStartY = 0.0
+    }
+
+    // Free a control whose touch has been released or cancelled.
+    fn release(mut ~id: mut ~Int, input: Input) {
+        if id >= 0 && not isDown(input, id) { id = -1 }
+    }
+
+    fn releaseAll(mut ~pad: mut ~TouchPad, input: Input) {
+        release(~pad.steerId, input)
+        release(~pad.fireId, input)
+    }
+
+    fn steerTurn(dy: Float): Float {
+        let dead = steerDeadZone()
+        let past = Float.max(Float.abs(dy) - dead, 0.0)
+        let turn = Float.min(past / (fullTurnDrag() - dead), 1.0)
+        if dy < 0.0 { 0.0 - turn } else { turn }
+    }
+
+    // Map touch contacts onto the same actions as keyboard and mouse: owners are cleared on release
+    // or cancel, and new touches acquire free actions from the current frame's press list.
+    fn apply(mut ~pad: mut ~TouchPad, input: Input, base: Ship.Controls): Ship.Controls {
+        releaseAll(~pad, input)
+        if pad.steerId < 0 {
+            let id = pressedOn(input, false)
+            match input.touchPressed(id) {
+                Option.Some(touch) -> {
+                    pad.steerId = id
+                    pad.steerStartY = touch.y
+                }
+                Option.None -> ()
+            }
+        }
+        // A tap that is over before the next frame still fires once.
+        let mut tapped = false
+        if pad.fireId < 0 {
+            pad.fireId = pressedOn(input, true)
+            tapped = pad.fireId >= 0
+        }
+        let mut turn = base.turn
+        let mut thrust = base.thrust
+        match input.touchDown(pad.steerId) {
+            Option.Some(touch) -> {
+                turn = Float.max(-1.0, Float.min(turn + steerTurn(touch.y - pad.steerStartY), 1.0))
+                thrust = thrust || (touch.x >= thrustLeft() && touch.x < fireLeft())
+            }
+            Option.None -> ()
+        }
+        let trigger = base.trigger || tapped || isDown(input, pad.fireId)
+        releaseAll(~pad, input)
+        Ship.Controls.{turn: turn, thrust: thrust, trigger: trigger}
+    }
+}

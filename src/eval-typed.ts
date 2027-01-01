@@ -87,6 +87,8 @@ import {
     stringStripPrefix,
 } from './runtime-values.ts';
 import { nativeDefinition, isNative } from './definition-names.ts';
+import { OpenTable } from './open-table.ts';
+import { hashStructural, type StructuralHashValue } from './structural-hash.ts';
 
 const EMPTY = Symbol('empty-place');
 type Variant = { kind: 'variant'; name: string; items: Data[] };
@@ -116,6 +118,8 @@ type NativeValue = {
  * focus of one `slice`, which must be what is there when that focus ends.
  */
 type VectorValue = { kind: 'vector'; items: Data[]; view?: symbol };
+type MapValue = { kind: 'map'; table: OpenTable<Data, Data> };
+type SetValue = { kind: 'set'; table: OpenTable<Data, Data> };
 export type ReferenceValue =
     | number
     /** An `Int` too large for a number to hold exactly; any other is reported as a number. */
@@ -142,6 +146,8 @@ export type Data =
     | FunctionValue
     | NativeValue
     | VectorValue
+    | MapValue
+    | SetValue
     | typeof EMPTY;
 type Lens = {
     kind: 'lens';
@@ -333,6 +339,31 @@ export type ReferenceOptions = {
 
 const nothing = function* (): Run<void> {};
 
+/** Erased runtime values still carry array shape and constructor identity metadata. */
+function hashValue(value: Data): StructuralHashValue {
+    if (Array.isArray(value)) {
+        const kind = lists.has(value) ? 'list' : fieldNames.has(value) ? 'record' : 'tuple';
+        return { kind, items: value.map(hashValue) };
+    }
+    if (
+        value === null ||
+        typeof value === 'bigint' ||
+        typeof value === 'boolean' ||
+        typeof value === 'string'
+    )
+        return value;
+    if (typeof value === 'object') {
+        if (value.kind === 'char' || value.kind === 'word') return value;
+        if (value.kind === 'variant')
+            return {
+                kind: 'variant',
+                name: reportingName(value.name),
+                items: value.items.map(hashValue),
+            };
+    }
+    throw new BackendDiagnostic('reference-runtime', 'Expected a Hashable key');
+}
+
 /** A value as source would write it. */
 const describe = (v: Data): string => {
     const marker = reportedMarker(v);
@@ -347,6 +378,13 @@ const describe = (v: Data): string => {
     }
     if (v && typeof v === 'object') {
         if (v.kind === 'vector') return `[:${all(v.items)}:]`;
+        if (v.kind === 'map')
+            return (
+                'Map([' +
+                [...v.table].map(({ key, value }) => describe([key, value])).join(', ') +
+                '])'
+            );
+        if (v.kind === 'set') return 'Set([' + all([...v.table].map(({ key }) => key)) + '])';
         if (v.kind === 'variant')
             return v.items.length
                 ? `${reportingName(v.name)}(${all(v.items)})`
@@ -797,6 +835,7 @@ function* runTypedProgram(
         if (Array.isArray(v)) v.forEach(dispose);
         else if (v && typeof v === 'object') {
             if (v.kind === 'variant' || v.kind === 'vector') v.items.forEach(dispose);
+            else if (v.kind === 'map' || v.kind === 'set') disposeEntries(v.table);
             else if (v.kind === 'function' && !v.reusable) {
                 if (v.used) return error('Closure disposed or invoked twice');
                 if (v.lenses.size) return error('Dropped a closure that holds an owned lens');
@@ -805,6 +844,12 @@ function* runTypedProgram(
                 v.captures.clear();
                 options.onDisposeClosure?.();
             }
+        }
+    };
+    const disposeEntries = (table: OpenTable<Data, Data>): void => {
+        for (const { key, value } of table) {
+            dispose(key);
+            dispose(value);
         }
     };
     const patternParts = (p: IRPattern, v: Data): Data[] => {
@@ -1081,6 +1126,8 @@ function* runTypedProgram(
             if (v.kind === 'variant') return { ...v, items: v.items.map(copy) };
             // A copy of a view is a vector of its own.
             if (v.kind === 'vector') return { kind: 'vector', items: v.items.map(copy) };
+            if (v.kind === 'map' || v.kind === 'set')
+                return { kind: v.kind, table: v.table.copy(copy, copy) };
             if (v.kind === 'char' || v.kind === 'word') return v;
             // An import holds nothing.
             if (v.kind === 'native') return v;
@@ -1114,6 +1161,18 @@ function* runTypedProgram(
         v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'vector'
             ? v
             : error('Expected a vector');
+    const hashTable = (
+        argument: Argument,
+        kind: 'map' | 'set',
+        writable = false,
+    ): OpenTable<Data, Data> => {
+        const focus = lens(argument);
+        if (writable && focus.readOnly) return error('A read-only lens was written');
+        const value = owned(focus.peek());
+        if (value && typeof value === 'object' && !Array.isArray(value) && value.kind === kind)
+            return value.table;
+        return error('Expected a ' + kind);
+    };
     /** The natives that may have to wait for another task or for the host. */
     const ioFailure = (operation: string, resource: string, failure: unknown): Raised => ({
         kind: 'raised',
@@ -1489,6 +1548,76 @@ function* runTypedProgram(
                     parent,
                 );
             }
+            case 'mapNew':
+            case 'setNew':
+                return {
+                    kind: name === 'mapNew' ? 'map' : 'set',
+                    table: new OpenTable<Data, Data>(
+                        (key) => hashStructural(hashValue(key)),
+                        equal,
+                        (message) => {
+                            throw new BackendDiagnostic('resource-limit', message);
+                        },
+                    ),
+                };
+            case 'mapSize':
+            case 'setSize':
+                return BigInt(hashTable(args[0]!, name === 'mapSize' ? 'map' : 'set').size);
+            case 'mapContains':
+            case 'setContains': {
+                const table = hashTable(args[0]!, name === 'mapContains' ? 'map' : 'set');
+                return table.get(owned(data(args[1]!))) !== undefined;
+            }
+            case 'mapGet': {
+                const found = hashTable(args[0]!, 'map').get(owned(data(args[1]!)));
+                return found ? construct('Some', [copy(found.value)]) : construct('None', []);
+            }
+            case 'mapInsert': {
+                const key = owned(data(args[1]!));
+                const old = hashTable(args[0]!, 'map', true).insert(key, owned(data(args[2]!)));
+                if (!old) return construct('None', []);
+                dispose(key);
+                return construct('Some', [old.value]);
+            }
+            case 'setInsert': {
+                const key = owned(data(args[1]!));
+                const old = hashTable(args[0]!, 'set', true).insert(key, null);
+                if (old) dispose(key);
+                return !old;
+            }
+            case 'mapRemove':
+            case 'setRemove': {
+                const map = name === 'mapRemove';
+                const removed = hashTable(args[0]!, map ? 'map' : 'set', true).remove(
+                    owned(data(args[1]!)),
+                );
+                if (removed) dispose(removed.key);
+                if (!map) return !!removed;
+                return removed ? construct('Some', [removed.value]) : construct('None', []);
+            }
+            case 'mapClear':
+            case 'setClear': {
+                const table = hashTable(args[0]!, name === 'mapClear' ? 'map' : 'set', true);
+                disposeEntries(table);
+                table.clear();
+                return null;
+            }
+            case 'mapKeys':
+            case 'setToList':
+                return list(
+                    Array.from(hashTable(args[0]!, name === 'mapKeys' ? 'map' : 'set'), ({ key }) =>
+                        copy(key),
+                    ),
+                );
+            case 'mapValues':
+                return list(Array.from(hashTable(args[0]!, 'map'), ({ value }) => copy(value)));
+            case 'mapEntries':
+                return list(
+                    Array.from(hashTable(args[0]!, 'map'), ({ key, value }) => [
+                        copy(key),
+                        copy(value),
+                    ]),
+                );
             case 'array': {
                 const length = Number(int(0)),
                     init = owned(data(args[1]));

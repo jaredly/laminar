@@ -1,7 +1,7 @@
 import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
 import { decodeDeclarationIdentity, definitionIdentity, unitIdentity } from './identity.ts';
-import type { Bound } from './constraints.ts';
+import { impliesPredicate, type Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
 import { type Decl, type Linear, type TestItem, type TypeDecl } from './ast.ts';
 import {
@@ -1186,7 +1186,12 @@ export class Checker {
         inference.members.forEach((member, i) => {
             const bounds: Bound[] = [...(member.scheme.bounds ?? [])];
             for (const parameter of droppable[i]!)
-                if (!bounds.some((b) => b.parameter === parameter && b.predicate === 'Droppable'))
+                if (
+                    !bounds.some(
+                        (b) =>
+                            b.parameter === parameter && impliesPredicate(b.predicate, 'Droppable'),
+                    )
+                )
                     bounds.unshift({ predicate: 'Droppable', parameter });
             const scheme = bounds.length ? { ...member.scheme, bounds } : member.scheme;
             const elaboration = bounds.length

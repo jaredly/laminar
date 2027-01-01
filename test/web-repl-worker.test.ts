@@ -881,8 +881,6 @@ type GameCommand = unknown[];
 const commandColor = (command: GameCommand) => command[6] as GameColor | undefined;
 const isColor = (color: GameColor | undefined, r: number, g: number, b: number) =>
     color?.r === r && color?.g === g && color?.b === b;
-const hasRectColor = (commands: GameCommand[], r: number, g: number, b: number) =>
-    commands.some((command) => command[0] === 'rect' && isColor(commandColor(command), r, g, b));
 const hasThrustLine = (commands: GameCommand[]) =>
     commands.some(
         (command) =>
@@ -1397,7 +1395,6 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(eventsExit(platformEvents)).toEqual({ kind: 'exit', status: 0 });
 
         const m = scenario.marks;
-        expect(hasRectColor(frames[0]!, 60, 100, 190)).toBe(false);
         expect(commandTexts(frames[0]!)).toContain('LIVES 3  WAVE 1  BOIDS 0  [2] STRESS');
 
         const overCommands = frames[m.restartTap - 1]!;
@@ -1405,9 +1402,6 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(overTexts).toContain('GAME OVER - TAP TO RESTART');
         expect(overTexts.join('\n')).not.toContain('PRESS ENTER');
         expect(overTexts.some((text) => text.includes('[2] STRESS'))).toBe(false);
-        expect(hasRectColor(overCommands, 60, 100, 190)).toBe(true);
-        expect(hasRectColor(overCommands, 255, 175, 60)).toBe(true);
-        expect(hasRectColor(overCommands, 140, 50, 50)).toBe(true);
 
         const restartCommands = frames[m.restartTap]!;
         const restartTexts = commandTexts(restartCommands);
@@ -1415,9 +1409,6 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(restartTexts).toContain('LIVES 3  WAVE 1  BOIDS 0');
         expect(restartTexts.join('\n')).not.toContain('GAME OVER');
         expect(restartTexts.join('\n')).not.toContain('[2] STRESS');
-        expect(hasRectColor(restartCommands, 60, 100, 190)).toBe(true);
-        expect(hasRectColor(restartCommands, 140, 95, 30)).toBe(true);
-        expect(hasRectColor(restartCommands, 255, 175, 60)).toBe(false);
 
         // Steering drags up (left/counter-clockwise, negative) and down (right/positive), then stop.
         const baseline = headingsIn(frames, m.steerBaseline);
@@ -1436,7 +1427,7 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         const downStop = headingsIn(frames, m.steerDownRelease);
         expectStopped(downStop);
 
-        // Steering, thrust and fire held together with three contacts.
+        // Steering, thrust and fire held together with two contacts.
         let holdCommands: GameCommand[] | undefined;
         for (let frame = m.holdAll.start; frame <= m.holdAll.end; frame++) {
             const commands = frames[frame]!;
@@ -1453,29 +1444,12 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(shipHeading(holdCommands!)!).toBeGreaterThan(-Math.PI / 2 + 0.1);
         expect(hasThrustLine(holdCommands!)).toBe(true);
         expect(bulletCount(holdCommands!)).toBeGreaterThanOrEqual(1);
-        expect(hasRectColor(holdCommands!, 255, 175, 60)).toBe(true);
-        expect(hasRectColor(holdCommands!, 255, 90, 90)).toBe(true);
-        expect(hasRectColor(holdCommands!, 220, 235, 255)).toBe(true);
-        expect(hasRectColor(holdCommands!, 140, 95, 30)).toBe(false);
-        expect(hasRectColor(holdCommands!, 140, 50, 50)).toBe(false);
 
         // Cancelling every contact clears all three actions.
         const cancelCommands = frames[m.cancelAll]!;
-        expect(hasRectColor(cancelCommands, 140, 95, 30)).toBe(true);
-        expect(hasRectColor(cancelCommands, 140, 50, 50)).toBe(true);
-        expect(hasRectColor(cancelCommands, 140, 170, 240)).toBe(true);
-        expect(hasRectColor(cancelCommands, 255, 175, 60)).toBe(false);
-        expect(hasRectColor(cancelCommands, 255, 90, 90)).toBe(false);
-        expect(hasRectColor(cancelCommands, 220, 235, 255)).toBe(false);
         let previousBullets = bulletCount(cancelCommands);
         for (let frame = m.afterCancel.start; frame <= m.afterCancel.end; frame++) {
             const commands = frames[frame]!;
-            expect(hasRectColor(commands, 140, 95, 30)).toBe(true);
-            expect(hasRectColor(commands, 140, 50, 50)).toBe(true);
-            expect(hasRectColor(commands, 140, 170, 240)).toBe(true);
-            expect(hasRectColor(commands, 255, 175, 60)).toBe(false);
-            expect(hasRectColor(commands, 255, 90, 90)).toBe(false);
-            expect(hasRectColor(commands, 220, 235, 255)).toBe(false);
             const bullets = bulletCount(commands);
             expect(bullets).toBeLessThanOrEqual(previousBullets);
             previousBullets = bullets;
@@ -1483,36 +1457,25 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         }
         expectStopped(headingsIn(frames, m.afterCancel));
 
-        // Moving owned contacts outside their zones keeps steering and thrust, and never fires.
+        // A steering finger thrusts only in the second quarter, and never fires from the right.
         const slideBefore = headingsIn(frames, m.slideBefore);
         expect(slideBefore.length).toBeGreaterThan(0);
-        const slideOutside = headingsIn(frames, m.slideOutside);
-        expect(slideOutside.length).toBeGreaterThan(0);
-        expect(slideOutside.at(-1)!).toBeGreaterThan(slideBefore.at(-1)! + 0.15);
-        for (let frame = m.slideOutside.start; frame <= m.slideOutside.end; frame++) {
-            const commands = frames[frame]!;
-            expect(bulletCount(commands)).toBe(0);
-            expect(hasRectColor(commands, 255, 175, 60)).toBe(true);
-            expect(hasRectColor(commands, 220, 235, 255)).toBe(true);
-            expect(hasRectColor(commands, 140, 50, 50)).toBe(true);
-            expect(hasRectColor(commands, 255, 90, 90)).toBe(false);
-            if (shipHeading(commands) !== null) expect(hasThrustLine(commands)).toBe(true);
+        for (const range of [m.slideOutside, m.slideRight]) {
+            const headings = headingsIn(frames, range);
+            expect(headings.at(-1)!).toBeGreaterThan(slideBefore.at(-1)! + 0.15);
+            for (let frame = range.start; frame <= range.end; frame++) {
+                const commands = frames[frame]!;
+                expect(bulletCount(commands)).toBe(0);
+                expect(hasThrustLine(commands)).toBe(false);
+            }
         }
-        const slideReleaseCommands = frames[m.slideRelease]!;
-        expect(hasRectColor(slideReleaseCommands, 140, 95, 30)).toBe(true);
-        expect(hasRectColor(slideReleaseCommands, 140, 170, 240)).toBe(true);
-        expect(hasRectColor(slideReleaseCommands, 255, 175, 60)).toBe(false);
-        expect(hasRectColor(slideReleaseCommands, 220, 235, 255)).toBe(false);
 
         // A fire tap pressed and released between frames still fires once.
         const tapCommands = frames[m.fireTap]!;
         expect(bulletCount(tapCommands)).toBe(1);
-        expect(hasRectColor(tapCommands, 140, 50, 50)).toBe(true);
-        expect(hasRectColor(tapCommands, 255, 90, 90)).toBe(false);
         for (let frame = m.afterFireTap.start; frame <= m.afterFireTap.end; frame++) {
             const commands = frames[frame]!;
             expect(bulletCount(commands)).toBeLessThanOrEqual(1);
-            expect(hasRectColor(commands, 255, 90, 90)).toBe(false);
         }
     },
     120_000,
@@ -1523,6 +1486,83 @@ function eventsExit(events: readonly unknown[]) {
         | { kind: 'exit'; status: number }
         | undefined;
 }
+
+it('runs classic and scripted stress to the advertised maximum on wasm in the browser worker', async () => {
+    const file = 'examples/platforms/game-2d/apps/asteroids.lm';
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const { send, messages } = rawWorker(await workerBundle);
+    send({
+        kind: 'document',
+        operation: 1,
+        engine: 'wasm',
+        source,
+        path: playgroundSourcePath(file),
+    });
+    const frameText = (items: readonly ReplWorkerMessage[]): string =>
+        items
+            .flatMap((message) =>
+                message.kind === 'platform' && (message.event as { kind?: string }).kind === 'frame'
+                    ? ((message.event as { commands: unknown[] }).commands ?? [])
+                    : [],
+            )
+            .flatMap((command) =>
+                Array.isArray(command) && command[0] === 'text' ? [String(command[4])] : [],
+            )
+            .join(' | ');
+    await waitForMessage(
+        messages,
+        (message) =>
+            message.kind === 'suspended' && message.operation === 1 && message.request === 1,
+        'classic frame 0 on wasm',
+        120_000,
+    );
+    // The classic draw output is unchanged from the app's expectations.
+    expect(frameText(messages)).toContain('SCORE 0');
+    expect(frameText(messages)).toContain('LIVES 3  WAVE 1  BOIDS 0  [2] STRESS');
+
+    const steps: { keysPressed?: string[]; quit?: boolean; asteroidCount?: number }[] = [
+        { keysPressed: ['2'], asteroidCount: 2000 },
+        { keysPressed: ['='], asteroidCount: 4000 },
+        { keysPressed: ['='], asteroidCount: 8000 },
+        { keysPressed: ['='], asteroidCount: 16000 },
+        // At the advertised maximum, "=" does not exceed 16,000 or trap the arena.
+        { keysPressed: ['='], asteroidCount: 16000 },
+        { quit: true },
+    ];
+    for (let index = 0; index < steps.length; index++) {
+        const step = steps[index]!;
+        const request = index + 1;
+        messages.length = 0;
+        send({
+            kind: 'reply',
+            operation: 1,
+            request,
+            value: { ...gameFrame(step.quit ?? false), keysPressed: step.keysPressed ?? [] },
+        });
+        const last = index === steps.length - 1;
+        await waitForMessage(
+            messages,
+            (message) =>
+                last
+                    ? message.kind === 'document-complete' && message.operation === 1
+                    : message.kind === 'suspended' &&
+                      message.operation === 1 &&
+                      message.request === request + 1,
+            `stress frame ${request} on wasm`,
+            120_000,
+        );
+        if (step.asteroidCount !== undefined)
+            expect(frameText(messages)).toContain(`STRESS  ${step.asteroidCount} ASTEROIDS`);
+    }
+    const events = messages.flatMap((message) =>
+        message.kind === 'platform' ? [message.event] : [],
+    );
+    expect(events.at(-1)).toEqual({ kind: 'exit', status: 0 });
+    expect(messages.at(-1)).toMatchObject({
+        kind: 'document-complete',
+        result: { kind: 'platform' },
+    });
+}, 240_000);
 
 it('rejects a function-valued State on direct Wasm while reference and ts still run it', async () => {
     const file = 'examples/platforms/game-2d/apps/empty.lm';

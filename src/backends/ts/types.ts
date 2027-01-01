@@ -106,6 +106,8 @@ export function tsTypes(
                     ? (typeNames.get(t.id) ?? names.get(t.id, 'T'))
                     : 'unknown';
             case 'con':
+                if (t.name === 'Map') return `HashMap<${t.args.map((arg) => type(arg)).join(',')}>`;
+                if (t.name === 'Set') return `HashSet<${type(t.args[0]!)}>`;
                 return t.name === 'Vector'
                     ? `Vector<${type(t.args[0]!)}>`
                     : t.name === 'Chan'

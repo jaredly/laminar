@@ -169,6 +169,21 @@ impl State { fn make(): State { State.{box: Box.{held: 1, more: []}} } }`;
 });
 
 describe('a different key', () => {
+    it('for the type arguments of a collection inside opaque state', () => {
+        const state = (
+            key: string,
+            value: string,
+        ) => `type opaque State = {entries: Map(${key}, Set(${value}))}
+impl State { fn make(): State { State.{entries: Map.empty()} } }`;
+        const before = keeper(state('String', 'Int'));
+        const keyChanged = keeper(state('Int', 'Int'));
+        const valueChanged = keeper(state('String', 'String'));
+        expect(keyChanged.boundary.abiFingerprint).toBe(before.boundary.abiFingerprint);
+        expect(valueChanged.boundary.abiFingerprint).toBe(before.boundary.abiFingerprint);
+        expect(keyChanged.key).not.toBe(before.key);
+        expect(valueChanged.key).not.toBe(before.key);
+    });
+
     it('for a field of an opaque type, which the ABI fingerprint leaves out', () => {
         const before = keeper(opaqueState);
         const after = keeper(

@@ -5,10 +5,10 @@ Platforms phase 6, stage 5 ([plan](../../../docs/done/platforms-plan-phase6.md),
 `local:go-http` has one adapter, `go-native`, built on `net/http`. The application supplies
 `handle`; the host calls the exported wrapper once per request.
 
-| Directory | Contents |
-| --- | --- |
+| Directory   | Contents                                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `platform/` | The package: `Http` (request, response, checked errors, text helpers), `Log`, `Driver`, `entry.lm`, `host/go` (the server) |
-| `apps/` | `server.lm`, a handler that exercises the whole contract, and `trap.lm`, one with a deliberate unexpected failure |
+| `apps/`     | `server.lm`, a handler that exercises the whole contract, and `trap.lm`, one with a deliberate unexpected failure          |
 
 Tests: `test/platforms/phase6-go-http.test.ts` (CI job `platform-extensibility`, which has Go). Hosts are
 trusted foreign code and the handle and header checks catch mistakes; none of this is a sandbox.
@@ -76,7 +76,7 @@ so headers are one string of `name: value` lines separated by `\n`:
   requests run at once, each on its own instance (further requests wait for a slot). No manifest field and no
   compiler support are involved; the program is unchanged. An entry or `Destroy` on an instance that is running
   is `LifecycleError` whatever N is (tested from inside the entry and from another goroutine).
-- **Shared host state.** The only state instances share is stderr (`Log.line`): its mode is *synchronized*, one
+- **Shared host state.** The only state instances share is stderr (`Log.line`): its mode is _synchronized_, one
   lock per line, so lines never interleave. The instance counters are atomics. No handle, borrow or resource
   crosses an entry (there is none).
 - **Unexpected failure is a 500 that says nothing.** A trap (a deferred type error, see `trap.lm`), a host

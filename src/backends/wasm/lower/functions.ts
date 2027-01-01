@@ -5,14 +5,33 @@ import {
     type ConcreteInstruction,
     type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { drop, global, load } from '../runtime.ts';
-import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { analyzeDirectAccess } from './access.ts';
+import { inlineField, loadField, scalarAccessOf } from '../layout.ts';
+import { drop, global, store } from '../runtime.ts';
+import {
+    call,
+    f64,
+    func,
+    get,
+    i32,
+    i64,
+    iff,
+    ins,
+    set,
+    type Instruction as I,
+    type ValueType,
+    type WasmFunction,
+} from '../syntax.ts';
+import { analyzeDirectAccess, type AddressedPlace } from './access.ts';
 import { arenaRegions } from './arena.ts';
 import { Builder } from './builder.ts';
+import { directParamTypes, type DirectCodePlan, type DirectParamForm } from './direct-abi.ts';
+import type { DirectPlace } from './direct-place.ts';
 import { lowerBlock } from './instructions.ts';
 import {
+    compositeLensLayout,
+    layout,
     lensLayout,
+    physicalFields,
     scalarKind,
     scalarRead,
     scalarType,
@@ -22,15 +41,17 @@ import {
     type WasmLowering,
 } from './module.ts';
 import { lowerNative } from './natives.ts';
-import { bind, endpoint } from './patterns.ts';
+import { bind, bindLowered, endpoint } from './patterns.ts';
 import {
     FunctionState,
     lensValue,
     pointerWord,
     readScalar,
     saveScalarPlace,
+    scalarValue,
     type TailParameter,
 } from './state.ts';
+import { planForElement } from './storage.ts';
 import { selfTailCalls } from './tail-calls.ts';
 import { clone, disposer } from './values.ts';
 import { lowerHostWrapper } from './wire.ts';
@@ -48,35 +69,86 @@ export function addCode(low: WasmLowering): void {
     for (const c of low.program.code) {
         const constant =
             c.function !== undefined && constantUnits.has(c.unit) && c.parameters.length === 0;
-        lowerCode(low, c, constant);
+        lowerCode(low, c, constant, 'boxed');
+        if (!constant) lowerCode(low, c, false, 'direct');
     }
 }
 
+type CodeVariant = 'boxed' | 'direct';
+
 /** A constant's function only builds its value, so it leaves its own name to the reader. */
-function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void {
+function lowerCode(
+    low: WasmLowering,
+    c: ConcreteCode,
+    constant: boolean,
+    variant: CodeVariant,
+): void {
     const reader = low.codes.get(c.id)!,
         build = `${reader}_build`;
     if (constant) low.constants.push({ reader, build, pool: `${reader}_pool` });
-    const fn = func(constant ? build : reader, c.parameters.length + 1),
-        f = new FunctionState(low, fn),
+    const plan = variant === 'direct' ? low.directPlans.get(c.id) : undefined;
+    if (variant === 'direct' && !plan) return;
+    let fn: WasmFunction;
+    if (variant === 'direct') {
+        const physicalTypes: ValueType[] = ['i32'];
+        for (const form of plan!.params) physicalTypes.push(...directParamTypes(form));
+        fn = func(`${reader}_direct`, physicalTypes.length, [plan!.result.type]);
+        fn.params.forEach((p, n) => {
+            p.type = physicalTypes[n]!;
+        });
+    } else fn = func(constant ? build : reader, c.parameters.length + 1);
+    const f = new FunctionState(low, fn),
         { b } = f;
     low.module.functions.push(fn);
-    const access = analyzeDirectAccess(low, c);
+    const access = analyzeDirectAccess(low, c, variant);
     const { scalarPlaces } = access;
+    const scalarPlaceLayouts = new Map(scalarPlaces);
+    for (const [place, info] of access.addressedPlaces)
+        if (info.kind === 'scalar') scalarPlaceLayouts.set(place, info.layout);
     f.scalarCandidates = scalarPlaces;
-    f.scalarPlaceLayouts = scalarPlaces;
+    f.scalarPlaceLayouts = scalarPlaceLayouts;
+    f.scalarWrittenPlaces = access.scalarWrittenPlaces;
     f.scalarAcquires = access.scalarAcquires;
+    f.scalarValueAcquires = access.scalarValueAcquires;
+    f.directCalls = access.directCalls;
     f.directIndex = access.directIndex;
+    f.directAcquires = access.directAcquires;
     f.elidedAcquires = access.elidedAcquires;
     f.unstablePlaces = access.unstablePlaces;
     f.inlineValues = access.inlineValues;
     f.deadSwaps = access.deadSwaps;
     f.regions = arenaRegions(low, c, scalarPlaces);
+    createStableCells(f, access.addressedPlaces);
     const selfCalls = selfTailCalls(low, c),
         loops = selfCalls.size > 0;
     const skipped = new Set<string>(access.skipDefinitions);
     for (const call of selfCalls) for (const id of skippedTailCallees(c, call)) skipped.add(id);
     if (skipped.size) f.skipInstructions = skipped;
+    if (variant === 'direct') {
+        if (loops) {
+            // Direct parameters stay in the physical parameter locals; each pass rebinds tokens
+            // from them and a self tail call updates those locals in place.
+        } else bindDirectParameters(f, c, plan!, fn.params);
+        bindCaptures(f, c);
+        const result = b.local(plan!.result.type);
+        const body = loops
+            ? [tailLoopDirect(f, c, selfCalls, result, plan!, fn.params)]
+            : b.into(() => {
+                  const got = lowerBlock(f, c.body);
+                  if (!c.body.diverges)
+                      b.emit(
+                          set(
+                              result,
+                              plan!.result.kind === 'scalar'
+                                  ? readScalar(f, got, 'function result')
+                                  : pointerWord(f, got, 'function result'),
+                          ),
+                      );
+              });
+        b.emit({ op: 'block', args: [], immediate: 'exit', then: body });
+        b.emit(get(result));
+        return;
+    }
     let tailParameters: TailParameter[] | undefined;
     if (loops) tailParameters = prepareTailParameters(f, c);
     else bindParameters(f, c);
@@ -139,13 +211,285 @@ function prepareTailParameters(f: FunctionState, c: ConcreteCode): TailParameter
     });
 }
 
+/** Allocates one stable cell per addressed local place before the body runs. */
+function createStableCells(f: FunctionState, places: ReadonlyMap<string, AddressedPlace>): void {
+    const { low, b } = f;
+    for (const [place, info] of places) {
+        if (info.kind === 'scalar') {
+            const address = b.local();
+            b.emit(set(address, call('allocate', i32(8))));
+            const access = scalarAccessOf(layout(low, info.layout));
+            if (!access) return unsupported(`Stable cell layout ${info.layout} is not scalar`);
+            const field = inlineField(access, 0);
+            const zero = access.type === 'i64' ? i64(0n) : access.type === 'f64' ? f64(0) : i32(0);
+            b.emit(ins(access.storeOp, [get(address), zero], 0));
+            const token: DirectPlace = {
+                layout: info.layout,
+                base: {
+                    kind: 'scalar-storage',
+                    layout: info.layout,
+                    address: get(address),
+                    field,
+                },
+                path: [],
+            };
+            f.stableCells.set(place, {
+                layout: info.layout,
+                kind: 'scalar',
+                address,
+                place: token,
+            });
+        } else {
+            const address = b.local();
+            b.emit(set(address, call('allocate', i32(8))));
+            b.emit(store(get(address), unit));
+            const token: DirectPlace = {
+                layout: info.layout,
+                base: { kind: 'word-slot', layout: info.layout, address: get(address) },
+                path: [],
+            };
+            f.stableCells.set(place, {
+                layout: info.layout,
+                kind: 'aggregate',
+                address,
+                place: token,
+            });
+        }
+    }
+}
+
+/**
+ * Binds the direct variant's physical parameter locals into the same place/value state the boxed
+ * body uses. Scalar values stay raw locals, borrowed pointers become boxed-place tokens, mutable
+ * destinations become storage tokens, and anything not directly representable keeps the boxed
+ * parameter binding. Called again for each pass of a direct self-tail loop.
+ */
+function bindDirectParameters(
+    f: FunctionState,
+    c: ConcreteCode,
+    plan: DirectCodePlan,
+    params: readonly { readonly name: string }[],
+): void {
+    const { low } = f;
+    const { borrowed } = low.abis.get(c.abi)!;
+    let cursor = 1;
+    c.parameters.forEach((p, n) => {
+        const form = plan.params[n]!;
+        const types = directParamTypes(form);
+        const locals = params.slice(cursor, cursor + types.length).map((one) => one.name);
+        if (locals.length !== types.length) unsupported('Direct parameter locals are missing');
+        cursor += types.length;
+        bindDirectParameter(f, p, form, locals, borrowed?.includes(n));
+    });
+}
+
+function bindDirectParameter(
+    f: FunctionState,
+    p: ConcreteCode['parameters'][number],
+    form: DirectParamForm,
+    locals: readonly string[],
+    borrowed: boolean | undefined,
+): void {
+    const { low } = f;
+    const local = locals[0]!;
+    const root = p.lensPlace;
+    if (form.kind === 'scalar') {
+        const valueLayout = form.layout;
+        const raw = get(local);
+        if (
+            p.pattern.kind === 'bind' &&
+            p.pattern.slot.path.length === 0 &&
+            f.scalarCandidates.has(p.pattern.slot.place)
+        ) {
+            const place = p.pattern.slot.place;
+            f.scalarPlaces.set(place, {
+                layout: valueLayout,
+                type: form.type,
+                local,
+            });
+            f.placeTypes.set(place, valueLayout);
+            return;
+        }
+        bindLowered(f, p.pattern, scalarValue(valueLayout, form.type, raw), valueLayout);
+        return;
+    }
+    if (form.kind === 'scalar-value') {
+        if (!root) return unsupported('Scalar-value direct parameter has no lens place');
+        f.scalarPlaces.set(root, {
+            layout: form.valueLayout,
+            type: form.type,
+            local,
+        });
+        f.directPlaces.set(root, {
+            layout: form.valueLayout,
+            base: {
+                kind: 'scalar-value',
+                layout: form.valueLayout,
+                value: get(local),
+            },
+            path: [],
+        });
+        f.placeTypes.set(root, form.valueLayout);
+        return;
+    }
+    if (form.kind === 'scalar-storage') {
+        if (!root) return unsupported('Scalar-storage direct parameter has no lens place');
+        const access = scalarAccessOf(layout(low, form.valueLayout));
+        if (!access) return unsupported('Scalar-storage direct parameter is not scalar');
+        f.directPlaces.set(root, {
+            layout: form.valueLayout,
+            base: {
+                kind: 'scalar-storage',
+                layout: form.valueLayout,
+                address: get(local),
+                field: inlineField(access, 0),
+                dynamic: get(locals[1]!),
+            },
+            path: [],
+        });
+        f.placeTypes.set(root, form.valueLayout);
+        return;
+    }
+    if (form.kind === 'pointer') {
+        if (form.lens) {
+            if (!root) return unsupported('Pointer direct parameter has no lens place');
+            const plan = planForElement(low, form.valueLayout);
+            f.directPlaces.set(root, {
+                layout: form.valueLayout,
+                base:
+                    plan?.kind === 'record'
+                        ? {
+                              kind: 'inline-element',
+                              layout: form.valueLayout,
+                              address: get(local),
+                              plan,
+                          }
+                        : {
+                              kind: 'boxed',
+                              layout: form.valueLayout,
+                              pointer: get(local),
+                          },
+                path: [],
+            });
+            f.placeTypes.set(root, form.valueLayout);
+            return;
+        }
+        if (form.bindDirect && p.pattern.kind === 'bind' && p.pattern.slot.path.length === 0) {
+            const place = p.pattern.slot.place;
+            f.directPlaces.set(place, {
+                layout: form.valueLayout,
+                base: {
+                    kind: 'boxed',
+                    layout: form.valueLayout,
+                    pointer: get(local),
+                    ownedLocal: local,
+                },
+                path: [],
+            });
+            f.placeTypes.set(place, form.valueLayout);
+            return;
+        }
+        bind(f, p.pattern, get(local), form.layout, borrowed);
+        return;
+    }
+    if (form.kind === 'storage') {
+        if (!root) return unsupported('Storage direct parameter has no lens place');
+        const plan = planForElement(low, form.valueLayout);
+        f.directPlaces.set(root, {
+            layout: form.valueLayout,
+            base:
+                plan?.kind === 'record'
+                    ? {
+                          kind: 'inline-element',
+                          layout: form.valueLayout,
+                          address: get(local),
+                          plan,
+                      }
+                    : {
+                          kind: 'word-slot',
+                          layout: form.valueLayout,
+                          address: get(local),
+                      },
+            path: [],
+        });
+        f.placeTypes.set(root, form.valueLayout);
+        return;
+    }
+    if (root) {
+        const parameter = get(local);
+        const lens = layout(low, p.layout).origin.kind === 'lens';
+        const focused = endpoint(low, p.layout);
+        f.places.set(
+            root,
+            lensValue(
+                parameter,
+                false,
+                false,
+                lens && compositeLensLayout(low, p.layout),
+                lens && layout(low, focused).kind === 'record',
+            ),
+        );
+        f.placeTypes.set(root, focused);
+        return;
+    }
+    bind(f, p.pattern, get(local), p.layout, borrowed);
+}
+
+function tailLoopDirect(
+    f: FunctionState,
+    c: ConcreteCode,
+    selfCalls: ReadonlySet<string>,
+    result: string,
+    plan: DirectCodePlan,
+    params: readonly { readonly name: string; readonly type: ValueType }[],
+): I {
+    const { b } = f;
+    const label = `tail${b.fn.locals.length}`;
+    f.tail = {
+        label,
+        parameters: [],
+        calls: selfCalls,
+        direct: {
+            plan,
+            locals: params.map((p) => ({ name: p.name, type: p.type })),
+        },
+    };
+    const body = b.into(() => {
+        bindDirectParameters(f, c, plan, params);
+        const got = lowerBlock(f, c.body);
+        if (!c.body.diverges)
+            b.emit(
+                set(
+                    result,
+                    plan.result.kind === 'scalar'
+                        ? readScalar(f, got, 'tail-loop result')
+                        : pointerWord(f, got, 'tail-loop result'),
+                ),
+            );
+        b.emit(ins('br', [], 'exit'));
+    });
+    return { op: 'loop', args: [], immediate: label, then: body };
+}
+
 function bindParameters(f: FunctionState, c: ConcreteCode): void {
     const { borrowed } = f.low.abis.get(c.abi)!;
+    const { low } = f;
     c.parameters.forEach((p, n) => {
         const parameter = get(`p${n + 1}`);
         if (p.lensPlace) {
-            f.places.set(p.lensPlace, lensValue(parameter));
-            f.placeTypes.set(p.lensPlace, endpoint(f.low, p.layout));
+            const lens = layout(low, p.layout).origin.kind === 'lens';
+            const focused = endpoint(low, p.layout);
+            f.places.set(
+                p.lensPlace,
+                lensValue(
+                    parameter,
+                    false,
+                    false,
+                    lens && compositeLensLayout(low, p.layout),
+                    lens && layout(low, focused).kind === 'record',
+                ),
+            );
+            f.placeTypes.set(p.lensPlace, focused);
         } else bind(f, p.pattern, parameter, p.layout, borrowed?.includes(n));
     });
 }
@@ -153,18 +497,39 @@ function bindParameters(f: FunctionState, c: ConcreteCode): void {
 /** A captured lens is used as it is. Other captures are copied, since the closure may run again. */
 function bindCaptures(f: FunctionState, c: ConcreteCode): void {
     const { low, b } = f;
-    c.captures.forEach(({ place, layout }, n) => {
-        const captured = b.save(load(get('p0'), n * 4));
-        const lens = lensLayout(low, layout);
+    const fields = physicalFields(low, c.environment);
+    c.captures.forEach(({ place, layout: captureLayout }, n) => {
+        const field = fields[n];
+        if (!field) unsupported(`Missing closure capture field ${n}`);
+        const lens = lensLayout(low, captureLayout);
         if (lens) {
-            f.places.set(place, lensValue(captured));
-            f.placeTypes.set(place, endpoint(low, layout));
+            const captured = b.save(loadField(field, get('p0')));
+            const focused = endpoint(low, captureLayout);
+            f.places.set(
+                place,
+                lensValue(
+                    captured,
+                    false,
+                    false,
+                    compositeLensLayout(low, captureLayout),
+                    layout(low, focused).kind === 'record',
+                ),
+            );
+            f.placeTypes.set(place, focused);
         } else if (f.scalarCandidates.has(place)) {
             const placeLayout = f.scalarCandidates.get(place)!;
-            saveScalarPlace(f, place, placeLayout, scalarRead(low, placeLayout, captured));
+            const raw =
+                field.access === 'inline'
+                    ? loadField(field, get('p0'))
+                    : scalarRead(low, placeLayout, loadField(field, get('p0')));
+            saveScalarPlace(f, place, placeLayout, raw);
         } else {
-            f.places.set(place, lensValue(b.own(call(clone(low, layout), captured))));
-            f.placeTypes.set(place, layout);
+            const captured = b.save(loadField(field, get('p0')));
+            f.places.set(
+                place,
+                lensValue(b.own(call(clone(low, captureLayout), captured)), false, true),
+            );
+            f.placeTypes.set(place, captureLayout);
         }
     });
 }
@@ -295,9 +660,14 @@ function lowerWrapper(low: WasmLowering, w: ConcreteWrapper): void {
     if (w.kind === 'invoke') b.emit(call(low.codes.get(w.code)!, get('p0'), ...args));
     else if (w.kind === 'native') b.emit(lowerNative(low, b, w.definition, args, abi, w.display));
     else if (w.kind === 'dispose') {
-        w.captures.forEach((id, n) =>
-            b.emit(drop(call(disposer(low, id), load(get('p0'), n * 4)))),
-        );
+        const owner = [...low.callables.values()].find((callable) => callable.dispose === w.id);
+        const fields = owner ? physicalFields(low, owner.environment) : [];
+        w.captures.forEach((id, n) => {
+            const field = fields[n];
+            if (!field) unsupported(`Missing dispose capture field ${n}`);
+            if (field.access === 'inline') return;
+            b.emit(drop(call(disposer(low, id), loadField(field, get('p0')))));
+        });
         b.emit(unit);
     } else if (w.kind === 'adapt-lens-result')
         b.emit(call(low.wrappers.get(w.source)!, get('p0'), ...args));

@@ -431,7 +431,7 @@ describe('Direct Wasm inspection', () => {
         expect(result.code).toContain('(export "entry_0"');
         expect(result.code).toContain('(export "entry_1"');
         expect(result.code).toContain('(export "entry_2"');
-        expect(result.code).toContain('(memory 1 8192)');
+        expect(result.code).toContain('(memory 1 1024)');
         expect(result.code).not.toContain('cannot be shown');
         expect(result.optimized).toStartWith('optimized v3');
         expect(result.optimized).toContain('passes=enabled');

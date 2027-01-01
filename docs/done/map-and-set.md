@@ -1,7 +1,7 @@
 # Plan: builtin Map and Set
 
-Status: not started. Written 2026-12-30, alongside the
-[growable vectors plan](growable-vectors.md).
+Status: complete. Written 2026-12-30, alongside the
+[growable vectors plan](../plans/growable-vectors.md).
 
 ## Goal
 
@@ -10,25 +10,23 @@ with predictable ownership, deterministic hashing, and one implementation on eve
 backend.
 
 ```laminar
-try {
-    let mut scores: Map(String, Int) = Map.empty()
-    scores.insert("Ada", 7)                 // Option.None
-    let previous = scores.insert("Ada", 9)  // Option.Some(7)
-    let value = scores.get("Ada")           // Option.Some(9)
+{
+    let mut scores = Map.empty()
+    let _ = Map.insert(~scores, "Ada", 7)
+    let previous = Map.insert(~scores, "Ada", 9)
+    let value = Map.get(~scores, "Ada")
 
-    let mut seen: Set(String) = Set.empty()
-    let first = seen.insert("Ada")          // true
-    let second = seen.insert("Ada")         // false
+    let mut seen = Set.empty()
+    let first = Set.insert(~seen, "Ada")
+    let second = Set.insert(~seen, "Ada")
 
-    (previous, value, first, second, seen.toList(), scores.entries())
-} catch {
-    _ -> (Option.None, Option.None, false, false, [], [])
+    (previous, value, first, second, Set.toList(~seen), Map.entries(~scores))
 }
 ```
 
 `Map` and `Set` are mutable collections. Their methods take the collection first and follow the
 same receiver-first, lens-first conventions as the
-[growable vectors plan](growable-vectors.md): `m.insert(k, v)` is `Map.insert(~m, k, v)`, and
+[growable vectors plan](../plans/growable-vectors.md): `m.insert(k, v)` is `Map.insert(~m, k, v)`, and
 modifying members require a writable receiver. The method-call forms depend on phase 1 of the
 growable vectors plan (dot calls borrow lens receivers); qualified calls work before it lands.
 
@@ -139,6 +137,8 @@ targeted Bun test files or filters; do not run the full suite unless asked.
 
 ### Phase 1: `Hashable` capability and the hash specification (complex)
 
+Status: complete.
+
 - Add `Hashable` to the predicate vocabulary in `src/core/semantic.ts` and
   `src/frontend/constraints.ts`; implement its structural requirements, implications
   (`Comparable`, `Copyable`, `Droppable`), and the `not-hashable` diagnostic. Update predicate
@@ -150,7 +150,7 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   transparent nominals) and rejected keys (Float, function, opaque without derivation, Vector,
   Chan, Map, Set). Verify `Hashable` implies equality/copy/drop in inference and diagnostics.
 
-### Phase 2: Type identities, native contracts, and the reference evaluator (complex)
+### Phase 2: Type identities, native contracts, and the reference evaluator (complex) — complete
 
 - Add `Map: 2` and `Set: 1` to `src/frontend/type-names.ts`; reserve them through the existing
   module/name checks; add type descriptions and arities to `src/frontend/builtin-docs.ts`.
@@ -173,7 +173,7 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   rejection of non-Hashable keys and invalid copies/drops. Verify `bun run laminar check` and
   reference runs for qualified calls.
 
-### Phase 3: Bundled collection members and method ergonomics (simple)
+### Phase 3: Bundled collection members and method ergonomics (simple) — complete
 
 - Add `src/frontend/map-library.ts` and `src/frontend/set-library.ts` beside
   `list-library.ts`, with stable module identities `laminar:map` and `laminar:set`. Implement
@@ -182,14 +182,14 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   `src/frontend/builtin-modules.ts`.
 - Ensure inferred/printed bounds on bundled members include `Hashable`, `Copyable`, and
   `Droppable` where required, and that only reachable bundled definitions are lowered.
-- Once [growable vectors](growable-vectors.md) phase 1 (dot-call borrowing) is present,
+- Once [growable vectors](../plans/growable-vectors.md) phase 1 (dot-call borrowing) is present,
   add method-call tests (`scores.insert(...)`, `seen.contains(...)`, `scores.keys()`), including
   fields and index places as receivers. Before that phase lands, test qualified calls and keep
   the receiver-first signatures unchanged.
 - Tests: bundled helpers on reference, first-class member values, tooltip/member lookup,
   unused-code elimination, and diagnostics for missing methods/arity.
 
-### Phase 4: TypeScript backend and generic runtime (complex)
+### Phase 4: TypeScript backend and generic runtime (complex) — complete
 
 - Add `HashMap` and `HashSet` runtime classes (named to avoid shadowing JavaScript's `Map` and
   `Set`) with the open-addressing table, ownership-hole/`EMPTY` accounting, copy/clone, drop
@@ -205,7 +205,7 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   applicable; include nested maps, string keys, record/list keys, growth churn, and
   `assertEqual` diagnostics.
 
-### Phase 5: Concrete layouts and the C backend (complex)
+### Phase 5: Concrete layouts and the C backend (complex) — complete
 
 - Add `map` and `set` layout kinds to `NominalLayoutDefinition` and concrete IR
   (`src/concrete-ir/layout-definitions.ts`, `concrete-layouts.ts`, `layouts.ts`,
@@ -226,7 +226,7 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   exactly the right key/value/slots. Verify cache/layout fingerprints and hot-reload layout
   descriptions do not crash; add Map/Set arities to `src/dev/swap-key.ts` runtime types as needed.
 
-### Phase 6: Go backend (simple)
+### Phase 6: Go backend (simple) — complete
 
 - Implement the same concrete layout support in `src/backends/go/lower/`: table struct/slice
   declarations, slot layouts, hash/equality helpers, ownership copies/drops (respecting Go GC
@@ -235,7 +235,7 @@ targeted Bun test files or filters; do not run the full suite unless asked.
 - Run the phase-2/3 behavior suite through Go, including `assertEqual`, growth/deletion traces,
   first-class natives, records/strings as keys, and linear values.
 
-### Phase 7: Direct Wasm backend (complex)
+### Phase 7: Direct Wasm backend (complex) — complete
 
 - Add map/set concrete layouts to `src/backends/wasm/layout.ts`, `lower/state.ts`,
   `lower/storage.ts`, `lower/wire.ts`, `loader.ts`, and the layout/printing/equality/clone/drop
@@ -250,7 +250,7 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   insert/remove loops with bounded arena use. Verify unsupported boundary/schema paths reject
   cleanly.
 
-### Phase 8: Boundaries, schema, tooling, and hot reload (simple)
+### Phase 8: Boundaries, schema, tooling, and hot reload (simple) — complete
 
 - Add explicit rejection diagnostics for `Map`/`Set` in host-boundary validation and transfer
   planning (`src/boundary/validate.ts`, `src/boundary/transfer.ts`, backend boundary planners),
@@ -263,7 +263,7 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   names, and hot-reload layout keys/fingerprints (`dev/swap-key.ts`, compiled hot-reload restart
   behavior). Confirm `linear`/`js` report `unsupported-import` cleanly.
 
-### Phase 9: Documentation, examples, and close-out (simple)
+### Phase 9: Documentation, examples, and close-out (simple) — complete
 
 - Document `Hashable`/Map/Set semantics, ownership rules, collision/deletion behavior, iteration
   order caveat, and unsupported boundary/schema status in `docs/language-guide.md`,
@@ -275,6 +275,15 @@ targeted Bun test files or filters; do not run the full suite unless asked.
   `bun test ./test/impl.test.ts -t 'examples in the documentation'`.
 - Confirm each backend's test lane and `bun run typecheck`/`format:check` are green, then mark
   this plan complete and move it to `docs/done/`.
+
+## Verification
+
+The targeted reference, TypeScript, staged browser, Go and direct Wasm tests passed. The C
+fixtures ran as Linux binaries compiled by Zig's Clang frontend in WSL. They passed the debug,
+optimized and address/undefined-behavior sanitizer checks, including the emitted leak counter.
+The checkout predates writable receiver auto-borrowing, so the examples and tests use qualified
+calls. The documentation link checker reported three pre-existing links in the Android and
+asteroids plans.
 
 ## Out of scope for this plan
 

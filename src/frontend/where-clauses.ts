@@ -89,7 +89,7 @@ export function pickedByUses(declaration: Decl): ReadonlySet<string>[] {
 
 /** Validate source shape separately from the constraint solver. */
 export function validateWhereClause(ast: Linear, declaration: Decl): void {
-    if (!declaration.constraints) return;
+    if (!declaration.constraints && !declaration.predicateConstraints) return;
     const fail = (loc: number, message: string): never => {
         throw new TypeDiagnostic('invalid-where-clause', loc, message);
     };
@@ -107,7 +107,7 @@ export function validateWhereClause(ast: Linear, declaration: Decl): void {
     }
     const seen = new Set<string>();
     const picked = pickedByUses(declaration);
-    for (const [index, constraint] of declaration.constraints.entries()) {
+    for (const [index, constraint] of (declaration.constraints ?? []).entries()) {
         const receiver = constraint.receiver;
         const name = receiver.type === 'id' ? receiver.text : '';
         if (!name || !/^[a-z_]/.test(name) || !available.has(name) || rows.has(name))
@@ -140,5 +140,13 @@ export function validateWhereClause(ast: Linear, declaration: Decl): void {
         variables(type, mentioned);
         // What each use picks is known to no other constraint.
         for (const name of mentioned) if (!picked[index]!.has(name)) available.add(name);
+    }
+    for (const { predicate, variable, loc } of declaration.predicateConstraints ?? []) {
+        const name = variable.text;
+        if (!available.has(name) || rows.has(name))
+            fail(loc, `${predicate} must name a type variable in the signature`);
+        const key = `${predicate}(${name})`;
+        if (seen.has(key)) fail(loc, `Duplicate constraint for ${key}`);
+        seen.add(key);
     }
 }

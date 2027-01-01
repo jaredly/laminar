@@ -9,6 +9,8 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 | Type | Members | Previous global names |
 | --- | --- | --- |
 | `Vector` | `array`, `size`, `swapElements`, `slice` | same member names |
+| `Map` | `empty`, `size`, `isEmpty`, `contains`, `get`, `getOr`, `insert`, `remove`, `clear`, `keys`, `values`, `entries`, `fromList` | none |
+| `Set` | `empty`, `size`, `isEmpty`, `contains`, `insert`, `remove`, `clear`, `toList`, `fromList`, `union`, `intersection`, `difference` | none |
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` | `charList` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` | `charCode`, `charFromCode` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` | `toFloat`, `round`, `floor`, `ceil`, `trunc` |
@@ -42,6 +44,12 @@ behavior; it does not add checked conversion. Float rounding still returns `Int`
 Members can be used as values: `let measure = Vector.size`. Each use of the top-level member
 instantiates its existing generic scheme. A stored local function value follows the usual
 local ownership and polymorphism rules.
+
+`Map` and `Set` members borrow their collection first. `isEmpty`, `getOr`, `fromList` and
+the Set algebra operations are bundled Laminar definitions. `Set.union(~a, ~b)`,
+`Set.intersection(~a, ~b)` and `Set.difference(~a, ~b)` return owned sets. See
+[Maps, sets, and hashable keys](language-guide.md#maps-sets-and-hashable-keys) for
+key restrictions and ownership.
 
 `List.map(xs, f)` applies a pure callback to each element in order and returns an owned
 `List(b)`; `List.filterMap(xs, f)` keeps the values inside `Option.Some` and skips `None`;

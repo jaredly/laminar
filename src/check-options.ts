@@ -15,6 +15,9 @@ import { sessionMemos } from './item-cache.ts';
 import type { CompileSession, GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runtime-services.ts';
 
+/** A compiler-supplied library that the enclosing platform selection makes available. */
+export type CompilerLibrary = 'Schema';
+
 /**
  * What the module graph is loaded from, and which imports and declarations it admits. None of it
  * changes how a unit is checked once loaded, so it is not part of the check's fingerprint.
@@ -36,6 +39,12 @@ export type GraphOptions = {
      */
     validateGraph?: (sources: SourceRegistry) => readonly Diagnostic[];
     additionalSources?: readonly SourceUnit[];
+    /**
+     * Compiler-supplied libraries the enclosing selection makes available to every source in the
+     * graph, even when no module syntactically triggers them (for example a platform contract's
+     * `derives schema` requirement).
+     */
+    compilerLibraries?: readonly CompilerLibrary[];
     /** Compiler-injected imports: private contract names or shadowable platform defaults. */
     rootImports?: readonly {
         source: SourceUnit;
@@ -150,6 +159,7 @@ export function splitOptions(options: SourceOptions, requiredFor?: string): Spli
             resolveImport: options.resolveImport,
             validateGraph: options.validateGraph,
             additionalSources: options.additionalSources,
+            compilerLibraries: options.compilerLibraries,
             rootImports: options.rootImports,
             validateHeaders: options.validateHeaders,
             authorizeHosted: options.authorizeHosted,

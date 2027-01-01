@@ -1,5 +1,6 @@
 // Toolchain-free profile selection for platform checks and source previews.
 import {
+    androidTarget,
     goTarget,
     targetConfig,
     tsTarget,
@@ -12,6 +13,7 @@ import { CompileError } from './frontend.ts';
 /** The boundary profile each CLI command target selects. */
 export function profileForTarget(target: string): BoundaryProfile {
     if (target === 'native') return 'c-native';
+    if (target === 'android') return 'c-android';
     if (target === 'go') return 'go-native';
     if (target === 'ts') return 'ts-node';
     if (target === 'ts-browser') return 'ts-browser';
@@ -22,7 +24,7 @@ export function profileForTarget(target: string): BoundaryProfile {
     throw new CompileError(
         'usage',
         'platform/unsupported-target',
-        `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${target}`,
+        `Explicit platforms support --target native, go, ts, ts-browser, wasm, wasm-direct-browser or android, not ${target}`,
     );
 }
 
@@ -31,6 +33,8 @@ export function targetForProfile(profile: BoundaryProfile): string {
     switch (profile) {
         case 'c-native':
             return 'native';
+        case 'c-android':
+            return 'android';
         case 'go-native':
             return 'go';
         case 'ts-node':
@@ -76,6 +80,8 @@ export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
                 runtime: 'native',
                 features: [],
             });
+        case 'c-android':
+            return androidTarget(version);
         default:
             throw Error(`Profile ${profile} has no contract-check target`);
     }

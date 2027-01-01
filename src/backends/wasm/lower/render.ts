@@ -1,16 +1,28 @@
 import {
     displayKey,
     displayPlan,
+    type DisplayChild,
     type DisplayPart,
     type DisplayScalar,
     type DisplayShape,
 } from '@/src/display-shape.ts';
 import { child, key } from '@/src/keys.ts';
+import { loadField, type FieldAccess } from '../layout.ts';
 import { add, drop, load, op } from '../runtime.ts';
 import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import type { ValueType } from '../syntax.ts';
 import { Builder, blockLoop, each } from './builder.ts';
-import { element, layout, scalarRead, tag, type WasmLowering } from './module.ts';
+import {
+    element,
+    headerField,
+    layout,
+    physicalFields,
+    scalarRead,
+    tag,
+    unsupported,
+    type WasmLowering,
+} from './module.ts';
+import { eachSlot, slotKey, slotValue } from './tables.ts';
 import { loadStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 
 /**
@@ -82,7 +94,23 @@ function appendElement(
                     address,
                 );
         }
-    else throw Error(`A ${plan.kind} is not stored inline`);
+    else if (plan.kind === 'union' && storage.body !== undefined && plan.cases.length === 1) {
+        for (const part of plan.cases[0]!) {
+            if (typeof part === 'string') appendLiteral(low, b, part);
+            else if (part.field === undefined)
+                appendElement(low, b, shape, part.layout, part.node, storage, address);
+            else
+                appendElement(
+                    low,
+                    b,
+                    shape,
+                    part.layout,
+                    part.node,
+                    { ...storage, fields: [storage.fields[part.field]!] },
+                    address,
+                );
+        }
+    } else throw Error(`A ${plan.kind} is not stored inline`);
 }
 
 /**
@@ -102,45 +130,95 @@ export function renderer(low: WasmLowering, shape: DisplayShape, id: string, nod
     const plan = displayPlan((l) => layout(low, l), shape, id, node);
     const append = (at: string, n: number, value: I) =>
         b.emit(drop(call(renderer(low, shape, at, n), value)));
+    const appendInlineScalar = (childLayout: string, node: number, value: I) => {
+        const childPlan = displayPlan((l) => layout(low, l), shape, childLayout, node);
+        if (childPlan.kind === 'text') appendLiteral(low, b, childPlan.text);
+        else if (childPlan.kind === 'scalar') appendScalar(low, b, childPlan.scalar, value);
+        else unsupported(`Inline ${childPlan.kind} field in a display shape`);
+    };
+    /** Appends one physical field without boxing an inline scalar. */
+    const appendField = (part: DisplayChild, field: FieldAccess, whole: I) =>
+        field.access === 'inline'
+            ? appendInlineScalar(part.layout, part.node, loadField(field, whole))
+            : append(part.layout, part.node, loadField(field, whole));
     /** The fields are those of the record at `whole`; a part with none is `whole` itself. */
-    const parts = (all: DisplayPart[], whole: I) => {
+    const parts = (all: DisplayPart[], whole: I, layoutId: string) => {
+        const fields = physicalFields(low, layoutId);
         for (const part of all)
             if (typeof part === 'string') appendLiteral(low, b, part);
-            else
-                append(
-                    part.layout,
-                    part.node,
-                    part.field === undefined ? whole : load(whole, part.field * 4),
-                );
+            else if (part.field === undefined) append(part.layout, part.node, whole);
+            else {
+                const field = fields[part.field];
+                if (!field) unsupported(`Display part field ${part.field} is missing`);
+                appendField(part, field, whole);
+            }
     };
     if (plan.kind === 'text') appendLiteral(low, b, plan.text);
     else if (plan.kind === 'scalar') {
-        if (plan.scalar === 'string')
-            b.emit(host(low, 'display_quoted', ['i32', 'i32'], load(p), load(p, 4)));
-        else appendScalar(low, b, plan.scalar, scalarRead(low, id, p));
-    } else if (plan.kind === 'record') parts(plan.parts, p);
-    else if (plan.kind === 'union')
+        if (plan.scalar === 'string') {
+            const bytes = headerField(low, id, 0),
+                length = headerField(low, id, 1);
+            b.emit(
+                host(
+                    low,
+                    'display_quoted',
+                    ['i32', 'i32'],
+                    loadField(bytes, p),
+                    loadField(length, p),
+                ),
+            );
+        } else appendScalar(low, b, plan.scalar, scalarRead(low, id, p));
+    } else if (plan.kind === 'record') parts(plan.parts, p, id);
+    else if (plan.kind === 'union') {
+        const tagField = headerField(low, id, 0),
+            payloadField = headerField(low, id, 1);
         layout(low, id).fields.forEach((f, n) => {
-            const side = b.into(() => parts(plan.cases[n]!, load(p, 4)));
-            b.emit(iff(op('i32.eq', load(p), i32(tag(low, f.name))), side));
+            const caseLayout =
+                'layout' in f && f.layout ? f.layout : unsupported('Missing case payload');
+            const side = b.into(() =>
+                parts(plan.cases[n]!, loadField(payloadField, p), caseLayout),
+            );
+            b.emit(iff(op('i32.eq', loadField(tagField, p), i32(tag(low, f.name))), side));
         });
-    else if (plan.kind === 'vector') {
+    } else if (plan.kind === 'vector') {
         const storage = vectorPlan(low, id),
             stride = storage?.stride ?? 4;
+        const dataField = headerField(low, id, 0),
+            lengthField = headerField(low, id, 1);
         appendLiteral(low, b, '[:');
-        each(b, load(p, 4), (k) => {
+        each(b, loadField(lengthField, p), (k) => {
             b.emit(
                 iff(
                     k,
                     b.into(() => appendLiteral(low, b, ', ')),
                 ),
             );
-            const address = add(load(p), op('i32.mul', k, i32(stride)));
+            const address = add(loadField(dataField, p), op('i32.mul', k, i32(stride)));
             const at = element(low, id);
             if (storage) appendElement(low, b, shape, at, plan.element.node, storage, address);
             else append(at, plan.element.node, load(address));
         });
         appendLiteral(low, b, ':]');
+    } else if (plan.kind === 'table') {
+        const comma = b.local();
+        appendLiteral(low, b, plan.value ? 'Map([' : 'Set([');
+        eachSlot(b, p, (slot) => {
+            b.emit(
+                iff(
+                    get(comma),
+                    b.into(() => appendLiteral(low, b, ', ')),
+                ),
+            );
+            b.emit(set(comma, i32(1)));
+            if (plan.value) appendLiteral(low, b, '(');
+            append(plan.key.layout, plan.key.node, slotKey(slot));
+            if (plan.value) {
+                appendLiteral(low, b, ', ');
+                append(plan.value.layout, plan.value.node, slotValue(slot));
+                appendLiteral(low, b, ')');
+            }
+        });
+        appendLiteral(low, b, '])');
     } else {
         // A loop, so a list's length is not bounded by the stack.
         const rest = b.local(),
@@ -149,8 +227,14 @@ export function renderer(low: WasmLowering, shape: DisplayShape, id: string, nod
         b.emit(set(first, i32(1)));
         appendLiteral(low, b, '[');
         const cons = tag(low, 'cons');
+        const tagField = headerField(low, id, 0),
+            payloadField = headerField(low, id, 1);
+        const pairFields = physicalFields(low, plan.pair);
+        const headField = pairFields[0],
+            tailField = pairFields[1];
+        if (!headField || !tailField) unsupported('List cons pair has no head and tail fields');
         const body = b.into(() => {
-            b.emit(ins('br_if', [op('i32.ne', load(get(rest)), i32(cons))], 'end'));
+            b.emit(ins('br_if', [op('i32.ne', loadField(tagField, get(rest)), i32(cons))], 'end'));
             b.emit(
                 iff(
                     op('i32.eqz', get(first)),
@@ -158,8 +242,11 @@ export function renderer(low: WasmLowering, shape: DisplayShape, id: string, nod
                 ),
             );
             b.emit(set(first, i32(0)));
-            append(plan.head.layout, plan.head.node, load(load(get(rest), 4)));
-            b.emit(set(rest, load(load(get(rest), 4), 4)));
+            const pair = b.save(loadField(payloadField, get(rest)));
+            if (headField.access === 'inline')
+                appendInlineScalar(plan.head.layout, plan.head.node, loadField(headField, pair));
+            else append(plan.head.layout, plan.head.node, loadField(headField, pair));
+            b.emit(set(rest, loadField(tailField, pair)));
             b.emit(ins('br', [], 'again'));
         });
         blockLoop(b, 'end', 'again', body);

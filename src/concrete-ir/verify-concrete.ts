@@ -119,7 +119,10 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         }
         if (l.key !== key || l.id !== concreteName('layout', key))
             fail('Physical layout key does not match its origin');
-        if (!isScalarStorage(l.kind) && !['unit', 'record', 'union', 'vector'].includes(l.kind))
+        if (
+            !isScalarStorage(l.kind) &&
+            !['unit', 'record', 'union', 'vector', 'map', 'set'].includes(l.kind)
+        )
             fail('Unknown concrete storage kind');
         unique(l.fields, (f) => f.name, 'layout field');
         for (const f of l.fields) {

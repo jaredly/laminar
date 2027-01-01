@@ -195,7 +195,7 @@ export class EffectAndThrowChecker {
                 .map((path) => ({
                     root,
                     path,
-                    type: this.ends.at(root.type, path, NOWHERE),
+                    type: this.ends.putBack(root.type, path, NOWHERE),
                 })),
         );
     }

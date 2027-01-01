@@ -21,6 +21,7 @@ import {
     type PlatformCheckInput,
 } from './platform/prepare.ts';
 import type { SourceUnit } from './sources.ts';
+import type { SourceOriginMap, SourceOriginRegion } from './source-origin.ts';
 import type { CompileSession } from './cache-types.ts';
 import type { ResolvedPlatformSelection } from './runtime-services.ts';
 
@@ -158,7 +159,7 @@ const adapters = {
     },
     // `wasm-direct-browser` has no bundled host: the default platform's console driver needs a
     // synchronous stdout/stdin, which a page product does not have. Use an explicit platform.
-} satisfies Record<Exclude<BoundaryProfile, 'wasm-direct-browser'>, object>;
+} satisfies Record<Exclude<BoundaryProfile, 'wasm-direct-browser' | 'c-android'>, object>;
 
 const source = (name: string, text: string): SourceUnit => {
     const path = `${defaultPlatformRoot}/${name}`;
@@ -202,8 +203,37 @@ ${entry}()
     });
     const config = source('platform.json', JSON.stringify(platformConfig));
     const profile = options.profile ?? 'ts-node';
+    const layout = assembled.layout;
+    const originRegions: SourceOriginRegion[] = [];
+    if (layout.insertionAt > 0)
+        originRegions.push({
+            kind: 'source',
+            start: 0,
+            end: layout.insertionAt,
+            source: application,
+            sourceStart: 0,
+        });
+    if (layout.insertionLength > 0)
+        originRegions.push({
+            kind: 'generated',
+            start: layout.insertionAt,
+            end: layout.insertionAt + layout.insertionLength,
+        });
+    const documentEnd = layout.documentLength + layout.insertionLength;
+    if (documentEnd > layout.insertionAt + layout.insertionLength)
+        originRegions.push({
+            kind: 'source',
+            start: layout.insertionAt + layout.insertionLength,
+            end: documentEnd,
+            source: application,
+            sourceStart: layout.insertionAt,
+        });
+    const sourceOrigins: SourceOriginMap | undefined = originRegions.length
+        ? { hostId: application.id, regions: originRegions }
+        : undefined;
     const input = {
         root,
+        sourceOrigins,
         bundledDefault: {
             linkImports: new Map([['Driver', driver]]),
             entryName: 'platformRun',

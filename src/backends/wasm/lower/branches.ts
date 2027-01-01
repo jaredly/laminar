@@ -6,12 +6,15 @@ import {
     type IRArmPattern,
     type IRPattern,
 } from '@/src/typed-ir/typed-ir.ts';
+import { fieldAccessCode } from '../layout.ts';
 import { global, globalSet, listStepName, op } from '../runtime.ts';
 import { call, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import {
     isWasmScalarKind,
     layout,
+    listPairLayout,
     literalScalar,
+    physicalFields,
     scalarType,
     tag,
     unit,
@@ -19,7 +22,7 @@ import {
 } from './module.ts';
 import { onePattern } from '@/src/typed-ir/expand-arms.ts';
 import { passIsDiscarded, rewindArena } from './arena.ts';
-import { bind, bindLowered, condition, endpoint, focus } from './patterns.ts';
+import { bind, bindLowered, condition, endpoint, focus, focusLayout } from './patterns.ts';
 import {
     boxedValue,
     clean,
@@ -171,13 +174,19 @@ export function lowerCase(
             const branch = b.into(() => {
                 clean(f, arm.setup ?? []);
                 if (arm.place !== undefined) {
+                    const pattern = onePattern(arm.pattern);
                     const lens = focus(
                         f,
-                        onePattern(arm.pattern),
+                        pattern,
                         lensOf(value(f, i.value), 'case-focus owner').pointer,
+                        subjectLayout,
                     );
+                    const viewLayout = focusLayout(low, pattern, subjectLayout);
                     f.places.set(arm.place, lensValue(lens));
+                    f.placeTypes.set(arm.place, viewLayout);
                     f.loans.set(arm.loan!, lensValue(lens));
+                    const armLoan = low.loans.get(arm.loan!);
+                    if (armLoan?.place) f.placeTypes.set(armLoan.place, viewLayout);
                     // The view layout follows the slots in its body; scalar and tuple projections use the same cells.
                 } else {
                     const bindOne = (p: IRPattern): void =>
@@ -238,7 +247,21 @@ export function lowerLoop(
             if (mark !== undefined) b.emit(set(mark, global('heap')));
             if (i.each) {
                 const { id, layout } = i.each.element;
-                const element = b.save(call(listStepName, cursor!, i32(tag(low, 'cons'))));
+                const listLayout = endpoint(low, f.types.get(i.each.list)!);
+                const pair = physicalFields(low, listPairLayout(low, listLayout));
+                const head = pair[0],
+                    tail = pair[1];
+                if (!head || !tail) unsupported('List cons pair has no head and tail fields');
+                const element = b.save(
+                    call(
+                        listStepName,
+                        cursor!,
+                        i32(tag(low, 'cons')),
+                        i32(head.offset),
+                        i32(fieldAccessCode(head)),
+                        i32(tail.offset),
+                    ),
+                );
                 b.emit(ins('br_if', [op('i32.eqz', element)], end));
                 f.types.set(id, layout);
                 f.lensValues.add(id);

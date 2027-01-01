@@ -6,16 +6,30 @@ import { printExpression, type Expression } from './syntax.ts';
 import { floatFunctions, requireImport } from '@/src/runtime-imports.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
 import { withoutNativePrefix } from '@/src/definition-names.ts';
+import { createsHashTable, hashKeyType } from './hashers.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
 };
 const arithmetic = new Set(nativeNamesInCategory('arithmetic'));
 const taskNatives = new Set(nativeNamesInCategory('task'));
+const tableNatives = new Set([
+    'mapInsert',
+    'mapRemove',
+    'mapClear',
+    'mapKeys',
+    'mapValues',
+    'mapEntries',
+    'setInsert',
+    'setRemove',
+    'setClear',
+    'setToList',
+]);
 export function scalarLowering(
     exact: boolean,
     flow: (t: SemanticFlow) => string,
     dictionary: (t: SemanticType) => string,
+    hashKey: (t: SemanticType) => string,
     cast: (value: string, type: string) => string,
     suspending: boolean,
     javascript: boolean,
@@ -39,7 +53,11 @@ export function scalarLowering(
         return v.number === '-0' ? '-0' : v.number;
     };
     /** The operation itself. Used both for a first-class native and for a direct call. */
-    const nativeExpression = (instance: Instance, values: readonly Expression[]): Expression => {
+    const nativeExpression = (
+        instance: Instance,
+        values: readonly Expression[],
+        capturedHash?: string,
+    ): Expression => {
         const operands = values.map((v) => printExpression(v));
         const text = (source: string): Expression => ({ kind: 'verbatim-literal', source });
         const call = (source: string, args: Expression[]): Expression => ({
@@ -151,6 +169,27 @@ export function scalarLowering(
         else if (n === 'stringJoin') e = `stringJoin(${a},${b})`;
         else if (n === 'stringStripPrefix') e = `stringStripPrefix(${a},${b})`;
         else if (n === 'print') e = `(rt.print(${a}),null)`;
+        else if (createsHashTable(n)) {
+            if (t.result.tag !== 'plain' || t.result.value.tag !== 'con')
+                return fail('Hash table result type');
+            const types = t.result.value.args.map((value) => flow({ tag: 'plain', value }));
+            const typeArguments = javascript ? '' : `<${types.join(',')}>`;
+            const key = capturedHash ?? hashKey(hashKeyType(t));
+            e = `rt.${n}${typeArguments}(${key},scalarEqual)`;
+        } else if (n === 'mapSize' || n === 'setSize') {
+            const size = `rt.read(${a}).table.size`;
+            e = exact ? `BigInt(${size})` : size;
+        } else if (n === 'mapContains' || n === 'setContains') {
+            e = `(rt.read(${a}).table.get(${b}) !== undefined)`;
+        } else if (n === 'mapGet') {
+            const value =
+                t.result.tag === 'plain' && t.result.value.tag === 'con'
+                    ? t.result.value.args[0]
+                    : undefined;
+            if (!value) return fail('Map lookup value type');
+            const copyValue = copier(value);
+            e = `rt.mapGet(${a},${b}${copyValue === 'rt.copy' || copyValue === undefined ? '' : `,${copyValue}`})`;
+        } else if (tableNatives.has(n)) e = `rt.${n}(${operands.join(',')})`;
         else if (n === '[::]') e = 'new Vector([])';
         else if (n === '[:push:]') e = `rt.push(${a},${b})`;
         else if (n === '[:reverse:]') e = `rt.reverse(${a})`;
@@ -181,11 +220,16 @@ export function scalarLowering(
         } else return fail(`Native ${n} is not supported in Phase 1`);
         return { kind: 'opaque', source: e };
     };
-    const nativeCall = (instance: Instance, operands: readonly string[]): string =>
+    const nativeCall = (
+        instance: Instance,
+        operands: readonly string[],
+        capturedHash?: string,
+    ): string =>
         printExpression(
             nativeExpression(
                 instance,
                 operands.map((source) => ({ kind: 'verbatim-literal', source })),
+                capturedHash,
             ),
         );
     const native = (instance: Instance): string => {
@@ -207,10 +251,13 @@ export function scalarLowering(
         const e = nativeCall(
             instance,
             t.args.map((_, i) => `a${i}`),
+            createsHashTable(n) ? 'dict0' : undefined,
         );
         const reference = suspending
             ? `(function* (${args.join(',')})${javascript ? '' : `: Run<${flow(t.result)}>`} { return ${e}; })`
             : `((${args.join(',')})${javascript ? '' : `: ${flow(t.result)}`} => ${e})`;
+        if (createsHashTable(n))
+            return `((dict0${javascript ? '' : ': HashKey'})=>${reference})(${hashKey(hashKeyType(t))})`;
         const operand = t.args[0];
         const ot = operand?.tag === 'plain' ? operand.value : undefined;
         const usesDictionary =

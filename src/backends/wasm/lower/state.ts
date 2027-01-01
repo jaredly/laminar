@@ -1,6 +1,11 @@
-import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
+import type {
+    ConcreteBlock,
+    ConcreteInstruction,
+    ConcreteLayout,
+} from '@/src/concrete-ir/concrete-ir.ts';
 import { positions, type Cleanup, type SlotRef, type UnwindStep } from '@/src/typed-ir/typed-ir.ts';
-import { drop, load } from '../runtime.ts';
+import { loadField, projectionContext, storeField } from '../layout.ts';
+import { drop, load, store } from '../runtime.ts';
 import {
     call,
     func,
@@ -13,13 +18,21 @@ import {
 } from '../syntax.ts';
 import type { ArenaRegionPlan } from './arena.ts';
 import { Builder } from './builder.ts';
-import type { StorageField, StoragePlan } from './storage.ts';
+import type { DirectAccess } from './direct-place.ts';
+import { planRecordLayout, type StoragePlan } from './storage.ts';
 import {
     children,
+    headerField,
     layout,
+    scalarKind,
+    physicalField,
+    physicalFields,
+    physicalLayout,
+    sameLayout,
     scalarRead,
     scalarType,
     tableIndex,
+    tag,
     unit,
     unsupported,
     type WasmLowering,
@@ -36,12 +49,32 @@ import { disposer } from './values.ts';
  * address 8.
  */
 export type BoxedValue = { readonly kind: 'boxed'; readonly layout: string; readonly pointer: I };
-export type LensValue = { readonly kind: 'lens'; readonly pointer: I; readonly noFinish?: boolean };
+export type LensValue = {
+    readonly kind: 'lens';
+    readonly pointer: I;
+    readonly noFinish?: boolean;
+    /** A composite tuple/constructor lens whose get is a fresh parts value, not one location. */
+    readonly composite?: boolean;
+    /** A lens parameter or capture that may be composite at runtime. */
+    readonly maybeComposite?: boolean;
+    /**
+     * The descriptor is a plain storage place (an owned cell), not a projection or a scattered
+     * lens whose read returns a fresh copy. Only these bases can be written through a raw field
+     * path without a projection lens.
+     */
+    readonly storage?: boolean;
+};
 export type ScalarValue = {
     readonly kind: 'scalar';
     readonly layout: string;
     readonly type: ValueType;
     readonly value: I;
+    /**
+     * An existing immutable scalar box that already holds this value. A value copied from a word
+     * slot can reuse that box when a boxed consumer needs a reference, instead of allocating a
+     * duplicate box or mutating the shared box in place.
+     */
+    readonly box?: I;
 };
 export type UnitValue = { readonly kind: 'unit'; readonly pointer: I };
 /**
@@ -62,13 +95,26 @@ export const boxedValue = (layout: string, pointer: I): BoxedValue => ({
     layout,
     pointer,
 });
-export const lensValue = (pointer: I, noFinish = false): LensValue =>
-    noFinish ? { kind: 'lens', pointer, noFinish: true } : { kind: 'lens', pointer };
-export const scalarValue = (layout: string, type: ValueType, value: I): ScalarValue => ({
+export const lensValue = (
+    pointer: I,
+    noFinish = false,
+    storage = false,
+    composite = false,
+    maybeComposite = false,
+): LensValue => ({
+    kind: 'lens',
+    pointer,
+    ...(noFinish ? { noFinish: true } : {}),
+    ...(storage ? { storage: true } : {}),
+    ...(composite ? { composite: true } : {}),
+    ...(maybeComposite ? { maybeComposite: true } : {}),
+});
+export const scalarValue = (layout: string, type: ValueType, value: I, box?: I): ScalarValue => ({
     kind: 'scalar',
     layout,
     type,
     value,
+    ...(box !== undefined ? { box } : {}),
 });
 export const inlineValue = (
     layout: string,
@@ -102,6 +148,7 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
         case 'boxed':
             return value;
         case 'scalar': {
+            if (value.box !== undefined) return boxedValue(value.layout, value.box);
             const pointer = f.b.materializeScalar(
                 value.value,
                 value.type,
@@ -110,17 +157,24 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
             return boxedValue(value.layout, pointer);
         }
         case 'inline': {
-            const pointer = f.b.words(
-                value.fields.map((field) =>
-                    f.b.materializeScalar(
-                        field.value,
-                        field.type,
-                        tableIndex(f.low, disposer(f.low, field.layout)),
-                    ),
-                ),
-            );
-            f.b.disposerHeader(pointer, tableIndex(f.low, disposer(f.low, value.layout)));
-            return boxedValue(value.layout, pointer);
+            const plan = value.plan;
+            const bodyLayout = planRecordLayout(plan);
+            const physical = physicalLayout(f.low, bodyLayout);
+            const pointer = f.b.alloc(physical.size);
+            value.fields.forEach((field, n) => {
+                const dest = physical.fields[n];
+                if (!dest || dest.access !== 'inline')
+                    unsupported('Inline value field is not inline storage');
+                f.b.emit(storeField(dest, pointer, field.value));
+            });
+            f.b.disposerHeader(pointer, tableIndex(f.low, disposer(f.low, bodyLayout)));
+            if (plan.body === undefined || !sameLayout(f.low, value.layout, plan.layout))
+                return boxedValue(value.layout, pointer);
+            const name = layout(f.low, plan.layout).fields[0]?.name;
+            if (name === undefined) return unsupported('Nominal record storage has no body case');
+            const boxed = f.b.save(call('make_union', i32(tag(f.low, name)), pointer));
+            f.b.disposerHeader(boxed, tableIndex(f.low, disposer(f.low, plan.layout)));
+            return boxedValue(value.layout, boxed);
         }
         case 'lens':
             return unsupported('A lens reference is not materialized as a scalar box');
@@ -225,11 +279,20 @@ export function saveValue(f: FunctionState, value: LoweredValue): LoweredValue {
         case 'boxed':
             return boxedValue(value.layout, f.b.save(value.pointer));
         case 'lens':
-            return lensValue(f.b.save(value.pointer), value.noFinish);
+            return lensValue(
+                f.b.save(value.pointer),
+                value.noFinish,
+                value.storage,
+                value.composite,
+                value.maybeComposite,
+            );
         case 'unit':
             return unitValue(f.b.save(value.pointer));
-        case 'scalar':
-            return scalarValue(value.layout, value.type, f.b.save(value.value, value.type));
+        case 'scalar': {
+            const savedValue = f.b.save(value.value, value.type);
+            const savedBox = value.box !== undefined ? f.b.save(value.box) : undefined;
+            return scalarValue(value.layout, value.type, savedValue, savedBox);
+        }
         case 'inline':
             return value;
         default:
@@ -247,6 +310,21 @@ export type TailParameter =
           readonly type: ValueType;
       };
 
+/** Direct-variant tail loop metadata: the direct plan and its physical parameter locals. */
+export type DirectTail = {
+    readonly plan: import('./direct-abi.ts').DirectCodePlan;
+    readonly locals: readonly { readonly name: string; readonly type: ValueType }[];
+};
+
+/** A stable direct cell allocated once per invocation for an addressed local place. */
+export type StableCell = {
+    readonly layout: string;
+    readonly kind: 'scalar' | 'aggregate';
+    /** The Wasm local holding the cell address (typed scalar storage or word slot). */
+    readonly address: string;
+    readonly place: DirectAccess;
+};
+
 /** The loop that a self tail call jumps back to. */
 export type TailLoop = {
     /** The loop's branch label. */
@@ -255,19 +333,11 @@ export type TailLoop = {
     readonly parameters: readonly TailParameter[];
     /** The output ids of the self calls that become jumps. Any other self call stays a call. */
     readonly calls: ReadonlySet<string>;
+    /** Present in the direct variant: arguments update the physical parameter locals directly. */
+    readonly direct?: DirectTail;
 };
 
-/**
- * A proven direct location in a vector buffer. Without `plan` it is the slot address of an
- * element reference. With `plan` it addresses inline element bytes. `field` marks a scalar
- * field already resolved inside an inline element.
- */
-export type DirectAccess = {
-    readonly layout: string;
-    readonly address: I;
-    readonly plan?: StoragePlan;
-    readonly field?: StorageField;
-};
+export type { DirectAccess };
 
 /** A checked index producer that is lowered to a direct slot address instead of a lens. */
 export type DirectIndexPlan = {
@@ -283,6 +353,8 @@ export type ScalarPlace = {
     readonly layout: string;
     readonly type: ValueType;
     readonly local: string;
+    /** Optional local holding the immutable box the value came from, when one is tracked. */
+    readonly box?: string;
 };
 
 /** Lowers a block and returns its result. Instructions that hold blocks are given this. */
@@ -295,20 +367,34 @@ export class FunctionState {
     /** The lens on each place. */
     places = new Map<string, LensValue>();
     loans = new Map<string, LensValue>();
+    /** The source place slot of each acquired lens value, for post-write type tracking. */
+    lensSlots = new Map<string, SlotRef>();
+    /** The lens values of each `lens-tuple`, for post-call layout tracking. */
+    lensTuples = new Map<string, readonly string[]>();
     /** Bound places that are eligible to live in typed locals, and their fixed scalar layout. */
     scalarCandidates: ReadonlyMap<string, string> = new Map();
     /** Eligible scalar places of the whole code, for skipping scalar cleanup in callbacks. */
     scalarPlaceLayouts: ReadonlyMap<string, string> = new Map();
     /** Places currently lowered as typed locals in this function. */
     scalarPlaces = new Map<string, ScalarPlace>();
+    /** Scalar places that are written or moved in the whole code, so they never track a box. */
+    scalarWrittenPlaces: ReadonlySet<string> = new Set();
     /** Acquires that lower to nothing, since the swap they are for sets the local of the place. */
     scalarAcquires: ReadonlyMap<string, string> = new Map();
+    /** Root acquires of typed scalar locals passed read-only as a direct scalar argument. */
+    scalarValueAcquires: ReadonlyMap<string, string> = new Map();
+    /** Local places that have a stable direct cell for this function invocation. */
+    readonly stableCells = new Map<string, StableCell>();
+    /** Direct invoke sites chosen for this code variant. */
+    directCalls: ReadonlySet<string> = new Set();
     /** Scalar loop parameters that the self-tail jump updates directly. */
     readonly loopScalarPlaces = new Set<string>();
     /** Definitions omitted because they only feed a rewritten self tail call or direct call. */
     skipInstructions: ReadonlySet<string> = new Set();
     /** Checked accesses proven to lower directly without element or projection descriptors. */
     directIndex: ReadonlyMap<string, DirectIndexPlan> = new Map();
+    /** Acquires of a place path whose uses are all direct place operations. */
+    directAcquires: ReadonlySet<string> = new Set();
     elidedAcquires: ReadonlySet<string> = new Set();
     unstablePlaces: ReadonlySet<string> = new Set();
     /** False inside a deferred restoration callback, which keeps the generic path. */
@@ -390,18 +476,22 @@ export class FunctionState {
      * `values`, so forgetting those would change its environments.
      */
     withArms<Arm>(arms: readonly Arm[], run: (arm: Arm) => void): void {
-        const { places, loans, placeTypes, scalarPlaces } = this;
+        const { places, loans, placeTypes, scalarPlaces, directPlaces, directLoans } = this;
         for (const arm of arms) {
             this.places = new Map(places);
             this.loans = new Map(loans);
             this.placeTypes = new Map(placeTypes);
             this.scalarPlaces = new Map(scalarPlaces);
+            this.directPlaces = new Map(directPlaces);
+            this.directLoans = new Map(directLoans);
             run(arm);
         }
         this.places = places;
         this.loans = loans;
         this.placeTypes = placeTypes;
         this.scalarPlaces = scalarPlaces;
+        this.directPlaces = directPlaces;
+        this.directLoans = directLoans;
     }
 }
 
@@ -446,7 +536,7 @@ function callback(
                 break;
             }
             case 'lens':
-                inner.values.set(id, lensValue(slot(value.pointer)));
+                inner.values.set(id, lensValue(slot(value.pointer), false, value.storage));
                 break;
             case 'unit':
                 inner.values.set(id, unitValue(slot(value.pointer)));
@@ -455,8 +545,13 @@ function callback(
                 unexpectedValue(value, 'restoration environment value');
         }
     }
-    for (const [id, value] of f.places) inner.places.set(id, lensValue(slot(value.pointer)));
+    for (const [id, value] of f.places)
+        inner.places.set(id, lensValue(slot(value.pointer), false, value.storage));
     for (const [id, value] of f.loans) inner.loans.set(id, lensValue(slot(value.pointer)));
+    // Direct tokens have no lens descriptor to finish; keep their ids so cleanup callbacks skip
+    // them just as the parent does.
+    for (const [id, token] of f.directValues) inner.directValues.set(id, token);
+    for (const [id, token] of f.directLoans) inner.directLoans.set(id, token);
     const env = f.b.words(packed);
     emit(inner);
     inner.b.emit(i32(0));
@@ -555,26 +650,230 @@ export function value(f: FunctionState, id: string): LoweredValue {
  * loop local, which the self-tail jump updates; every other binding writes the local here. The
  * first binding creates the local in the function that lowers it.
  */
-export function saveScalarPlace(f: FunctionState, place: string, layout: string, raw: I): void {
+export function saveScalarPlace(
+    f: FunctionState,
+    place: string,
+    layout: string,
+    raw: I,
+    box?: I,
+): void {
     const existing = f.scalarPlaces.get(place);
+    const trackBox =
+        box !== undefined && !f.scalarWrittenPlaces.has(place) && !f.loopScalarPlaces.has(place);
     if (existing) {
         if (!f.loopScalarPlaces.has(place)) f.b.emit(set(existing.local, raw));
+        if (trackBox && box !== undefined) {
+            if (existing.box) f.b.emit(set(existing.box, box));
+            else {
+                const boxLocal = f.b.local('i32');
+                f.b.emit(set(boxLocal, box));
+                f.scalarPlaces.set(place, { ...existing, box: boxLocal });
+            }
+        }
         f.placeTypes.set(place, layout);
         return;
     }
     const type = scalarType(f.low, layout),
         local = f.b.local(type);
     f.b.emit(set(local, raw));
-    f.scalarPlaces.set(place, { layout, type, local });
+    let info: ScalarPlace = { layout, type, local };
+    if (trackBox && box !== undefined) {
+        const boxLocal = f.b.local('i32');
+        f.b.emit(set(boxLocal, box));
+        info = { ...info, box: boxLocal };
+    }
+    f.scalarPlaces.set(place, info);
     f.placeTypes.set(place, layout);
+}
+
+/** The current logical layout of a slot path, if all its steps are known. */
+export function layoutAtSlot(f: FunctionState, slot: SlotRef): string | undefined {
+    let current = f.placeTypes.get(slot.place);
+    for (const n of positions(slot.path)) {
+        if (!current) return undefined;
+        const id = current;
+        const l = layout(f.low, id);
+        if (l.kind === 'record') {
+            current = children(f.low, id)[n];
+        } else if (l.kind === 'union') {
+            const variant = l.fields[n];
+            current = variant && 'layout' in variant && variant.layout ? variant.layout : undefined;
+        } else return undefined;
+    }
+    return current;
+}
+
+/** The layout a lens's write side produces, falling back to its read side. */
+export function lensWriteLayout(low: WasmLowering, lensLayout: string): string | undefined {
+    const l = layout(low, lensLayout);
+    const replacement = l.fields.find((field) => field.name === 'replacement');
+    if (replacement && 'layout' in replacement && replacement.layout) return replacement.layout;
+    const read = l.fields.find((field) => field.name === 'read');
+    if (read && 'layout' in read && read.layout) return read.layout;
+    const tagged = l.fields.find((field) => field.kind === 'tag');
+    return tagged && tagged.kind === 'tag' ? tagged.layout : undefined;
+}
+
+/** A record layout with one field's logical layout replaced, preserving field names. */
+function replaceRecordFieldLayout(
+    f: FunctionState,
+    baseId: string,
+    index: number,
+    childLayout: string,
+): string {
+    const { low } = f;
+    const base = layout(low, baseId);
+    if (base.kind !== 'record') unsupported(`Cannot replace a field of ${baseId}`);
+    const id = `wasm:record:${baseId}:${index}:${childLayout}`;
+    if (low.layouts.has(id)) return id;
+    const fields = base.fields.map((field, n) =>
+        n === index ? ({ ...field, kind: 'value', layout: childLayout } as typeof field) : field,
+    );
+    const items = fields.map((field) => ('layout' in field && field.layout ? field.layout : ''));
+    const derived: ConcreteLayout = {
+        id,
+        key: `wasm-record:${base.key}:${index}:${childLayout}`,
+        origin: { kind: 'aggregate', items },
+        kind: 'record',
+        fields,
+    };
+    low.layouts.set(id, derived);
+    return id;
+}
+
+type RebuiltRecord = { readonly layout: string; readonly pointer: I };
+
+/** Allocates a replacement record chain carrying `replacement` at `path`. */
+function rebuildRecordWithValue(
+    f: FunctionState,
+    oldPointer: I,
+    oldLayoutId: string,
+    path: readonly number[],
+    replacement: LoweredValue,
+    replacementLayout: string,
+): RebuiltRecord {
+    const { low, b } = f;
+    const oldLayout = layout(low, oldLayoutId);
+    if (oldLayout.kind !== 'record')
+        unsupported(`Cannot rebuild a changed field through ${oldLayout.kind}`);
+    const [index, ...rest] = path;
+    if (index === undefined) unsupported('Missing changed field index');
+    const oldFields = physicalFields(low, oldLayoutId);
+    const updatedChild = rest.length
+        ? rebuildRecordWithValue(
+              f,
+              b.save(loadField(oldFields[index]!, oldPointer)),
+              children(low, oldLayoutId)[index]!,
+              rest,
+              replacement,
+              replacementLayout,
+          )
+        : undefined;
+    const newLayoutId = replaceRecordFieldLayout(
+        f,
+        oldLayoutId,
+        index,
+        updatedChild ? updatedChild.layout : replacementLayout,
+    );
+    const newPhysical = physicalLayout(low, newLayoutId);
+    const newPointer = b.alloc(newPhysical.size);
+    newPhysical.fields.forEach((newField, n) => {
+        if (n === index) {
+            if (updatedChild) {
+                b.emit(storeField(newField, newPointer, updatedChild.pointer));
+            } else if (newField.access === 'inline') {
+                b.emit(
+                    storeField(
+                        newField,
+                        newPointer,
+                        readScalar(f, replacement, 'changed record field'),
+                    ),
+                );
+            } else {
+                b.emit(
+                    storeField(
+                        newField,
+                        newPointer,
+                        pointerWord(f, replacement, 'changed record field'),
+                    ),
+                );
+            }
+            return;
+        }
+        b.emit(storeField(newField, newPointer, loadField(oldFields[n]!, oldPointer)));
+    });
+    return { layout: newLayoutId, pointer: newPointer };
+}
+
+/** Rebuilds a record chain after a type-changing field write and records its new layout. */
+export function rebuildPlacePath(
+    f: FunctionState,
+    slot: SlotRef,
+    replacement: LoweredValue,
+    replacementLayout: string,
+): string | undefined {
+    const { b, low } = f;
+    if (!slot.path.length) {
+        const old = f.placeTypes.get(slot.place);
+        if (old && sameLayout(low, old, replacementLayout)) return old;
+        f.placeTypes.set(slot.place, replacementLayout);
+        return replacementLayout;
+    }
+    const rootLayout = f.placeTypes.get(slot.place);
+    if (!rootLayout || layout(low, rootLayout).kind !== 'record') return undefined;
+    const path = positions(slot.path);
+    let cursor = rootLayout;
+    for (const index of path.slice(0, -1)) {
+        const child = children(low, cursor)[index];
+        if (!child || layout(low, child).kind !== 'record') return undefined;
+        cursor = child;
+    }
+    const target = layoutAtSlot(f, slot);
+    if (target && sameLayout(low, target, replacementLayout)) return rootLayout;
+    const rootLens = f.places.get(slot.place);
+    if (!rootLens) return undefined;
+    const oldPointer = b.save(call('lens_get', rootLens.pointer));
+    const rebuilt = rebuildRecordWithValue(
+        f,
+        oldPointer,
+        rootLayout,
+        path,
+        replacement,
+        replacementLayout,
+    );
+    b.emit(drop(call('lens_set', rootLens.pointer, rebuilt.pointer)));
+    f.placeTypes.set(slot.place, rebuilt.layout);
+    return rebuilt.layout;
 }
 
 export function ref(f: FunctionState, slot: SlotRef): LensValue {
     let lens = f.places.get(slot.place) ?? unsupported(`Missing place ${slot.place}`);
+    let current = f.placeTypes.get(slot.place);
     // Paths are logical projections: a one-case union splits into its payload,
     // while a product splits into its fields. Read the current representation,
     // since a previous swap or call may have changed this slot's type.
-    for (const n of positions(slot.path)) lens = lensValue(f.b.lens(6, lens.pointer, n));
+    for (const n of positions(slot.path)) {
+        const id = current ?? unsupported(`Missing place layout for ${slot.place}`);
+        const l = layout(f.low, id);
+        if (l.kind === 'record') {
+            const field = physicalField(f.low, id, n);
+            const next = children(f.low, id)[n];
+            if (!next) unsupported(`Record field ${n} is missing`);
+            lens = lensValue(f.b.lens(6, lens.pointer, n, 0, projectionContext(field)));
+            current = next;
+        } else if (l.kind === 'union') {
+            const field = headerField(f.low, id, 1);
+            const variant = l.fields[n];
+            const next =
+                variant && 'layout' in variant && variant.layout ? variant.layout : undefined;
+            if (!next) unsupported(`Union case ${n} has no payload layout`);
+            lens = lensValue(f.b.lens(6, lens.pointer, n, 0, projectionContext(field)));
+            current = next;
+        } else
+            unsupported(
+                `Lens path through ${l.kind} (${id}) at step ${n} of ${slot.place} path [${positions(slot.path).join(',')}]`,
+            );
+    }
     return lens;
 }
 
@@ -585,6 +884,31 @@ function refType(f: FunctionState, slot: SlotRef): string | undefined {
         id = children(f.low, id)[n];
     }
     return id;
+}
+
+/** Drops and clears a direct place whose storage is known without a lens descriptor. */
+function cleanDirectPlace(f: FunctionState, place: string, hasPath: boolean): boolean {
+    if (hasPath) return false;
+    const { low, b } = f;
+    const token = f.directPlaces.get(place);
+    if (!token || token.path.length) return false;
+    if (scalarKind(low, token.layout) !== undefined) return true;
+    if (layout(low, token.layout).kind === 'unit') return true;
+    const dispose = tableIndex(low, disposer(low, token.layout));
+    const base = token.base;
+    if (base.kind === 'word-slot') {
+        const pointer = b.save(load(base.address));
+        b.emit(drop(call('drop_value', pointer, dispose)));
+        b.emit(store(base.address, unit));
+        return true;
+    }
+    if (base.kind === 'boxed') {
+        const pointer = b.save(base.pointer);
+        b.emit(drop(call('drop_value', pointer, dispose)));
+        if (base.ownedLocal) b.emit(set(base.ownedLocal, unit));
+        return true;
+    }
+    return false;
 }
 
 export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)[]): void {
@@ -599,6 +923,7 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
             if (lens && !lens.noFinish) b.finish(lens.pointer);
         } else if (c.kind === 'drop-place') {
             if (c.slot.path.length === 0 && f.scalarPlaceLayouts.has(c.slot.place)) continue;
+            if (cleanDirectPlace(f, c.slot.place, c.slot.path.length > 0)) continue;
             const lens = ref(f, c.slot),
                 type = refType(f, c.slot);
             b.emit(
@@ -612,7 +937,13 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
             );
             b.emit(drop(call('lens_set', lens.pointer, unit)));
         } else if (c.kind === 'discard') {
-            if (f.directValues.has(c.value) || f.scalarAcquires.has(c.value)) continue;
+            if (
+                f.directValues.has(c.value) ||
+                f.scalarAcquires.has(c.value) ||
+                f.scalarValueAcquires.has(c.value) ||
+                f.stableCells.has(c.value)
+            )
+                continue;
             if (f.lensValues.has(c.value)) {
                 const lens = lensPointer(value(f, c.value), 'discard lens');
                 const held = value(f, c.value);

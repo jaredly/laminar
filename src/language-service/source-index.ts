@@ -16,6 +16,7 @@ import {
 import { printType } from '../frontend/types.ts';
 import type { EditorProgram } from '../module-check.ts';
 import type { ParseReport } from '../parse.ts';
+import { mapSourceSpan, type SourceOriginMap } from '../source-origin.ts';
 import type { SourceUnit } from '../sources.ts';
 import { printSemanticFlow, printSemanticType } from '../typed-ir/print-typed.ts';
 import { codeTokens, lexicalBindings, walkSyntax, type LexicalBinding } from './lexical.ts';
@@ -82,6 +83,10 @@ export type IndexedSource = {
     parse: ParseReport;
     insertion?: Insertion;
     generated?: true;
+    /** Checker graph unit whose analysis and identities this authored source maps to. */
+    checkerId?: string;
+    /** Origins of linked or composed checker text in the authored source. */
+    origins?: SourceOriginMap;
 };
 
 /** What the index reads of a check: a whole checked program has it, and so does a partial one. */
@@ -112,6 +117,38 @@ export function sourceIndex(
     const visible: VisibleName[] = [];
     const bindingsInSyntax = new Map<string, LexicalBinding>();
     const bySource = new Map(sources.map((unit) => [unit.source.id, unit]));
+    const checkerOf = (unit: IndexedSource): string => unit.checkerId ?? unit.source.id;
+    const hostOrigins = new Map<string, SourceOriginMap>();
+    const hostIndexed = new Map<string, IndexedSource>();
+    for (const unit of sources) {
+        const id = checkerOf(unit);
+        if (unit.origins) hostOrigins.set(unit.origins.hostId, unit.origins);
+        else if (!hostIndexed.has(id)) hostIndexed.set(id, unit);
+    }
+    const authoredSpanIn = (unit: IndexedSource, span: Span): Span | undefined => {
+        if (span.start < 0 || span.end < span.start) return undefined;
+        if (unit.origins) {
+            const mapped = mapSourceSpan(unit.origins, span);
+            return mapped && mapped.source.id === unit.source.id ? mapped.span : undefined;
+        }
+        return authoredSpan(span, unit.source.text.length, unit.insertion);
+    };
+    const locateHostSpan = (
+        hostId: string,
+        span: Span,
+    ): { unit: IndexedSource; span: Span } | undefined => {
+        const origins = hostOrigins.get(hostId);
+        if (origins) {
+            const mapped = mapSourceSpan(origins, span);
+            if (!mapped) return undefined;
+            const unit = bySource.get(mapped.source.id);
+            return unit ? { unit, span: mapped.span } : undefined;
+        }
+        const unit = hostIndexed.get(hostId);
+        if (!unit) return undefined;
+        const mapped = authoredSpan(span, unit.source.text.length, unit.insertion);
+        return mapped ? { unit, span: mapped } : undefined;
+    };
     const authoredTokens = new Map<
         string,
         { tokens: SourceToken[]; indexes: Map<number, number> }
@@ -140,8 +177,10 @@ export function sourceIndex(
             [...unit.interface.types.keys()].filter((name) => !unit.poisoned.has(name)),
         ),
     );
-    for (const { source, parse, insertion, generated } of sources) {
-        const module = checked?.graph.units.get(source.id);
+    for (const unit of sources) {
+        const { source, parse, generated } = unit;
+        const checkerId = checkerOf(unit);
+        const module = checked?.graph.units.get(checkerId);
         const scope = module && checked?.scopes.get(module);
         const analysis = module && checked?.analyses.get(module);
         for (const [name, target] of scope?.types ?? [])
@@ -152,7 +191,7 @@ export function sourceIndex(
                 sourceId: source.id,
                 name,
                 target: decodeDeclarationIdentity(target)
-                    ? definitionIdentity(unitIdentity(source.id), target)
+                    ? definitionIdentity(unitIdentity(checkerId), target)
                     : target,
                 namespace: 'value',
             });
@@ -162,10 +201,7 @@ export function sourceIndex(
         const linkedNames = new Set<string>();
         if (generated && module)
             for (const token of codeTokens(module.source.text)) {
-                if (
-                    token.kind === 'identifier' &&
-                    !authoredSpan(token, source.text.length, insertion)
-                )
+                if (token.kind === 'identifier' && !authoredSpanIn(unit, token))
                     linkedNames.add(module.source.text.slice(token.start, token.end));
             }
         const typeOccurrence = (
@@ -197,7 +233,7 @@ export function sourceIndex(
                     bindingsInSyntax.set(`${source.id}/${binding.selection.start}`, binding);
         const docs = namesOnly ? undefined : indexDocComments(source.text, parse);
         const visit = (item: TopItem, span: Span, prefix: readonly string[]): void => {
-            const identity = (name: string) => declarationIdentity(source.id, [...prefix, name]);
+            const identity = (name: string) => declarationIdentity(checkerId, [...prefix, name]);
             let isChecked = false;
             const add = (
                 name: string,
@@ -206,7 +242,7 @@ export function sourceIndex(
                 parameters?: readonly string[],
             ): void => {
                 const selection = tokenSpan(written);
-                const value = definitionIdentity(unitIdentity(source.id), identity(name));
+                const value = definitionIdentity(unitIdentity(checkerId), identity(name));
                 const id =
                     kind === 'test' || kind === 'signature'
                         ? `${source.id}/${kind}/${selection.start}`
@@ -220,20 +256,18 @@ export function sourceIndex(
                     definition && 'declaration' in definition ? definition.declaration : undefined;
                 const declaredAt =
                     signature &&
-                    authoredSpan(
-                        { start: signature.name.loc, end: signature.name.loc },
-                        source.text.length,
-                        insertion,
-                    );
+                    authoredSpanIn(unit, {
+                        start: signature.name.loc,
+                        end: signature.name.loc,
+                    });
                 const interrupted =
                     kind === 'signature' &&
                     analysis?.interruptedSignatures.find(
                         ({ declaration }) =>
-                            authoredSpan(
-                                { start: declaration.name.loc, end: declaration.name.loc },
-                                source.text.length,
-                                insertion,
-                            )?.start === selection.start,
+                            authoredSpanIn(unit, {
+                                start: declaration.name.loc,
+                                end: declaration.name.loc,
+                            })?.start === selection.start,
                     );
                 const paired = kind === 'signature' && declaredAt?.start === selection.start;
                 const scheme = interrupted
@@ -420,47 +454,49 @@ export function sourceIndex(
         ];
         for (const elaboration of elaborations) {
             if (!isElaboration(elaboration) || elaboration.sourceId === undefined) continue;
-            const sourceId = elaboration.sourceId;
-            const unit = bySource.get(sourceId);
-            if (!unit || seen.has(elaboration.id)) continue;
+            const hostId = elaboration.sourceId;
+            if (seen.has(elaboration.id)) continue;
+            if (!hostOrigins.has(hostId) && !hostIndexed.has(hostId)) continue;
             seen.add(elaboration.id);
             const nodes = new Map(elaboration.nodes.map((node) => [node.id, node]));
             const bindings = new Map(elaboration.bindings.map((binding) => [binding.id, binding]));
             const captures = new Map(elaboration.captures.map(({ from, to }) => [to, from]));
             const spanOf = (written: WrittenName | undefined) =>
-                written &&
-                authoredSpan(tokenSpan(written), unit.source.text.length, unit.insertion);
+                written && locateHostSpan(hostId, tokenSpan(written));
             const authoredBindings = new Map<string, Declaration>();
             for (const binding of bindings.values()) {
                 if (binding.kind !== 'local' && binding.kind !== 'alias') continue;
                 const declaration = binding.declaration && nodes.get(binding.declaration);
                 const selection = declaration && spanOf(declaration.sourceName);
                 if (!selection) continue;
-                const name = unit.source.text.slice(selection.start, selection.end);
+                const { unit: selectedUnit, span: selectedSpan } = selection;
+                const name = selectedUnit.source.text.slice(selectedSpan.start, selectedSpan.end);
                 if (name !== binding.name) continue;
-                const written = bindingsInSyntax.get(`${sourceId}/${selection.start}`);
+                const written = bindingsInSyntax.get(
+                    `${selectedUnit.source.id}/${selectedSpan.start}`,
+                );
                 // Where the other patterns of an arm bind the same name.
                 const again = (binding.alternatives ?? []).flatMap((node) => {
-                    const span = spanOf(nodes.get(node)?.sourceName);
-                    if (!span) return [];
-                    const key = `${sourceId}/${span.start}`;
+                    const located = spanOf(nodes.get(node)?.sourceName);
+                    if (!located) return [];
+                    const key = `${located.unit.source.id}/${located.span.start}`;
                     const shorthand = bindingsInSyntax.get(key)?.shorthand;
                     bindingsInSyntax.delete(key);
-                    return [{ span, shorthand }];
+                    return [{ ...located, shorthand }];
                 });
                 const indexed: Declaration = {
                     ...written,
                     ...(again.some((one) => one.shorthand) && { shorthand: true }),
                     id: binding.id,
-                    sourceId,
+                    sourceId: selectedUnit.source.id,
                     name,
                     kind: 'binding',
-                    span: selection,
+                    span: selectedSpan,
                     trust: 'checked',
                     semanticType: binding.initialType,
                     access: binding.access,
                     purity: purityOf(binding.initialType),
-                    selection,
+                    selection: selectedSpan,
                     type: printSemanticFlow(
                         { tag: 'plain', value: binding.initialType },
                         displayName,
@@ -468,10 +504,10 @@ export function sourceIndex(
                 };
                 declarations.push(indexed);
                 authoredBindings.set(binding.id, indexed);
-                for (const { span } of again)
+                for (const one of again)
                     occurrences.push({
-                        sourceId,
-                        span,
+                        sourceId: one.unit.source.id,
+                        span: one.span,
                         target: binding.id,
                         type: indexed.type,
                         semanticType: binding.initialType,
@@ -487,14 +523,11 @@ export function sourceIndex(
                 const key = constructorKeyOf(instance.definition);
                 const node = nodes.get(instance.node);
                 if (!key || node?.kind !== 'constructor' || node.loc === undefined) continue;
-                const mapped = authoredSpan(
-                    { start: node.loc, end: node.loc },
-                    unit.source.text.length,
-                    unit.insertion,
-                );
-                if (!mapped) continue;
+                const located = locateHostSpan(hostId, { start: node.loc, end: node.loc });
+                if (!located) continue;
+                const { unit: nodeUnit, span: mapped } = located;
                 const tag = tagOf(key);
-                const sourceTokens = authoredTokens.get(sourceId)!;
+                const sourceTokens = authoredTokens.get(nodeUnit.source.id)!;
                 const first = sourceTokens.indexes.get(mapped.start);
                 if (first === undefined) continue;
                 let member: Span | undefined;
@@ -503,15 +536,16 @@ export function sourceIndex(
                     const token = sourceTokens.tokens[index]!;
                     if (token.kind !== 'identifier') break;
                     terminal = { start: token.start, end: token.end };
-                    if (unit.source.text.slice(token.start, token.end) === tag) member = terminal;
+                    if (nodeUnit.source.text.slice(token.start, token.end) === tag)
+                        member = terminal;
                     const dot = sourceTokens.tokens[index + 1];
-                    if (!dot || unit.source.text.slice(dot.start, dot.end) !== '.') break;
+                    if (!dot || nodeUnit.source.text.slice(dot.start, dot.end) !== '.') break;
                 }
                 const wrapper = tag === typeOf(key);
                 const span = wrapper ? terminal : member;
                 if (span)
                     occurrences.push({
-                        sourceId,
+                        sourceId: nodeUnit.source.id,
                         span,
                         target: wrapper ? typeOf(key) : instance.definition,
                         type: printSemanticType(instance.type, [], displayName),
@@ -520,34 +554,33 @@ export function sourceIndex(
             }
             // The member name of a dot call has no written name of its own.
             const methods = new Set(elaboration.methodCalls?.map(({ callee }) => callee));
-            const memberSpan = (loc: number): Span | undefined => {
-                const mapped = authoredSpan(
-                    { start: loc, end: loc },
-                    unit.source.text.length,
-                    unit.insertion,
-                );
-                if (!mapped) return undefined;
-                const { tokens, indexes } = authoredTokens.get(sourceId)!;
-                const token = tokens[indexes.get(mapped.start) ?? -1];
-                return token && { start: token.start, end: token.end };
+            const memberSpan = (loc: number): { unit: IndexedSource; span: Span } | undefined => {
+                const located = locateHostSpan(hostId, { start: loc, end: loc });
+                if (!located) return undefined;
+                const { tokens, indexes } = authoredTokens.get(located.unit.source.id)!;
+                const token = tokens[indexes.get(located.span.start) ?? -1];
+                return token
+                    ? { unit: located.unit, span: { start: token.start, end: token.end } }
+                    : undefined;
             };
             for (const use of elaboration.uses) {
                 const node = nodes.get(use.node);
                 // A field projection carries the enclosing binding's identity. Only actual
                 // identifier nodes (including resolved qualified values) name that binding.
                 if (node?.kind !== 'id') continue;
-                const span =
+                const located =
                     methods.has(node.id) && node.loc !== undefined
                         ? memberSpan(node.loc)
                         : spanOf(node.sourceName);
-                if (!span) continue;
+                if (!located) continue;
+                const { unit: useUnit, span } = located;
                 let id = use.binding;
                 while (captures.has(id)) id = captures.get(id)!;
                 const binding = bindings.get(id);
                 if (!binding || binding.kind === 'projection') continue;
                 if (
                     binding.kind !== 'global' &&
-                    unit.source.text.slice(span.start, span.end) !== binding.name
+                    useUnit.source.text.slice(span.start, span.end) !== binding.name
                 )
                     continue;
                 const instance = instances.get(node.id);
@@ -561,6 +594,7 @@ export function sourceIndex(
                         ? [...authoredBindings.values()]
                               .filter(
                                   (one) =>
+                                      one.sourceId === useUnit.source.id &&
                                       one.name === binding.name &&
                                       one.scope &&
                                       one.scope.start <= span.start &&
@@ -572,7 +606,7 @@ export function sourceIndex(
                         : undefined;
                 const semanticType = flow && definedType(binding.definition, valueType(flow));
                 occurrences.push({
-                    sourceId,
+                    sourceId: useUnit.source.id,
                     span,
                     target: binding.definition ?? lexical?.id ?? binding.id,
                     type: namesOnly || !flow ? undefined : printSemanticFlow(flow, displayName),

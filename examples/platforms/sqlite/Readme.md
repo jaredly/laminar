@@ -7,22 +7,22 @@ linear resources, typed bind and column calls, and ordinary Laminar code on top 
 not fit the wire subset: rows and column values cross the boundary one typed call at a time, not as
 a `Vector(Row)`.
 
-| Directory | Contents |
-| --- | --- |
+| Directory   | Contents                                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `platform/` | The CLI contract, `Console`, `Diag`, `Driver`, both adapters, and the public database modules selected from [`sqlite-core`](../sqlite-core/Readme.md) |
-| `apps/` | The proof applications and conformance corpus programs (`notes`, `bank`, ...) |
-| `leaky/` | Malformed programs the checker must reject, and two accepted controls |
-| `tools/` | `vendor-sqlite.ts`, which derives the vendored SQLite sources from the pinned original |
+| `apps/`     | The proof applications and conformance corpus programs (`notes`, `bank`, ...)                                                                         |
+| `leaky/`    | Malformed programs the checker must reject, and two accepted controls                                                                                 |
+| `tools/`    | `vendor-sqlite.ts`, which derives the vendored SQLite sources from the pinned original                                                                |
 
 Tests: `test/platforms/phase6-sqlite.test.ts` and the corpus `test/platforms/sqlite-corpus.ts`
 (`bun test test/platforms/phase6-sqlite.test.ts`; CI job `platform-extensibility`).
 
 ## Adapters, and what is not advertised
 
-| Profile | Implementation | Notes |
-| --- | --- | --- |
-| `c-native` | SQLite 3.53.3 amalgamation vendored under `platform/host/c/vendor/` | No system library: nothing links `libsqlite3`. Compile-time options live in `host/c/sqlite_amalgamation.c`. See `vendor/Readme.md` for provenance. |
-| `ts-node` | Node's built-in `node:sqlite` | Needs Node 24 or newer (checked at start-up). The module is experimental; its warning is suppressed so stderr matches the C adapter. The SQLite version is whatever Node embeds (3.51.2 in 24.13). |
+| Profile    | Implementation                                                      | Notes                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `c-native` | SQLite 3.53.3 amalgamation vendored under `platform/host/c/vendor/` | No system library: nothing links `libsqlite3`. Compile-time options live in `host/c/sqlite_amalgamation.c`. See `vendor/Readme.md` for provenance.                                                 |
+| `ts-node`  | Node's built-in `node:sqlite`                                       | Needs Node 24 or newer (checked at start-up). The module is experimental; its warning is suppressed so stderr matches the C adapter. The SQLite version is whatever Node embeds (3.51.2 in 24.13). |
 
 There is **no Go adapter**. The plan made it conditional on vendoring `modernc.org/sqlite`, whose
 per-platform generated sources are hundreds of megabytes in the module cache; it could not be
@@ -94,19 +94,20 @@ anything that mentions both resources lives in `Stmt` or `Query`.
   any number of statement lenses can coexist without callback helpers. Scope exit and checked errors
   end the lens and finalize the statement automatically. For example:
 
-  ```text
-  {
-      let first = ~Stmt.prepare(~db, "SELECT 1")
-      let second = ~Stmt.prepare(~db, "SELECT 2")
-      Db.exec(~db, "CREATE TABLE IF NOT EXISTS t(x)")
-      Stmt.step(~first)
-      Stmt.step(~second)
-  } // both statements are finalized, including if the second prepare or either step throws
-  ```
+    ```text
+    {
+        let first = ~Stmt.prepare(~db, "SELECT 1")
+        let second = ~Stmt.prepare(~db, "SELECT 2")
+        Db.exec(~db, "CREATE TABLE IF NOT EXISTS t(x)")
+        Stmt.step(~first)
+        Stmt.step(~second)
+    } // both statements are finalized, including if the second prepare or either step throws
+    ```
 
-  The host still ties each statement to its database; the statement lens does not retain a parent
-  borrow. Keep statements inside their connection's lifetime. `Db.withSecond` retains its callback
-  API because closing a connection can report a checked error; lens cleanups cannot throw.
+    The host still ties each statement to its database; the statement lens does not retain a parent
+    borrow. Keep statements inside their connection's lifetime. `Db.withSecond` retains its callback
+    API because closing a connection can report a checked error; lens cleanups cannot throw.
+
 - `Db.close` always releases. A statement still live host-side when the database closes is
   finalized first and then reported as `Misuse("statements outstanding: n")`.
 - A handle used after release or after its owner closed is a host-detected misuse: a checked

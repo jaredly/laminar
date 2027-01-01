@@ -12,6 +12,7 @@ import { encodeWasm } from '@/src/backends/wasm/encode.ts';
 import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import {
     BRIDGE_VERSION,
+    MAX_BRIDGE_FRAME_BYTES,
     readArgumentFrame,
     readOutcomeFrame,
     writeArgumentFrame,
@@ -81,7 +82,10 @@ function instantiate(plan: WasmPlan, host: HostImpl = () => ({ status: 'ok', val
                 throw new Error(`bridge: undeclared error ${outcome.tag}`);
             response = writeErrorOutcomeFrame(hostPlan.errors, { tag: outcome.tag });
         } else response = outcome.bytes;
-        const ptr = allocate(Math.max(response.length, 1));
+        (instance.exports.scratch_reset as () => void)();
+        const ptr = (instance.exports.scratch_allocate as (size: number) => number)(
+            response.length,
+        );
         region(ptr, response.length).set(response);
         return ptr;
     };
@@ -116,7 +120,7 @@ function instantiate(plan: WasmPlan, host: HostImpl = () => ({ status: 'ok', val
         const entry = plan.boundary.entries[index]!;
         (instance.exports.reset as () => void)();
         const frame = writeArgumentFrame(entry.parameters, values);
-        const ptr = allocate(Math.max(frame.length, 1));
+        const ptr = (instance.exports.scratch_allocate as (size: number) => number)(frame.length);
         region(ptr, frame.length).set(frame);
         const outcomePtr = (instance.exports[`entry_${index}`] as (p: number, n: number) => number)(
             ptr,
@@ -131,6 +135,8 @@ function instantiate(plan: WasmPlan, host: HostImpl = () => ({ status: 'ok', val
         (instance.exports.reset as () => void)();
         return outcome;
     };
+    const global = (name: string): number =>
+        Number((instance.exports[name] as WebAssembly.Global).value) >>> 0;
     return {
         bytes,
         instance,
@@ -138,6 +144,13 @@ function instantiate(plan: WasmPlan, host: HostImpl = () => ({ status: 'ok', val
         memory,
         allocate,
         call,
+        heap: () => global('heap'),
+        scratch: () => ({
+            base: global('scratch_base'),
+            capacity: global('scratch_capacity'),
+            cursor: global('scratch_cursor'),
+            highWater: global('scratch_high_water'),
+        }),
         lastTrap: () => trapCode,
         clearTrap: () => {
             trapCode = undefined;
@@ -342,6 +355,144 @@ fn run() {
     });
 });
 
+describe('wasm-direct-node: bridge scratch frames', () => {
+    it('reuses scratch across many host calls in one entry without moving the arena', () => {
+        const source = `import Console
+run :: (Int, String) => Int
+fn run(n, text) {
+    let operation = Console.line
+    for i in 0..n {
+        operation(text)
+    }
+    n - n
+}
+`;
+        const plan = planWasmBoundary(
+            accepted({
+                root: '/app/main.lm',
+                modules: { '/app/Console.lm': CONSOLE_MODULE(), '/app/main.lm': source },
+                operations: [
+                    { module: '/app/Console.lm', name: 'Console.line', ownerId: 'fixture' },
+                ],
+                exports: [{ name: 'run' }],
+                effectAliases: boundaryEffectAliases,
+            }),
+        );
+        let loader!: ReturnType<typeof instantiate>;
+        const heaps: number[] = [];
+        let calls = 0;
+        loader = instantiate(plan, () => {
+            calls++;
+            heaps.push(loader.heap());
+            return { status: 'ok', value: null };
+        });
+        const text = '0123456789abcdef0123456789abcdef';
+        expect(loader.call(0, [2000n, text])).toEqual({ status: 0, value: 0n });
+        expect(calls).toBe(2000);
+        expect(new Set(heaps).size).toBe(1);
+        const host = plan.boundary.hosts[0]!;
+        const entry = plan.boundary.entries[0]!;
+        const frames = [
+            writeArgumentFrame(entry.parameters, [2000n, text]).length,
+            writeOutcomeFrame(entry.result, 0n).length,
+            writeArgumentFrame(host.parameters, [text]).length,
+            writeOutcomeFrame(host.result, null).length,
+        ];
+        const scratch = loader.scratch();
+        expect(scratch.highWater).toBe(Math.max(...frames));
+        expect(scratch.capacity).toBeGreaterThanOrEqual(scratch.highWater);
+        expect(scratch.cursor).toBe(scratch.base);
+    });
+
+    it('decodes large host responses into live values before resetting scratch', () => {
+        const module = `type Console = {}
+impl Console {
+    fetch :: (Int) => String
+    fn fetch(n) { "" }
+}`;
+        const source = `import Console
+run :: (Int) => Bool
+fn run(n) {
+    let a = Console.fetch(n)
+    let b = Console.fetch(n)
+    a == b
+}
+`;
+        const plan = planWasmBoundary(
+            accepted({
+                root: '/app/main.lm',
+                modules: { '/app/Console.lm': module, '/app/main.lm': source },
+                operations: [
+                    { module: '/app/Console.lm', name: 'Console.fetch', ownerId: 'fixture' },
+                ],
+                exports: [{ name: 'run' }],
+                effectAliases: boundaryEffectAliases,
+            }),
+        );
+        const text = 'z'.repeat(50_000);
+        const loader = instantiate(plan, () => ({ status: 'ok', value: text }));
+        expect(loader.call(0, [50_000n])).toEqual({ status: 0, value: true });
+        const host = plan.boundary.hosts[0]!;
+        const entry = plan.boundary.entries[0]!;
+        const response = writeOutcomeFrame(host.result, text);
+        const scratch = loader.scratch();
+        expect(scratch.highWater).toBe(
+            Math.max(
+                writeArgumentFrame(entry.parameters, [50_000n]).length,
+                writeOutcomeFrame(entry.result, true).length,
+                writeArgumentFrame(host.parameters, [50_000n]).length,
+                response.length,
+            ),
+        );
+    });
+
+    it('resets scratch on caught declared errors and keeps serving the same entry', () => {
+        const source = `import Console
+run :: () => Int
+fn run() {
+    let mut value = try {
+        Console.line("fail")
+        0
+    } catch { OutputFailed -> 10 }
+    Console.line("ok")
+    value + 1
+}
+`;
+        const plan = hostedPlan(source, true);
+        let calls = 0;
+        const loader = instantiate(plan, (_operationId, values) => {
+            calls++;
+            return values[0] === 'fail'
+                ? { status: 'declared-error', tag: 'OutputFailed' }
+                : { status: 'ok', value: null };
+        });
+        expect(loader.call(0, [])).toEqual({ status: 0, value: 11n });
+        expect(calls).toBe(2);
+        expect(loader.scratch().cursor).toBe(loader.scratch().base);
+        expect(loader.call(0, [])).toEqual({ status: 0, value: 11n });
+        const host = plan.boundary.hosts[0]!;
+        const entry = plan.boundary.entries[0]!;
+        const scratch = loader.scratch();
+        expect(scratch.highWater).toBe(
+            Math.max(
+                writeOutcomeFrame(entry.result, 11n).length,
+                writeArgumentFrame(host.parameters, ['fail']).length,
+                writeOutcomeFrame(host.result, null).length,
+                writeErrorOutcomeFrame(host.errors!, { tag: 'OutputFailed' }).length,
+            ),
+        );
+    });
+
+    it('traps 8 on a host response frame over the cap', () => {
+        const plan = hostedPlan();
+        const header = new Uint8Array(8);
+        new DataView(header.buffer).setUint32(0, MAX_BRIDGE_FRAME_BYTES + 1, true);
+        const loader = instantiate(plan, () => ({ status: 'raw', bytes: header }));
+        expect(() => loader.call(0, [])).toThrow();
+        expect(loader.lastTrap()).toBe(8);
+    });
+});
+
 describe('wasm-direct-node: validation rejections', () => {
     it('validates the wasm-direct-node assembly declaration and tolerates its absence', () => {
         const withDeclaration = accepted({
@@ -487,7 +638,7 @@ describe('wasm-direct-node: malformed frames', () => {
         const loader = instantiate(plan);
         loader.clearTrap();
         (loader.exports.reset as () => void)();
-        const ptr = loader.allocate(8);
+        const ptr = (loader.exports.scratch_allocate as (size: number) => number)(8);
         expect(() =>
             (loader.exports.entry_0 as (p: number, n: number) => number)(ptr, 0),
         ).toThrow();

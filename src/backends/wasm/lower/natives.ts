@@ -8,6 +8,7 @@ import { assertEqualText, type DisplayShape } from '@/src/display-shape.ts';
 import { appendLiteral, finishText, renderer } from './render.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { importName, requireImport, type RuntimeImport } from '@/src/runtime-imports.ts';
+import { loadField, projectionContext, storeField, vectorBox } from '../layout.ts';
 import {
     call,
     f64,
@@ -20,21 +21,29 @@ import {
     type Instruction as I,
     type ValueType,
 } from '../syntax.ts';
-import { add, at, drop, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
-import { Builder, blockLoop, each, eachCons, vectorHeader } from './builder.ts';
+import { add, drop, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
+import { Builder, blockLoop, each, eachCons } from './builder.ts';
 import { endpoint } from './patterns.ts';
 import {
     elementBytes,
     loadStorageField,
     maxPlanLength,
+    planRecordLayout,
     storeStorageField,
     vectorPlan,
     type StoragePlan,
 } from './storage.ts';
 import { clone, disposer, equality } from './values.ts';
+import { tableNatives } from './table-natives.ts';
 import {
+    errorPayloadRecord,
+    headerField,
+    headerRecord,
     isWasmScalarKind,
     layout,
+    listPairLayout,
+    physicalFields,
+    physicalLayout,
     raise,
     raises,
     scalarRead,
@@ -263,15 +272,22 @@ export function lowerNative(
 }
 
 /** A string's characters as a `List(Char)`: a `cons` cell for each, ending in `nil`. */
-function charList({ low, b, a }: NativeCall): I {
+function charList({ low, b, a, argLayouts, result }: NativeCall): I {
+    const bytesField = headerField(low, argLayouts[0]!, 0),
+        lengthField = headerField(low, argLayouts[0]!, 1);
     const cursor = b.local(),
-        end = b.save(add(load(a), load(a, 4))),
+        end = b.save(add(loadField(bytesField, a), loadField(lengthField, a))),
         code = b.local(),
         byte = b.local();
     const nil = b.save(call('make_union', i32(tag(low, 'nil')), unit)),
         root = b.words([nil]),
         tail = b.local();
-    b.emit(set(cursor, load(a)));
+    const pairLayout = listPairLayout(low, result),
+        pairFields = physicalFields(low, pairLayout),
+        headField = pairFields[0]!,
+        tailField = pairFields[1]!,
+        pairSize = physicalLayout(low, pairLayout).size;
+    b.emit(set(cursor, loadField(bytesField, a)));
     b.emit(set(tail, root));
     const body = b.into(() => {
         b.emit(ins('br_if', [op('i32.ge_u', get(cursor), end)], 'charsEnd'));
@@ -304,11 +320,18 @@ function charList({ low, b, a }: NativeCall): I {
                 ],
             ),
         );
-        const character = b.scalar(get(code), 'i32'),
-            pair = b.words([character, nil]),
-            node = b.save(call('make_union', i32(tag(low, 'cons')), pair));
+        const pair = b.alloc(pairSize);
+        b.emit(
+            storeField(
+                headField,
+                pair,
+                headField.access === 'inline' ? get(code) : b.scalar(get(code), 'i32'),
+            ),
+        );
+        b.emit(storeField(tailField, pair, nil));
+        const node = b.save(call('make_union', i32(tag(low, 'cons')), pair));
         b.emit(store(get(tail), node));
-        b.emit(set(tail, at(pair, 1)));
+        b.emit(set(tail, add(pair, i32(tailField.offset))));
         b.emit(ins('br', [], 'chars'));
     });
     blockLoop(b, 'charsEnd', 'chars', body);
@@ -316,14 +339,14 @@ function charList({ low, b, a }: NativeCall): I {
 }
 
 /** `String.byteCount`: the UTF-8 byte length of a string box. */
-function stringByteCount({ a, box }: NativeCall): I {
-    return box(op('i64.extend_i32_u', load(a, 4)));
+function stringByteCount({ low, a, argLayouts, box }: NativeCall): I {
+    return box(op('i64.extend_i32_u', loadField(headerField(low, argLayouts[0]!, 1), a)));
 }
 
 /** `String.charCount`: count bytes that begin a scalar value. */
-function stringCharCount({ b, a, box }: NativeCall): I {
-    const bytes = b.save(load(a)),
-        length = b.save(load(a, 4)),
+function stringCharCount({ low, b, a, argLayouts, box }: NativeCall): I {
+    const bytes = b.save(loadField(headerField(low, argLayouts[0]!, 0), a)),
+        length = b.save(loadField(headerField(low, argLayouts[0]!, 1), a)),
         count = b.local();
     b.emit(set(count, i32(0)));
     each(b, length, (k) => {
@@ -342,11 +365,11 @@ function stringCharCount({ b, a, box }: NativeCall): I {
 }
 
 /** `String.stripPrefix`: the suffix after a matching prefix in Some, else None. */
-function stringStripPrefix({ low, b, a, c }: NativeCall): I {
-    const bytes = b.save(load(a)),
-        length = b.save(load(a, 4)),
-        prefixBytes = b.save(load(c)),
-        prefixLength = b.save(load(c, 4));
+function stringStripPrefix({ low, b, a, c, argLayouts }: NativeCall): I {
+    const bytes = b.save(loadField(headerField(low, argLayouts[0]!, 0), a)),
+        length = b.save(loadField(headerField(low, argLayouts[0]!, 1), a)),
+        prefixBytes = b.save(loadField(headerField(low, argLayouts[1]!, 0), c)),
+        prefixLength = b.save(loadField(headerField(low, argLayouts[1]!, 1), c));
     const matches = b.save(call('string_has_prefix', bytes, length, prefixBytes, prefixLength));
     const result = b.local();
     const some = tag(low, 'Some'),
@@ -368,23 +391,34 @@ function stringStripPrefix({ low, b, a, c }: NativeCall): I {
 }
 
 /** `String.split`: literal non-overlapping fields, or scalar fields for an empty separator. */
-function stringSplit({ low, b, a, c }: NativeCall): I {
+function stringSplit({ low, b, a, c, result, argLayouts }: NativeCall): I {
     const cons = tag(low, 'cons'),
         nil = tag(low, 'nil');
-    const bytes = b.save(load(a)),
-        length = b.save(load(a, 4));
-    const separator = b.save(load(c)),
-        separatorLength = b.save(load(c, 4));
+    const bytesField = headerField(low, argLayouts[0]!, 0),
+        lengthField = headerField(low, argLayouts[0]!, 1);
+    const bytes = b.save(loadField(bytesField, a)),
+        length = b.save(loadField(lengthField, a));
+    const separatorField = headerField(low, argLayouts[1]!, 0),
+        separatorLengthField = headerField(low, argLayouts[1]!, 1);
+    const separator = b.save(loadField(separatorField, c)),
+        separatorLength = b.save(loadField(separatorLengthField, c));
     const empty = b.save(call('make_union', i32(nil), unit));
     const head = b.local(),
         tail = b.local();
+    const pairLayout = listPairLayout(low, result),
+        pairFields = physicalFields(low, pairLayout),
+        headField = pairFields[0]!,
+        tailField = pairFields[1]!,
+        pairSize = physicalLayout(low, pairLayout).size;
     b.emit(set(head, empty));
     b.emit(set(tail, i32(0)));
     const append = (piece: I): void => {
-        const pair = b.words([piece, empty]);
+        const pair = b.alloc(pairSize);
+        b.emit(storeField(headField, pair, piece));
+        b.emit(storeField(tailField, pair, empty));
         const node = b.save(call('make_union', i32(cons), pair));
         b.emit(iff(get(tail), [store(get(tail), node)], [set(head, node)]));
-        b.emit(set(tail, add(pair, i32(4))));
+        b.emit(set(tail, add(pair, i32(tailField.offset))));
     };
     const splitScalars = b.into(() => {
         const at = b.local();
@@ -443,17 +477,22 @@ function stringSplit({ low, b, a, c }: NativeCall): I {
 }
 
 /** `String.join`: one allocation sized to the result, filled in two linear passes. */
-function stringJoin({ low, b, a, c }: NativeCall): I {
+function stringJoin({ low, b, a, c, argLayouts, result }: NativeCall): I {
     const cons = tag(low, 'cons');
-    const separator = b.save(load(c)),
-        separatorLength = b.save(load(c, 4));
+    const pieceBytesField = headerField(low, argLayouts[1]!, 0),
+        pieceLengthField = headerField(low, argLayouts[1]!, 1);
+    const separator = b.save(loadField(pieceBytesField, c)),
+        separatorLength = b.save(loadField(pieceLengthField, c));
+    const pairFields = physicalFields(low, listPairLayout(low, argLayouts[0]!)),
+        headField = pairFields[0]!,
+        tailField = pairFields[1]!;
     const total = b.local(),
         count = b.local();
     b.emit(set(total, i32(0)));
     b.emit(set(count, i32(0)));
-    eachCons(b, cons, a, (pair) => {
-        const piece = b.save(load(pair));
-        b.emit(set(total, add(get(total), load(piece, 4))));
+    eachCons(b, cons, a, headField, tailField, (pair, head) => {
+        const piece = b.save(loadField(head, pair));
+        b.emit(set(total, add(get(total), loadField(pieceLengthField, piece))));
         b.emit(set(count, add(get(count), i32(1))));
     });
     b.emit(
@@ -469,7 +508,7 @@ function stringJoin({ low, b, a, c }: NativeCall): I {
         first = b.local();
     b.emit(set(offset, i32(0)));
     b.emit(set(first, i32(1)));
-    eachCons(b, cons, a, (pair) => {
+    eachCons(b, cons, a, headField, tailField, (pair, head) => {
         b.emit(
             iff(op('i32.eqz', get(first)), [
                 iff(op('i32.gt_u', separatorLength, i32(0)), [
@@ -479,16 +518,20 @@ function stringJoin({ low, b, a, c }: NativeCall): I {
             ]),
         );
         b.emit(set(first, i32(0)));
-        const piece = b.save(load(pair));
-        const pieceLength = b.save(load(piece, 4));
+        const piece = b.save(loadField(head, pair));
+        const pieceLength = b.save(loadField(pieceLengthField, piece));
         b.emit(
             iff(op('i32.gt_u', pieceLength, i32(0)), [
-                ins('memory.copy', [add(data, get(offset)), load(piece), pieceLength]),
+                ins('memory.copy', [
+                    add(data, get(offset)),
+                    loadField(pieceBytesField, piece),
+                    pieceLength,
+                ]),
                 set(offset, add(get(offset), pieceLength)),
             ]),
         );
     });
-    return b.words([data, get(total)]);
+    return headerRecord(low, b, result, data, get(total));
 }
 
 /** Writes a standard boxed element value into inline element storage. */
@@ -501,14 +544,25 @@ function storePlanElement(
 ): void {
     if (plan.kind === 'scalar') {
         const field = plan.fields[0]!;
-        b.emit(storeStorageField(field, address, scalarRead(low, plan.layout, pointer)));
+        b.emit(
+            storeStorageField(field, address, scalarRead(low, plan.body ?? plan.layout, pointer)),
+        );
         return;
     }
-    plan.fields.forEach((field, n) =>
-        b.emit(
-            storeStorageField(field, address, scalarRead(low, field.layout, load(pointer, n * 4))),
-        ),
-    );
+    const sourceFields = physicalFields(low, planRecordLayout(plan));
+    const source =
+        plan.body === undefined
+            ? pointer
+            : b.save(loadField(physicalFields(low, plan.layout)[1]!, pointer));
+    plan.fields.forEach((field, n) => {
+        const sourceField = sourceFields[n];
+        if (!sourceField) return unsupported('Inline record source field is missing');
+        const raw =
+            sourceField.access === 'inline'
+                ? loadField(sourceField, source)
+                : scalarRead(low, field.layout, loadField(sourceField, source));
+        b.emit(storeStorageField(field, address, raw));
+    });
 }
 
 /** Materializes inline element storage as the standard boxed value. */
@@ -521,17 +575,22 @@ function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan
             tableIndex(low, disposer(low, field.layout)),
         );
     }
-    const record = b.words(
-        plan.fields.map((field) =>
-            b.materializeScalar(
-                loadStorageField(field, address),
-                field.type,
-                tableIndex(low, disposer(low, field.layout)),
-            ),
-        ),
-    );
-    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
-    return record;
+    const bodyLayout = planRecordLayout(plan);
+    const physical = physicalLayout(low, bodyLayout);
+    const record = b.alloc(physical.size);
+    plan.fields.forEach((field, n) => {
+        const dest = physical.fields[n];
+        if (!dest || dest.access !== 'inline')
+            return unsupported('Inline record storage field is not inline');
+        b.emit(storeField(dest, record, loadStorageField(field, address)));
+    });
+    b.disposerHeader(record, tableIndex(low, disposer(low, bodyLayout)));
+    if (plan.body === undefined) return record;
+    const name = layout(low, plan.layout).fields[0]?.name;
+    if (name === undefined) return unsupported('Nominal record storage has no body case');
+    const boxed = b.save(call('make_union', i32(tag(low, name)), record));
+    b.disposerHeader(boxed, tableIndex(low, disposer(low, plan.layout)));
+    return boxed;
 }
 
 /**
@@ -546,14 +605,14 @@ export function appendVectorElement(
 ): void {
     const stride = plan?.stride ?? 4,
         limit = maxPlanLength(stride);
-    const old = b.save(load(header, 4));
+    const old = b.save(load(header, vectorBox.length));
     b.emit(iff(op('i32.ge_u', old, i32(limit)), trap(1)));
-    const capacity = b.save(load(header, 8));
+    const capacity = b.save(load(header, vectorBox.capacity));
     const data = b.local();
     b.emit(
         iff(
             op('i32.lt_u', old, capacity),
-            [set(data, load(header))],
+            [set(data, load(header, vectorBox.data))],
             b.into(() => {
                 const next = b.local();
                 b.emit(set(next, i32(Math.min(4, limit))));
@@ -566,15 +625,16 @@ export function appendVectorElement(
                     ]),
                 );
                 const grown = b.save(call('allocate', elementBytes(get(next), stride)));
-                b.emit(ins('memory.copy', [grown, load(header), elementBytes(old, stride)]));
-                b.emit(store(header, grown, 0));
-                b.emit(store(header, get(next), 8));
+                const outgrown = load(header, vectorBox.data);
+                b.emit(ins('memory.copy', [grown, outgrown, elementBytes(old, stride)]));
+                b.emit(store(header, grown, vectorBox.data));
+                b.emit(store(header, get(next), vectorBox.capacity));
                 b.emit(set(data, grown));
             }),
         ),
     );
     storeElement(add(get(data), elementBytes(old, stride)));
-    b.emit(store(header, add(old, i32(1)), 4));
+    b.emit(store(header, add(old, i32(1)), vectorBox.length));
 }
 
 /** `[:push:]`: consumes a vector and appends one element, growing by doubling when full. */
@@ -599,14 +659,17 @@ function pushLens({ low, b, a, c, argLayouts }: NativeCall): I {
 }
 
 /** `[:reverse:]`: turns a vector that its caller gives up round, where it is. */
-function reverse({ low, b, a, result }: NativeCall): I {
+function reverse({ low, b, a, argLayouts, result }: NativeCall): I {
+    const dataField = headerField(low, argLayouts[0]!, 0),
+        lengthField = headerField(low, argLayouts[0]!, 1);
     const plan = vectorPlan(low, result),
         stride = i32(plan?.stride ?? 4);
     const first = b.local(),
         last = b.local(),
         label = `reverse${b.fn.locals.length}`;
-    b.emit(set(first, load(a)));
-    b.emit(set(last, add(load(a), op('i32.mul', load(a, 4), stride))));
+    const data = loadField(dataField, a);
+    b.emit(set(first, data));
+    b.emit(set(last, add(data, op('i32.mul', loadField(lengthField, a), stride))));
     const body = b.into(() => {
         b.emit(set(last, op('i32.sub', get(last), stride)));
         // An empty vector starts with `last` below `first`, which is zero at the least.
@@ -621,11 +684,18 @@ function reverse({ low, b, a, result }: NativeCall): I {
 
 /** `[:pop:]` and `vectorTakeLast`: takes the last element out of the focused vector. */
 function pop({ low, b, a, argLayouts }: NativeCall): I {
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const dataField = headerField(low, vectorLayout, 0),
+        lengthField = headerField(low, vectorLayout, 1);
     const vector = b.save(call('lens_get', a));
-    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!));
-    b.emit(store(vector, op('i32.sub', load(vector, 4), i32(1)), 4));
+    const plan = vectorPlan(low, vectorLayout);
+    const length = b.save(loadField(lengthField, vector));
+    b.emit(storeField(lengthField, vector, op('i32.sub', length, i32(1))));
     const address = b.save(
-        add(load(vector), op('i32.mul', load(vector, 4), i32(plan?.stride ?? 4))),
+        add(
+            loadField(dataField, vector),
+            op('i32.mul', op('i32.sub', length, i32(1)), i32(plan?.stride ?? 4)),
+        ),
     );
     return plan ? materializePlanElement(low, b, plan, address) : load(address);
 }
@@ -739,39 +809,53 @@ function array({ low, b, a, x, c, argLayouts, result, checked }: NativeCall): I 
         each(b, n, (k) =>
             b.emit(store(add(data, op('i32.mul', k, i32(4))), call(clone(low, argLayouts[1]), c))),
         );
-    return vectorHeader(b, data, n);
+    return headerRecord(low, b, result, data, n);
 }
 
-function size({ box, a }: NativeCall): I {
-    return box(op('i64.extend_i32_u', load(call('lens_get', a), 4)));
+function size({ low, box, a, argLayouts }: NativeCall): I {
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const vector = call('lens_get', a);
+    return box(op('i64.extend_i32_u', loadField(headerField(low, vectorLayout, 1), vector)));
 }
 
 /** Reads the vector that `lens` borrows into a local. Its length is an `i64`. */
-function vectorAt(b: Builder, lens: I): { vector: I; length: I } {
+function vectorAt(
+    low: WasmLowering,
+    b: Builder,
+    lens: I,
+    vectorLayout: string,
+): { vector: I; length: I } {
     const vector = b.save(call('lens_get', lens));
-    return { vector, length: op('i64.extend_i32_u', load(vector, 4)) };
+    return {
+        vector,
+        length: op('i64.extend_i32_u', loadField(headerField(low, vectorLayout, 1), vector)),
+    };
 }
 
 /**
  * Raises IndexOutOfBounds unless `index` is below `length`. The payload is the operand that
  * was given as `arg` and the length.
  */
-function checkIndex({ b, checked }: NativeCall, index: I, arg: I, length: I): void {
+function checkIndex({ low, b, checked }: NativeCall, index: I, arg: I, length: I): void {
     checked(op('i64.ge_u', index, length), 'IndexOutOfBounds', () => {
         const count = b.scalar(length, 'i64');
-        return b.words([arg, count]);
+        return errorPayloadRecord(low, b, 'IndexOutOfBounds', [arg, count]);
     });
 }
 
 /** `[]`: a borrow of the element at `x`. */
 function index(n: NativeCall): I {
     const { low, b, a, x, args, argLayouts } = n;
-    const { vector, length } = vectorAt(b, args[1]);
-    checkIndex(n, x, a, length);
     const vectorLayout = endpoint(low, argLayouts[1]!);
+    const { vector, length } = vectorAt(low, b, args[1], vectorLayout);
+    checkIndex(n, x, a, length);
     const plan = vectorPlan(low, vectorLayout),
         stride = plan?.stride ?? 4;
-    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
+    const dataField = headerField(low, vectorLayout, 0);
+    const address = add(
+        loadField(dataField, vector),
+        op('i32.mul', op('i32.wrap_i64', x), i32(stride)),
+    );
     if (!plan) return b.lens(0, address);
     // Unreachable under plan selection: every [] over a planned vector is direct. Keep a
     // read-only materialized cell so the emitted wrapper stays valid and value-preserving.
@@ -786,34 +870,51 @@ function swapElements(n: NativeCall): I {
         second = args[2]!,
         x = scalarRead(low, argLayouts[1]!, first),
         y = scalarRead(low, argLayouts[2]!, second);
-    const { vector, length } = vectorAt(b, args[0]);
-    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!)),
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const { vector, length } = vectorAt(low, b, args[0]!, vectorLayout);
+    const plan = vectorPlan(low, vectorLayout),
         stride = plan?.stride ?? 4;
+    const dataField = headerField(low, vectorLayout, 0);
     checkIndex(n, x, first, length);
-    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
+    const address = add(
+        loadField(dataField, vector),
+        op('i32.mul', op('i32.wrap_i64', x), i32(stride)),
+    );
     checkIndex(n, y, second, length);
-    const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(stride)));
+    const other = add(
+        loadField(dataField, vector),
+        op('i32.mul', op('i32.wrap_i64', y), i32(stride)),
+    );
     exchange(b, plan, address, other);
     return unit;
 }
 
 /** `slice(~v, from, to)`: a borrow of the elements from `from` up to `to`. */
 function slice(n: NativeCall): I {
-    const { low, b, args, argLayouts, checked } = n;
-    const start = args[1]!,
-        end = args[2]!,
-        x = scalarRead(low, argLayouts[1]!, start),
-        y = scalarRead(low, argLayouts[2]!, end);
-    const { vector, length } = vectorAt(b, args[0]);
+    const { low, b, args, argLayouts, result, checked } = n;
+    const from = args[1]!,
+        to = args[2]!,
+        x = scalarRead(low, argLayouts[1]!, from),
+        y = scalarRead(low, argLayouts[2]!, to);
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const { vector, length } = vectorAt(low, b, args[0]!, vectorLayout);
     checked(op('i32.or', op('i64.gt_u', x, y), op('i64.gt_u', y, length)), 'InvalidSlice', () => {
         const count = b.scalar(length, 'i64');
-        return b.words([end, count, start]);
+        return errorPayloadRecord(low, b, 'InvalidSlice', [to, count, from]);
     });
-    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!)),
+    const plan = vectorPlan(low, vectorLayout),
         stride = plan?.stride ?? 4;
-    const viewLength = b.save(op('i32.wrap_i64', op('i64.sub', y, x)));
-    const at = op('i32.mul', op('i32.wrap_i64', x), i32(stride));
-    return b.own(vectorHeader(b, add(load(vector), at), viewLength));
+    const dataField = headerField(low, vectorLayout, 0);
+    const start = op('i32.mul', op('i32.wrap_i64', x), i32(stride));
+    return b.own(
+        headerRecord(
+            low,
+            b,
+            result,
+            add(loadField(dataField, vector), start),
+            op('i32.wrap_i64', op('i64.sub', y, x)),
+        ),
+    );
 }
 
 function dup({ low, result, a }: NativeCall): I {
@@ -841,7 +942,11 @@ function ioError(
     resource: string,
 ) {
     checked(condition, 'IoError', () =>
-        b.words([message, text(low, b, name), text(low, b, resource)]),
+        errorPayloadRecord(low, b, 'IoError', [
+            message,
+            text(low, b, name),
+            text(low, b, resource),
+        ]),
     );
 }
 
@@ -850,8 +955,17 @@ function ioError(
  * message of its failure.
  */
 function writeOutput(n: NativeCall, newline: boolean): void {
-    const { b, a } = n;
-    const failure = b.save(call('write_string', load(a), load(a, 4), i32(newline ? 1 : 0)));
+    const { low, b, a, argLayouts } = n;
+    const bytesField = headerField(low, argLayouts[0]!, 0),
+        lengthField = headerField(low, argLayouts[0]!, 1);
+    const failure = b.save(
+        call(
+            'write_string',
+            loadField(bytesField, a),
+            loadField(lengthField, a),
+            i32(newline ? 1 : 0),
+        ),
+    );
     ioError(n, failure, failure, 'stdout');
 }
 
@@ -1240,13 +1354,17 @@ function panic({ low, b, a }: NativeCall): I {
  * declare a raw path shared by their boxed wrapper; the rest declare a boxed implementation.
  */
 export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeEntry>([
+    ...Object.entries(tableNatives).map(([name, native]): [string, NativeEntry] => [
+        name,
+        boxed(native),
+    ]),
     ['charList', boxed(charList)],
     ['stringByteCount', boxed(stringByteCount)],
     ['stringCharCount', boxed(stringCharCount)],
     ['stringSplit', boxed(stringSplit)],
     ['stringJoin', boxed(stringJoin)],
     ['stringStripPrefix', boxed(stringStripPrefix)],
-    ['[::]', boxed(({ b }) => b.words([i32(0), i32(0), i32(0)]))],
+    ['[::]', boxed(({ low, b, result }) => headerRecord(low, b, result, i32(0), i32(0)))],
     ['[:push:]', boxed(push)],
     ['[:reverse:]', boxed(reverse)],
     ['[:pop:]', boxed(pop)],
@@ -1259,7 +1377,14 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['swapElements', boxed(swapElements)],
     ['slice', boxed(slice)],
     ['dup', boxed(dup)],
-    ['fst', boxed(({ b, a }) => b.project(a, 0))],
+    [
+        'fst',
+        boxed(({ low, b, a, argLayouts }) => {
+            const target = endpoint(low, argLayouts[0]!);
+            const field = physicalFields(low, target)[0];
+            return b.project(a, 0, field ? projectionContext(field) : 0);
+        }),
+    ],
     ['random', boxed(random)],
     ['heapsize', raw(heapsizeRaw)],
     ['getInput', boxed(getInput)],

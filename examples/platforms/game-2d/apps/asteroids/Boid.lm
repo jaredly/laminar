@@ -1,0 +1,169 @@
+// Flocking space-boids.
+import pf.Draw
+import Rng
+import ./Asteroid
+import ./Dice
+import ./Grid
+import ./Pool
+import ./Space
+
+type Boid = {x: Float = 0.0, y: Float = 0.0, vx: Float = 0.0, vy: Float = 0.0}
+
+impl Boid {
+    // The flocking sums of one boid, gathered from its neighbours.
+    type Flock = {
+        count: Int = 0,
+        towardX: Float = 0.0,
+        towardY: Float = 0.0,
+        velX: Float = 0.0,
+        velY: Float = 0.0,
+        awayX: Float = 0.0,
+        awayY: Float = 0.0,
+        dodgeX: Float = 0.0,
+        dodgeY: Float = 0.0,
+    }
+
+    // Boids born together start close and heading away from where they spawned, so they leave the
+    // asteroid's center in a burst and then flock.
+    fn spawnClump(mut ~boids: mut ~Pool(Boid), mut ~rng: mut ~Rng, x: Float, y: Float, members: Int) {
+        for _ in 0..members {
+            let ox = Dice.between(~rng, -14.0, 14.0)
+            let oy = Dice.between(~rng, -14.0, 14.0)
+            let len = Space.length(ox, oy)
+            let dirX = if len > 0.001 { ox / len } else { 1.0 }
+            let dirY = if len > 0.001 { oy / len } else { 0.0 }
+            let speed = Dice.between(~rng, 75.0, 140.0)
+            let vx = dirX * speed + Dice.between(~rng, -12.0, 12.0)
+            let vy = dirY * speed + Dice.between(~rng, -12.0, 12.0)
+            Pool.add(~boids, Boid.{x: Space.wrapX(x + ox), y: Space.wrapY(y + oy), vx: vx, vy: vy})
+        }
+    }
+
+    fn touches(~boid: ~Boid, x: Float, y: Float, reach: Float): Bool {
+        Space.within(boid.x, boid.y, x, y, reach)
+    }
+
+    // The index of the first one from `i` on that touches (x, y), or -1.
+    fn firstAt(~boids: ~Pool(Boid), i: Int, x: Float, y: Float, reach: Float): Int {
+        if i < boids.count {
+            if touches(~boids.items[i], x, y, reach) { i } else { firstAt(~boids, i + 1, x, y, reach) }
+        } else {
+            -1
+        }
+    }
+
+    // Add one neighbour, seen from (x, y), to the sums.
+    fn feelBoid(~other: ~Boid, x: Float, y: Float, mut ~flock: mut ~Flock) {
+        let dx = Space.acrossX(other.x - x)
+        let dy = Space.acrossY(other.y - y)
+        let d2 = dx * dx + dy * dy
+        if d2 < 2025.0 {
+            flock.count = flock.count + 1
+            flock.towardX = flock.towardX + dx
+            flock.towardY = flock.towardY + dy
+            flock.velX = flock.velX + other.vx
+            flock.velY = flock.velY + other.vy
+            if d2 < 256.0 {
+                let close = 1.0 - d2 / 256.0
+                flock.awayX = flock.awayX - dx * close
+                flock.awayY = flock.awayY - dy * close
+            }
+        }
+    }
+
+    fn feelAsteroid(~rock: ~Asteroid, x: Float, y: Float, mut ~flock: mut ~Flock) {
+        let dx = Space.acrossX(rock.x - x)
+        let dy = Space.acrossY(rock.y - y)
+        let reach = rock.r + 34.0
+        let d2 = dx * dx + dy * dy
+        if d2 < reach * reach {
+            let close = 1.0 - d2 / (reach * reach)
+            flock.dodgeX = flock.dodgeX - dx * close
+            flock.dodgeY = flock.dodgeY - dy * close
+        }
+    }
+
+    // The neighbours from `j` to the end of its grid cell, other than `self`.
+    fn feelBoids(~boids: ~Pool(Boid), ~grid: ~Grid, j: Int, self: Int, x: Float, y: Float, budget: Int, mut ~flock: mut ~Flock) {
+        if j >= 0 && budget > 0 {
+            if j != self { feelBoid(~boids.items[j], x, y, ~flock) }
+            feelBoids(~boids, ~grid, Grid.after(~grid, j), self, x, y, budget - 1, ~flock)
+        }
+    }
+
+    fn feelAsteroids(~rocks: ~Pool(Asteroid), ~grid: ~Grid, j: Int, x: Float, y: Float, budget: Int, mut ~flock: mut ~Flock) {
+        if j >= 0 && budget > 0 {
+            feelAsteroid(~rocks.items[j], x, y, ~flock)
+            feelAsteroids(~rocks, ~grid, Grid.after(~grid, j), x, y, budget - 1, ~flock)
+        }
+    }
+
+    fn steer(
+        mut ~boids: mut ~Pool(Boid),
+        i: Int,
+        ~rocks: ~Pool(Asteroid),
+        ~rockGrid: ~Grid,
+        ~boidGrid: ~Grid,
+        dt: Float,
+    ) {
+        let x = !boids.items[i].x
+        let y = !boids.items[i].y
+        let vx = !boids.items[i].vx
+        let vy = !boids.items[i].vy
+        let mut flock = Flock.{count: 0}
+        // The nine cells around the boid. The budgets bound the work in a crowded cell.
+        for k in 0..9 {
+            feelBoids(~boids, ~boidGrid, Grid.first(~boidGrid, x, y, k), i, x, y, 12, ~flock)
+            feelAsteroids(~rocks, ~rockGrid, Grid.first(~rockGrid, x, y, k), x, y, 24, ~flock)
+        }
+        let n = flock.count
+        let share = if n > 0 { 1.0 / Float.fromInt(n) } else { 0.0 }
+        let alignX = if n > 0 { flock.velX * share - vx } else { 0.0 }
+        let alignY = if n > 0 { flock.velY * share - vy } else { 0.0 }
+        // cohesion, alignment, separation, then keeping clear of rocks, which matters most
+        let ax = flock.towardX * share * 2.4 + alignX * 2.2 + flock.awayX * 16.0 + flock.dodgeX * 24.0
+        let ay = flock.towardY * share * 2.4 + alignY * 2.2 + flock.awayY * 16.0 + flock.dodgeY * 24.0
+        let nvx = vx + ax * dt
+        let nvy = vy + ay * dt
+        let speed = Space.length(nvx, nvy)
+        let scale = if speed > 150.0 {
+            150.0 / speed
+        } else if speed < 60.0 && speed > 0.001 {
+            60.0 / speed
+        } else {
+            1.0
+        }
+        let fvx = nvx * scale
+        let fvy = nvy * scale
+        boids.items[i] = Boid.{x: Space.wrapX(x + fvx * dt), y: Space.wrapY(y + fvy * dt), vx: fvx, vy: fvy}
+    }
+
+    // Move every boid. Two grids are built each time, so a boid only looks at what is near it.
+    // Asteroid cells are 80 wide (15 by 10), boid cells 50 wide (24 by 16). Both exceed how far a
+    // boid looks, so the 3 by 3 cells around it hold everything it needs.
+    fn flockAll(mut ~boids: mut ~Pool(Boid), ~rocks: ~Pool(Asteroid), dt: Float) {
+        let mut rockGrid = Grid.make(80.0, 15, 10, rocks.count)
+        let mut boidGrid = Grid.make(50.0, 24, 16, boids.count)
+        for i in 0..rocks.count {
+            Grid.insert(~rockGrid, i, !rocks.items[i].x, !rocks.items[i].y)
+        }
+        for i in 0..boids.count {
+            Grid.insert(~boidGrid, i, !boids.items[i].x, !boids.items[i].y)
+        }
+        for i in 0..boids.count {
+            steer(~boids, i, ~rocks, ~rockGrid, ~boidGrid, dt)
+        }
+    }
+
+    // A dart pointing the way the boid flies.
+    fn draw(~boid: ~Boid) {
+        let x = boid.x
+        let y = boid.y
+        let inv = 1.0 / Float.max(Space.length(boid.vx, boid.vy), 0.001)
+        let dx = boid.vx * inv
+        let dy = boid.vy * inv
+        let bx = x - dx * 4.0
+        let by = y - dy * 4.0
+        Draw.triangle(x + dx * 6.0, y + dy * 6.0, bx - dy * 3.0, by + dx * 3.0, bx + dy * 3.0, by - dx * 3.0, true, Draw.rgb(255, 92, 170))
+    }
+}

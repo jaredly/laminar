@@ -6,6 +6,7 @@ import type {
     ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { reportingDescriptors, reportingName } from '@/src/reporting.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 import { decodeLiteral, type IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '@/src/backend/target.ts';
 import { verifyIR } from '@/src/verification.ts';
@@ -28,6 +29,15 @@ import {
     type WasmBoundary,
 } from '../bridge.ts';
 import { globalSet, reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
+import {
+    referenceField,
+    storeField,
+    stringBox,
+    wasmLayout,
+    wasmRecordSize,
+    type FieldAccess,
+    type WasmLayout,
+} from '../layout.ts';
 import { outlineFailures } from './failure-outline.ts';
 import { pruneUnreachable } from './prune.ts';
 import type { Builder } from './builder.ts';
@@ -106,6 +116,8 @@ export type WasmLowering = {
     storagePlans: Map<string, StoragePlan>;
     /** Bytes reserved in static memory for `vectorMove`'s held element copy. */
     moveScratchBytes: number;
+    /** The private direct ABI of each concrete code, classified before lowering. */
+    directPlans: Map<string, import('./direct-abi.ts').DirectCodePlan>;
 };
 
 /** The helpers for one wire type. A missing name is made the first time the helper is needed. */
@@ -119,6 +131,60 @@ export const unsupported = (message: string): never => {
 
 export const layout = (low: WasmLowering, id: string): ConcreteLayout =>
     low.layouts.get(id) ?? unsupported(`Unknown layout ${id}`);
+
+/** The physical layout of a concrete layout, from `layout.ts`. */
+export const physicalLayout = (low: WasmLowering, id: string): WasmLayout =>
+    wasmLayout(layout(low, id), (child) => low.layouts.get(child));
+
+export const physicalFields = (low: WasmLowering, id: string): readonly FieldAccess[] =>
+    physicalLayout(low, id).fields;
+
+export const physicalField = (low: WasmLowering, id: string, index: number): FieldAccess => {
+    const field = physicalFields(low, id)[index];
+    return field ?? unsupported(`Missing physical field ${index} of ${id}`);
+};
+
+/** The first two physical header fields of a union, vector or string layout. */
+export const headerField = (low: WasmLowering, id: string, index: 0 | 1): FieldAccess =>
+    physicalField(low, id, index);
+
+/**
+ * Allocates a runtime header using the physical layout offsets. A vector header also has a
+ * capacity, which is its length: the data buffer of a new vector holds nothing more.
+ */
+export function headerRecord(low: WasmLowering, b: Builder, id: string, first: I, second: I): I {
+    const physical = physicalLayout(low, id);
+    if (physical.fields.length < 2) unsupported(`Layout ${id} has no two-word header`);
+    const box = b.alloc(physical.size);
+    b.emit(storeField(physical.fields[0]!, box, first));
+    b.emit(storeField(physical.fields[1]!, box, second));
+    const capacity = physical.fields[2];
+    if (capacity) b.emit(storeField(capacity, box, second));
+    return box;
+}
+
+/** The record layout of a list's `cons` payload. */
+export const listPairLayout = (low: WasmLowering, listLayout: string): string =>
+    variantLayout(low, listLayout, 'cons');
+
+/** The payload layout of a checked error case, when its union declares it. */
+export const errorPayloadLayout = (low: WasmLowering, name: string): string | undefined => {
+    for (const l of low.layouts.values()) {
+        if (l.kind !== 'union') continue;
+        const field = l.fields.find((f) => f.name === name);
+        if (field && 'layout' in field && field.layout) return field.layout;
+    }
+    return undefined;
+};
+
+/** Two concrete layouts with the same physical shape, compared by identity and recorded origin. */
+export function sameLayout(low: WasmLowering, a: string, b: string): boolean {
+    if (a === b) return true;
+    const la = layout(low, a),
+        lb = layout(low, b);
+    if (la.kind !== lb.kind) return false;
+    return structuralEqual(la.origin, lb.origin);
+}
 
 export const tag = (low: WasmLowering, name: string): number => {
     const n = low.tagNames.indexOf(name);
@@ -142,6 +208,49 @@ export const raises = (low: WasmLowering, abi: string, name: string): boolean =>
 /** Sets the error global to a checked-error case with `payload`. The caller then returns. */
 export function raise(low: WasmLowering, b: Builder, name: string, payload: I): void {
     b.emit(globalSet('error', call('make_union', i32(constructorTag(low, name)), payload)));
+}
+
+/**
+ * Raises a checked error whose payload is a record of the given boxed field values. Inline scalar
+ * fields are read from their boxes and stored typed into the record body; reference fields keep
+ * their pointer words. A non-record payload keeps the direct reference shape.
+ */
+export function errorPayloadRecord(
+    low: WasmLowering,
+    b: Builder,
+    name: string,
+    values: readonly I[],
+): I {
+    const payloadLayout = errorPayloadLayout(low, name);
+    const payload = payloadLayout ? layout(low, payloadLayout) : undefined;
+    if (!payloadLayout || !payload || payload.kind !== 'record')
+        return values.length === 1 ? values[0]! : b.words([...values]);
+    const physical = physicalLayout(low, payloadLayout);
+    if (physical.fields.length !== values.length)
+        unsupported(
+            `Error payload ${name} has ${physical.fields.length} fields, not ${values.length}`,
+        );
+    const record = b.alloc(physical.size);
+    physical.fields.forEach((field, n) => {
+        const value = values[n]!;
+        b.emit(
+            storeField(
+                field,
+                record,
+                field.access === 'inline' ? scalarRead(low, field.layout, value) : value,
+            ),
+        );
+    });
+    return record;
+}
+
+export function raiseRecord(
+    low: WasmLowering,
+    b: Builder,
+    name: string,
+    values: readonly I[],
+): void {
+    raise(low, b, name, errorPayloadRecord(low, b, name, values));
 }
 
 /** The index of a static function in the table, from one. Slot zero is null. */
@@ -169,7 +278,10 @@ export const text = (low: WasmLowering, b: Builder, value: string): I => {
         offset = low.dataEnd;
     low.module.data.push({ offset, bytes });
     low.dataEnd += bytes.length;
-    return b.words([i32(offset), i32(bytes.length)]);
+    const box = b.alloc(wasmRecordSize(stringBox.size));
+    b.emit(storeField(referenceField('', stringBox.bytes), box, i32(offset)));
+    b.emit(storeField(referenceField('', stringBox.length), box, i32(bytes.length)));
+    return box;
 };
 
 /** The concrete layout kinds that a single Wasm scalar value can hold. */
@@ -260,6 +372,12 @@ export const element = (low: WasmLowering, id: string): string =>
 
 export const lensLayout = (low: WasmLowering, id: string): boolean =>
     layout(low, id).origin.kind === 'lens';
+
+/** Whether a lens layout is a composite tuple/constructor lens rather than one location. */
+export const compositeLensLayout = (low: WasmLowering, id: string): boolean => {
+    const l = layout(low, id);
+    return l.origin.kind === 'lens' && !l.fields.some((field) => field.name === 'read');
+};
 
 export const scalarType = (low: WasmLowering, id: string): ValueType =>
     ['i64', 'u64'].includes(layout(low, id).kind)
@@ -365,10 +483,20 @@ export function startModule(
             { name: 'bridge_version', value: BRIDGE_VERSION, mutable: false },
             { name: 'bridge_cursor', value: 0, mutable: true },
             { name: 'bridge_end', value: 0, mutable: true },
+            { name: 'scratch_base', value: 0, mutable: true },
+            { name: 'scratch_capacity', value: 0, mutable: true },
+            { name: 'scratch_cursor', value: 0, mutable: true },
+            { name: 'scratch_high_water', value: 0, mutable: true },
         );
         module.exports.push(
             { name: 'bridge_version', kind: 'global', value: 'bridge_version' },
             { name: 'reset', kind: 'function', value: 'reset' },
+            { name: 'scratch_reset', kind: 'function', value: 'scratch_reset' },
+            { name: 'scratch_allocate', kind: 'function', value: 'scratch_allocate' },
+            { name: 'scratch_base', kind: 'global', value: 'scratch_base' },
+            { name: 'scratch_capacity', kind: 'global', value: 'scratch_capacity' },
+            { name: 'scratch_cursor', kind: 'global', value: 'scratch_cursor' },
+            { name: 'scratch_high_water', kind: 'global', value: 'scratch_high_water' },
         );
         if (boundary.hosts.length)
             module.imports.push({
@@ -411,6 +539,7 @@ export function startModule(
         constants: [],
         storagePlans: new Map(),
         moveScratchBytes: 0,
+        directPlans: new Map(),
     };
 }
 

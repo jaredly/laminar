@@ -11,6 +11,7 @@ import {
     type AssemblyBuildContext,
     type AssemblyDiagnostic,
     type AssemblyDriver,
+    type AssemblyDriverContext,
     type BuildOptions,
     type StagedEntry,
     type ToolchainDriverContext,
@@ -43,7 +44,7 @@ import {
 /** The build options that a C compiler's flags depend on. */
 export type CFlagOptions = Pick<BuildOptions, 'optimization' | 'sanitizers'>;
 
-const cCompilerFlags = (options: CFlagOptions): string[] => {
+export const cCompilerFlags = (options: CFlagOptions): string[] => {
     const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
     // Apple SDK headers use Clang nullability extensions under strict C11.
     if (process.platform === 'darwin')
@@ -281,76 +282,92 @@ function resolveCToolchain(ctx: ToolchainDriverContext): ResolvedToolchain {
     return pkgConfig ? { ...resolved, pkgConfig } : resolved;
 }
 
+/** Stage declared C host inputs and scan quoted includes; shared by c-native and c-android. */
+export function stageCInputs(
+    emitted: EmittedBoundary,
+    ctx: { readonly materializer: AssemblyDriverContext['materializer'] },
+): { entries: StagedEntry[]; problems: InputProblem[] } {
+    const recipe = emitted.recipe;
+    if (recipe.profile !== 'c-native' && recipe.profile !== 'c-android')
+        throw Error('C assembly driver called for a non-C recipe');
+    const entries: StagedEntry[] = [];
+    const problems: InputProblem[] = [];
+    const generatedRoot = joinRelative(recipe.module, GENERATED_DIRECTORY);
+    const generatedPaths = new Set(
+        emitted.files.map((file) => file.path).filter((path) => isUnder(path, generatedRoot)),
+    );
+    const generatedRoots =
+        recipe.profile === 'c-android' && recipe.abiTargets?.length
+            ? [
+                  ...new Set([
+                      generatedRoot,
+                      ...recipe.abiTargets.map((target) => target.generatedDirectory),
+                  ]),
+              ]
+            : [generatedRoot];
+
+    const inputs = recipe.inputs;
+    const collected = new Map<string, MaterializedTree>();
+    const add = (file: MaterializedTree, role: 'source' | 'binding'): void => {
+        if (collected.has(file.inputPath)) return;
+        collected.set(file.inputPath, file);
+        if (collidesWithReserved(file.stagedPath)) {
+            problems.push({
+                code: 'assembly/c-reserved-input',
+                message: `C host input ${JSON.stringify(file.inputPath)} occupies a reserved artifact path`,
+            });
+            return;
+        }
+        entries.push(staged(file.inputPath, file.stagedPath, role, file.bytes));
+    };
+    for (const root of [...(inputs?.sourceRoots ?? []), ...(inputs?.includeRoots ?? [])]) {
+        const tree = collectTree(
+            ctx.materializer,
+            root,
+            (path) => path,
+            `source/include root ${JSON.stringify(root)}`,
+        );
+        problems.push(...tree.problems);
+        for (const file of tree.files) add(file, 'source');
+    }
+    for (const source of inputs?.sources ?? []) {
+        if (collected.has(source)) continue;
+        const file = collectFile(
+            ctx.materializer,
+            source,
+            source,
+            `source ${JSON.stringify(source)}`,
+        );
+        problems.push(...file.problems);
+        if (file.file) add(file.file, 'source');
+    }
+    if (inputs?.bindings && !collected.has(inputs.bindings)) {
+        const file = collectFile(
+            ctx.materializer,
+            inputs.bindings,
+            inputs.bindings,
+            `binding file ${JSON.stringify(inputs.bindings)}`,
+        );
+        problems.push(...file.problems);
+        if (file.file) add(file.file, 'binding');
+    }
+    problems.push(
+        ...scanCIncludes({
+            files: new Map([...collected].map(([path, file]) => [path, file.bytes])),
+            sourceRoots: inputs?.sourceRoots ?? [],
+            includeRoots: inputs?.includeRoots ?? [],
+            generatedRoot,
+            generatedRoots,
+            generatedPaths,
+        }),
+    );
+    return { entries, problems };
+}
+
 export const cAssemblyDriver: AssemblyDriver = {
     profiles: ['c-native'],
     toolName: (emitted) => emitted.target.toolchain.compiler,
-    stage: (emitted, ctx) => {
-        const recipe = emitted.recipe;
-        if (recipe.profile !== 'c-native')
-            throw Error('C assembly driver called for a non-C recipe');
-        const entries: StagedEntry[] = [];
-        const problems: InputProblem[] = [];
-        const generatedRoot = joinRelative(recipe.module, GENERATED_DIRECTORY);
-        const generatedPaths = new Set(
-            emitted.files.map((file) => file.path).filter((path) => isUnder(path, generatedRoot)),
-        );
-
-        const inputs = recipe.inputs;
-        const collected = new Map<string, MaterializedTree>();
-        const add = (file: MaterializedTree, role: 'source' | 'binding'): void => {
-            if (collected.has(file.inputPath)) return;
-            collected.set(file.inputPath, file);
-            if (collidesWithReserved(file.stagedPath)) {
-                problems.push({
-                    code: 'assembly/c-reserved-input',
-                    message: `C host input ${JSON.stringify(file.inputPath)} occupies a reserved artifact path`,
-                });
-                return;
-            }
-            entries.push(staged(file.inputPath, file.stagedPath, role, file.bytes));
-        };
-        for (const root of [...(inputs?.sourceRoots ?? []), ...(inputs?.includeRoots ?? [])]) {
-            const tree = collectTree(
-                ctx.materializer,
-                root,
-                (path) => path,
-                `source/include root ${JSON.stringify(root)}`,
-            );
-            problems.push(...tree.problems);
-            for (const file of tree.files) add(file, 'source');
-        }
-        for (const source of inputs?.sources ?? []) {
-            if (collected.has(source)) continue;
-            const file = collectFile(
-                ctx.materializer,
-                source,
-                source,
-                `source ${JSON.stringify(source)}`,
-            );
-            problems.push(...file.problems);
-            if (file.file) add(file.file, 'source');
-        }
-        if (inputs?.bindings && !collected.has(inputs.bindings)) {
-            const file = collectFile(
-                ctx.materializer,
-                inputs.bindings,
-                inputs.bindings,
-                `binding file ${JSON.stringify(inputs.bindings)}`,
-            );
-            problems.push(...file.problems);
-            if (file.file) add(file.file, 'binding');
-        }
-        problems.push(
-            ...scanCIncludes({
-                files: new Map([...collected].map(([path, file]) => [path, file.bytes])),
-                sourceRoots: inputs?.sourceRoots ?? [],
-                includeRoots: inputs?.includeRoots ?? [],
-                generatedRoot,
-                generatedPaths,
-            }),
-        );
-        return { entries, problems };
-    },
+    stage: (emitted, ctx) => stageCInputs(emitted, ctx),
     build: (emitted, ctx) =>
         invokeC(emitted, toolchainOf(ctx), ctx.environment, ctx.stage, ctx.options),
     artifactKind: (_emitted, ctx) => (ctx.browserProduct ? 'browser-module' : 'native-executable'),

@@ -100,9 +100,16 @@ it('validates and keys the direct target independently of runtime', () => {
 });
 it('uses explicit eight-byte arena alignment and reference fields', () => {
     const compiled = compileWasmSource('(1, true, ())');
-    for (const layout of compiled.concrete().layouts) {
-        const physical = wasmLayout(layout);
+    const concrete = compiled.concrete();
+    const layouts = new Map(concrete.layouts.map((layout) => [layout.id, layout]));
+    for (const layout of concrete.layouts) {
+        const physical = wasmLayout(layout, (id) => layouts.get(id));
         expect(physical.size % physical.alignment).toBe(0);
-        expect(physical.offsets.every((n) => n % 4 === 0 && n < physical.size)).toBe(true);
+        expect(
+            physical.fields.every(
+                (field) =>
+                    field.offset % field.align === 0 && field.offset + field.size <= physical.size,
+            ),
+        ).toBe(true);
     }
 });

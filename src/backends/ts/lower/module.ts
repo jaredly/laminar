@@ -25,6 +25,7 @@ import type { EmitCache } from '@/src/emit-cache.ts';
 import type { OptimizationMemo } from '@/src/cache-types.ts';
 import { TsNames, genericName } from '../names.ts';
 import { createTsCopiers } from '../copiers.ts';
+import { createsHashTable, createTsHashers, hashKeyType } from '../hashers.ts';
 import { scalarLowering } from '../scalars.ts';
 import { tsTypes } from '../types.ts';
 import { analyzeVectorAccess } from '../vector-access.ts';
@@ -181,6 +182,10 @@ export function exportSubstitution(spec: TsExport, unit: IRUnit): Map<string, Se
 
 type Typing = ReturnType<typeof tsTypes>;
 type Scalars = ReturnType<typeof scalarLowering>;
+type DictionaryKind = 'number' | 'hash';
+export type DictionaryRequirement = { kind: DictionaryKind; parameter: string };
+export const dictionaryType = (kind: DictionaryKind, type: string): string =>
+    kind === 'number' ? `Num<${type}>` : 'HashKey';
 
 /**
  * What lowering reads and grows for one module. The helpers that work on it are top-level
@@ -214,12 +219,14 @@ export type TsModule = {
     readonly typeArgs: (types: readonly string[]) => string;
     readonly asConst: string;
     readonly name: (id: string) => string;
-    readonly dictionary: (t: SemanticType) => string;
+    readonly dictionary: (kind: DictionaryKind, t: SemanticType) => string;
+    readonly dictionaryName: (kind: DictionaryKind, id: string) => string;
     readonly type: Typing['type'];
     readonly flow: Typing['flow'];
     readonly declarations: Typing['declarations'];
     readonly copy: (type: SemanticType, value: Expression) => Expression;
     readonly copierDeclarations: () => string;
+    readonly hasherDeclarations: () => string;
     readonly usedVariables: Typing['usedVariables'];
     readonly literal: Scalars['literal'];
     readonly native: Scalars['native'];
@@ -227,8 +234,8 @@ export type TsModule = {
     readonly exported: readonly ExportedUnit[];
     /** Every definition the module emits, by identity, after pruning. */
     readonly units: Map<string, IRUnit>;
-    /** The numeric dictionaries each definition takes, by the type parameter they are for. */
-    readonly required: Map<string, Set<string>>;
+    /** The dictionaries each definition takes, by capability and type parameter. */
+    readonly required: Map<string, readonly DictionaryRequirement[]>;
     readonly vectorAccess: ReturnType<typeof analyzeVectorAccess> | undefined;
     /** Reference interface: each distinct hosted-call shim, hoisted into the program factory. */
     readonly hostShims: Map<string, string>;
@@ -372,29 +379,50 @@ function checkReachable(
     }
 }
 
-/** Propagates only actual dictionary uses; a numeric bound alone adds no parameter. */
-function requiredDictionaries(units: Map<string, IRUnit>): Map<string, Set<string>> {
-    const required = new Map<string, Set<string>>([...units].map(([id]) => [id, new Set()]));
+/** Propagate actual dictionary uses. A bound alone adds no parameter. */
+function requiredDictionaries(
+    program: TsModule['program'],
+    units: Map<string, IRUnit>,
+    hashParameters: (type: SemanticType) => readonly string[],
+): TsModule['required'] {
+    const required = new Map<string, Map<string, DictionaryRequirement>>(
+        [...units].map(([id]) => [id, new Map()]),
+    );
     let changed = true;
     while (changed) {
         changed = false;
-        for (const [id, u] of units)
-            for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))]) {
-                if (i.op !== 'global' && i.op !== 'native') continue;
-                const instance = i.instance;
-                const wanted = needsNumeric(withoutNativePrefix(instance.definition))
-                    ? instance.arguments.map((a) => a.parameter)
-                    : [...(required.get(instance.definition) ?? [])];
-                for (const p of wanted) {
-                    const t = instance.arguments.find((a) => a.parameter === p)?.type;
-                    if (t?.tag === 'variable' && !required.get(id)!.has(t.id)) {
-                        required.get(id)!.add(t.id);
+        for (const [id, u] of units) {
+            const add = (kind: DictionaryKind, type: SemanticType) => {
+                const parameters =
+                    kind === 'hash'
+                        ? hashParameters(type)
+                        : type.tag === 'variable'
+                          ? [type.id]
+                          : [];
+                const needs = required.get(id)!;
+                for (const parameter of parameters) {
+                    const key = `${kind}/${parameter}`;
+                    if (!needs.has(key)) {
+                        needs.set(key, { kind, parameter });
                         changed = true;
                     }
                 }
+            };
+            for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))]) {
+                if (i.op !== 'global' && i.op !== 'native') continue;
+                const instance = i.instance;
+                const native = withoutNativePrefix(runtimeDefinition(program, instance.definition));
+                if (needsNumeric(native))
+                    for (const arg of instance.arguments) add('number', arg.type);
+                else if (createsHashTable(native)) add('hash', hashKeyType(instance.type));
+                else
+                    for (const { kind, parameter } of required.get(instance.definition)?.values() ??
+                        [])
+                        add(kind, instance.arguments.find((a) => a.parameter === parameter)!.type);
             }
+        }
     }
-    return required;
+    return new Map([...required].map(([id, needs]) => [id, [...needs.values()]]));
 }
 
 /** Gives every name the module will use its place before any text is printed. */
@@ -420,6 +448,7 @@ function nameModule(
         moduleNames.taken.add(`dict${k}`);
         moduleNames.taken.add(`capture${k}`);
         moduleNames.taken.add(`num_${genericName(k)}`);
+        moduleNames.taken.add(`hash_${genericName(k)}`);
     }
     for (const u of program.units)
         u.signature.quantified.forEach((_, k) => moduleNames.taken.add(genericName(k)));
@@ -578,8 +607,16 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
             ? { kind: 'call', callee: { kind: 'verbatim-literal', source: callee }, args: [value] }
             : value;
     };
-    const required = requiredDictionaries(units);
-    const dictionary = (t: SemanticType): string =>
+    const dictionaryName = (kind: DictionaryKind, id: string): string =>
+        (kind === 'number' ? 'num_' : 'hash_') + name(id);
+    const hashers = createTsHashers(
+        program.imports,
+        (key) => moduleNames.get(`hash/${key}`, 'hashShape'),
+        (id) => dictionaryName('hash', id),
+        js,
+    );
+    const required = requiredDictionaries(program, units, hashers.parameters);
+    const numeric = (t: SemanticType): string =>
         t.tag === 'variable'
             ? 'num_' + name(t.id)
             : t.tag === 'con'
@@ -591,11 +628,14 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
                     U64: 'numU64',
                 }[t.name] ?? fail(`No dictionary for ${t.name}`))
               : fail('Non-numeric dictionary');
+    const dictionary = (kind: DictionaryKind, t: SemanticType): string =>
+        kind === 'number' ? numeric(t) : hashers.expression(t);
     const shape = (t: SemanticType) => displayShape(t, program.imports, descriptors);
     const scalars = scalarLowering(
         exact,
         flow,
-        dictionary,
+        numeric,
+        hashers.expression,
         cast,
         suspending,
         js,
@@ -624,11 +664,13 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
         asConst,
         name,
         dictionary,
+        dictionaryName,
         type,
         flow,
         declarations,
         copy,
         copierDeclarations: copiers.declarations,
+        hasherDeclarations: hashers.declarations,
         usedVariables,
         literal: scalars.literal,
         native: scalars.native,

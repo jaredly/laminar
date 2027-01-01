@@ -18,14 +18,14 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  *
  *   laminar lsp [--stdio]
  *   laminar dev   <file> [--port <n>] [--page <file.html>] [--no-cache]
- *   laminar check <file> [--published]
- *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
+ *   laminar check <file> [--published] [--application <file>]
+ *   laminar emit  <file> [--target native|android|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
- *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
- *                        [--ints default|exact] [--time]
+ *   laminar run   <file> [--target native|android|wasm|go|reference|js|ts] [--optimize] [--sanitize]
+ *                        [--ints default|exact] [--time] [--serial <serial> for android]
  *   laminar run   <file> --hot-reload [--target reference|ts|native|go] | --repl
  *   laminar repl  [file] [--target reference|ts|wasm|native|go]
  *   laminar attach <socket>
@@ -35,6 +35,11 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  *   laminar emit  <file> --target lean --definition <name> [-o <path>]
  *
  * `emit` writes C (native) or Go source without invoking a compiler. With
+ * `--target android`, `emit` writes the `c-android` C/recipe artifact, `build` compiles with NDK
+ * clang and packages a debug APK (or a signed release AAB when `android.json` sets
+ * `"artifact": "aab"`), and `run` builds, installs with adb, and launches MainActivity; see the
+ * usage text for the Android toolchain and `--serial` options.
+ * With
  * `--export`, it writes a C library exporting those definitions, and its header;
  * `--concrete` prints the verified concrete IR instead of target source.
  * By default a headerless application uses laminar:default: its top-level expressions run
@@ -52,6 +57,12 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  * `printf 'xyz' | laminar run app.lm --target ts`); a terminal run inherits the terminal instead.
  * `check --published` checks each type module as a published library, whose exports must
  * state every part of their types.
+ * `check` discovers the project context that owns a file: an application root, an enclosing
+ * platform package (contract, module or entry fragment), or the applications that load a free
+ * module, falling back to standalone checking. It is source-only and does not read or require
+ * adapter host files; build, emit, run and compiled test validate assembly.
+ * `check --application <file>` checks a file in the context of the named application root, to
+ * pin an ambiguous shared library or to choose the application for an entry fragment.
  * `--type-errors defer`, the default of `run`, `build`, `emit` and `test`, reports type errors
  * on stderr and compiles anyway; reaching invalid code is then a fatal trap. In defer mode a
  * top-level expression and a platform `main` may throw beyond their declared rows; the error
@@ -62,6 +73,7 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  */
 import {
     readFileSync,
+    readdirSync,
     realpathSync,
     rmSync,
     writeFileSync,
@@ -109,19 +121,32 @@ import {
     emitArtifact,
     isPlatformApplication,
     localPlatformSelection,
+    packageLoader,
     platformApplicationAdapters,
+    profileForTarget,
     targetForProfile,
     validateProject,
     runProject,
     type PlatformProjectRequest,
 } from '../src/platform-project.ts';
 import { compileConcreteBoundary } from '../src/boundary-targets.ts';
+import {
+    createFileContextResolver,
+    type FileContext,
+    type FileContextFilesystem,
+    type PlatformPackageContext,
+} from '../src/file-context.ts';
+import { analyzePlatformPackage, validatePlatformPackage } from '../src/platform/check-package.ts';
+import { remapCompileError, filterCompileError, primarySourcePath } from '../src/source-origin.ts';
+import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
+import type { Diagnostic } from '../src/diagnostics.ts';
 
-const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
+const usage = `usage: laminar check <file> [--published] [--application <file>]
+       laminar emit <file> [--target native|android|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
        laminar emit <file> --target lean --definition <name> [-o <path>]
-       laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
-       laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
+       laminar run <file> [--target native|android|wasm|go|reference|js|ts] [--optimize]
+       laminar build <file> [--target native|android|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
+       laminar run <file> --target android [--serial <serial>]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar deps <file> [--target go]   fetch and vendor a Go platform's third-party modules (uses the network)
        laminar run <file> --hot-reload [--target reference|ts|native|go] [--optimize]
@@ -154,9 +179,37 @@ const usage = `usage: laminar check <file> [--published]
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
            Assembled run passes -- <args> through.
+       --target android (c-android, platform applications only):
+           emit writes the generated C/recipe artifact; build -o <dir> compiles with NDK clang and
+           packages a debug APK (<app>.apk, kind android-apk) by default, or a signed release AAB
+           (<app>.aab, kind android-aab) when the app's android.json sets "artifact": "aab".
+           Optional android.json beside the app (or <app-name>.android.json for an app sharing a
+           directory) supplies applicationId, label, version, SDK bounds, ABI list, orientation,
+           icon and output format; development defaults derive from the app filename, and release
+           AABs require an explicit applicationId. Release signing uses ANDROID_KEYSTORE,
+           ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (or Gradle
+           properties); debug APKs use Gradle's debug keystore.
+           Needs Android SDK (ANDROID_SDK_ROOT/ANDROID_HOME), NDK r27c+ (ANDROID_NDK_HOME/
+           ANDROID_NDK_ROOT or ANDROID_NDK_CLANG), Gradle 8.11.1 (ANDROID_GRADLE or PATH), Java 17,
+           adb and a prepared SDL2 root (run \`bun run android:prepare-sdl2\` once;
+           ANDROID_SDL2_ROOT or $LAMINAR_CACHE/android-sdl2).
+           run builds a temporary debug APK, runs \`adb install -r\` and starts MainActivity; pass
+           --serial <serial> when several devices are attached. run does not accept AAB projects.
            run forwards piped stdin to a platform application:
              printf 'xyz' | laminar run app.lm --target ts
            A TTY run inherits the terminal instead.
+       check discovers the project context that owns a file: an application root is checked as a
+           platform application; a file in the nearest enclosing platform package (a directory
+           with platform.json and platform.lm) is checked under package authority as its contract,
+           module, or entry fragment; a free module is checked through every application that
+           loads it; otherwise check falls back to standalone/default-platform checking.
+           Entry fragments are linked through a selecting application and reported in entry.lm.
+           check is source-only: it selects adapters and checks source/boundary rules without
+           reading or requiring adapter host files; emit, build, run and compiled test validate
+           assembly.
+       --application <file>: check a file in the context of this application root (check only);
+           pins an ambiguous shared library to its owning application, or selects the application
+           for an entry fragment.
        --platform <directory>: the platform compiler parameter for a headerless file
            (default: laminar:default). Compiler commands (check --published, emit --export,
            emit --concrete, emit --target ts --runtime <directory>) use its compiler authority;
@@ -179,8 +232,9 @@ const usage = `usage: laminar check <file> [--published]
              features and exports without a valid signature still fail.
            strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;
 
-/** The command that prepares this application's Go modules, for missing-vendor diagnostics. */
+/** The command that prepares this application's dependencies, for missing-dependency diagnostics. */
 function prepareCommandOf(file: string, target: string): string {
+    if (target === 'android') return 'bun run android:prepare-sdl2';
     const quoted = /[\s"'\\]/.test(file) ? JSON.stringify(file) : file;
     return `laminar deps ${quoted} --target ${target}`;
 }
@@ -223,9 +277,11 @@ function parseArgs(argv: string[]) {
         runtime: undefined as string | undefined,
         time: undefined as true | undefined,
         published: false,
+        application: undefined as string | undefined,
         noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         platform: undefined as string | undefined,
+        serial: undefined as string | undefined,
         hotReload: false,
         repl: false,
         programArgs: [] as string[],
@@ -241,6 +297,11 @@ function parseArgs(argv: string[]) {
             if (!path || path.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--platform needs a platform directory');
             flags.platform = path;
+        } else if (arg === '--serial') {
+            const serial = rest[++i];
+            if (!serial || serial.startsWith('--'))
+                throw new CompileError('usage', 'usage', '--serial needs an adb device serial');
+            flags.serial = serial;
         } else if (arg === '--source-root') {
             const root = rest[++i];
             if (!root || root.startsWith('--'))
@@ -284,6 +345,11 @@ function parseArgs(argv: string[]) {
             flags.runtime = path;
         } else if (arg === '--published') {
             flags.published = true;
+        } else if (arg === '--application') {
+            const application = rest[++i];
+            if (!application || application.startsWith('--'))
+                throw new CompileError('usage', 'usage', '--application needs an application file');
+            flags.application = resolve(application);
         } else if (arg === '--no-cache') {
             flags.noCache = true;
         } else if (arg === '--time') {
@@ -334,6 +400,7 @@ function parseArgs(argv: string[]) {
             flags.runtime !== undefined && '--runtime',
             flags.time && '--time',
             flags.published && '--published',
+            flags.application !== undefined && '--application',
             flags.noCache && '--no-cache',
             flags.typeErrors !== undefined && '--type-errors',
             flags.platform !== undefined && '--platform',
@@ -363,6 +430,7 @@ function parseArgs(argv: string[]) {
             inProcess && flags.sourceRoot !== undefined && '--source-root',
             !inProcess && flags.specializeLenses.length > 0 && '--specialize-lenses',
             flags.published && '--published',
+            flags.application !== undefined && '--application',
             flags.dependencies && '--dependencies',
             flags.filter !== undefined && '--filter',
             flags.exports.length > 0 && '--export',
@@ -381,6 +449,8 @@ function parseArgs(argv: string[]) {
         throw new CompileError('usage', 'usage', `check is always strict\n${usage}`);
     if (flags.published && command !== 'check')
         throw new CompileError('usage', 'usage', `--published needs check\n${usage}`);
+    if (flags.application !== undefined && command !== 'check')
+        throw new CompileError('usage', 'usage', `--application needs check\n${usage}`);
     if (flags.dependencies && command !== 'test')
         throw new CompileError('usage', 'usage', '--dependencies needs test');
     if (flags.filter !== undefined && command !== 'test')
@@ -389,9 +459,19 @@ function parseArgs(argv: string[]) {
         command === 'deps'
             ? ['go']
             : command === 'test'
-              ? ['reference', 'native', 'go', 'ts', 'ts-browser', 'wasm', 'wasm-direct-browser']
+              ? [
+                    'reference',
+                    'native',
+                    'android',
+                    'go',
+                    'ts',
+                    'ts-browser',
+                    'wasm',
+                    'wasm-direct-browser',
+                ]
               : [
                     ...targetNames,
+                    'android',
                     'wasm',
                     ...(command === 'run' || command === 'emit' ? ['ts'] : []),
                     ...(command === 'run' ? ['reference', 'js'] : []),
@@ -472,6 +552,8 @@ function parseArgs(argv: string[]) {
         );
     if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
         throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
+    if (flags.serial !== undefined && (command !== 'run' || target !== 'android'))
+        throw new CompileError('usage', 'usage', '--serial needs run --target android');
     return { command, file, ...flags, target, targetGiven: flags.target !== undefined };
 }
 
@@ -555,9 +637,10 @@ ${tsRuntime(host)}
 
 /** An error with its source, or on one line for tools that read `--error-format short`. */
 function report(error: CompileError, file: string, argv: string[]): string {
+    const shown = remapCompileError(error);
     if (argv[argv.indexOf('--error-format') + 1] === 'short' && argv.includes('--error-format'))
-        return error.format(file);
-    return error.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
+        return shown.format(file);
+    return shown.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
 }
 
 /** Any error that a command ends with, as it prints it. */
@@ -658,6 +741,85 @@ async function runDev(argv: string[]): Promise<number> {
     return 0;
 }
 
+const contextFilesystem: FileContextFilesystem = {
+    exists: (path) => existsSync(path),
+    read: (path) => readFileSync(path, 'utf8'),
+    readdir: (path) => readdirSync(path),
+    realpath: (path) => toModulePath(realpathSync(path)),
+};
+
+function existingCanonicalPath(path: string): string {
+    try {
+        return toModulePath(realpathSync(resolve(path)));
+    } catch {
+        return toModulePath(resolve(path));
+    }
+}
+
+/** The workspace root for CLI context discovery, bounded by markers or the current directory. */
+function contextWorkspaceRoot(file: string, sourceRoot?: string): string {
+    if (sourceRoot) return existingCanonicalPath(sourceRoot);
+    let directory = dirname(file);
+    for (;;) {
+        if (existsSync(join(directory, '.git')) || existsSync(join(directory, 'laminar.lock.json')))
+            return existingCanonicalPath(directory);
+        const parent = dirname(directory);
+        if (parent === directory) break;
+        directory = parent;
+    }
+    const cwd = existingCanonicalPath(process.cwd());
+    if (file === cwd || file.startsWith(`${cwd.replace(/\/$/, '')}/`)) return cwd;
+    const temporary = existingCanonicalPath(tmpdir()).replace(/\/$/, '');
+    if (file.startsWith(`${temporary}/`)) {
+        let directory = dirname(file);
+        for (;;) {
+            const parent = dirname(directory);
+            if (parent === directory || parent === temporary) return directory;
+            directory = parent;
+        }
+    }
+    return dirname(file);
+}
+
+function sameContextPath(left: string | undefined, right: string): boolean {
+    return left !== undefined && toModulePath(left) === toModulePath(right);
+}
+
+function applicationSelectsPlatform(
+    appPath: string,
+    appText: string,
+    packageRoot: string,
+    parse: typeof parseSource,
+): boolean {
+    const item = parse(appText).items.find(
+        (entry) => entry.kind === 'valid' && entry.value.type === 'app-header',
+    );
+    if (!item || item.kind !== 'valid' || item.value.type !== 'app-header') return false;
+    const path = item.value.path;
+    if (!path.startsWith('./') && !path.startsWith('../')) return false;
+    const selected = existingCanonicalPath(join(dirname(appPath), path));
+    return sameContextPath(selected, packageRoot);
+}
+
+function noApplicationError(
+    entry: SourceUnit,
+    packageRoot: string,
+    application?: string,
+): CompileError {
+    return CompileError.inSources(new SourceRegistry([entry]), [
+        {
+            stage: 'usage',
+            code: 'platform/no-application',
+            message: application
+                ? `Entry fragment ${entry.path} needs an application selecting its platform ${packageRoot}; ${application} does not select it`
+                : `Entry fragment ${entry.path} needs an application selecting its platform ${packageRoot}; add an app header selecting this package or pass --application <file>`,
+            primary: { sourceId: entry.id, span: { start: 0, end: 1 } },
+            related: [],
+            help: [],
+        },
+    ]);
+}
+
 async function main(argv: string[]): Promise<number> {
     if (argv[0] === 'cache') return runCacheCommand(argv.slice(1));
     let file = '<source>';
@@ -751,15 +913,16 @@ async function main(argv: string[]): Promise<number> {
             sourceRoot: args.sourceRoot,
             session,
         };
-        async function runPlatformCommand(): Promise<number> {
+        function platformCommandTarget(filePath: string, sourceText: string, bundledFlag: boolean) {
             const hasTarget = args.targetGiven;
-            const declared = !bundled
-                ? platformApplicationAdapters(file, source, session?.parse)
+            const declared = !bundledFlag
+                ? platformApplicationAdapters(filePath, sourceText, session?.parse)
                 : undefined;
             const profiles = declared?.profiles ?? [];
             const adapterTargets = profiles.map(targetForProfile);
             const supportedTargets = [
                 'native',
+                'android',
                 'go',
                 'ts',
                 'ts-browser',
@@ -780,7 +943,7 @@ async function main(argv: string[]): Promise<number> {
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${requested}`,
+                    `Explicit platforms support --target native, go, ts, ts-browser, wasm, wasm-direct-browser or android, not ${requested}`,
                 );
             };
             // The profile used for an in-process (reference) test run when no adapter is named:
@@ -789,7 +952,7 @@ async function main(argv: string[]): Promise<number> {
             const referenceProfile =
                 profiles.find((profile) => profile === 'ts-node') ?? profiles[0];
             let target = args.target;
-            if (bundled) {
+            if (bundledFlag) {
                 if (args.command === 'test' && !['reference', 'native', 'go'].includes(args.target))
                     throw new CompileError(
                         'usage',
@@ -821,6 +984,213 @@ async function main(argv: string[]): Promise<number> {
                         .join(', ')}`,
                 );
             }
+            return { target, profiles, declared };
+        }
+
+        async function checkContextApplication(
+            appPath: string,
+            appText: string,
+            bundledFlag: boolean,
+            entryText?: string,
+        ): Promise<Array<{ profile?: string; error: CompileError }>> {
+            const { checkApplication } = await import('./distribution/prepare.ts');
+            const { target, profiles } = platformCommandTarget(appPath, appText, bundledFlag);
+            const sourceId = toModulePath(realpathSync(resolve(appPath)));
+            const requestFor = (requestTarget: string): PlatformProjectRequest => ({
+                file: appPath,
+                text: appText,
+                sourceId,
+                target: requestTarget,
+                defaultPlatform: bundledFlag,
+                resolveTarget: contractCheckTarget,
+                sourceRoot: args.sourceRoot,
+                ints: args.ints,
+                typeErrors: 'strict',
+                pure: args.pure,
+                optimize: args.optimize,
+                onTypeErrors,
+                session,
+                ...(entryText === undefined ? {} : { entryText }),
+            });
+            const failures: Array<{ profile?: string; error: CompileError }> = [];
+            const run = (requestTarget: string, profile?: string) => {
+                try {
+                    checkApplication(requestFor(requestTarget));
+                } catch (error) {
+                    if (!(error instanceof CompileError)) throw error;
+                    failures.push(profile ? { profile, error } : { error });
+                }
+            };
+            if (!bundledFlag && !args.targetGiven && profiles.length > 1) {
+                for (const profile of profiles) run(targetForProfile(profile), profile);
+            } else {
+                run(target);
+            }
+            return failures;
+        }
+
+        async function checkPlatformPackageContext(
+            context: PlatformPackageContext,
+            resolver: ReturnType<typeof createFileContextResolver>,
+            explicitApplicationPath?: string,
+        ): Promise<number> {
+            const readPackageSource = (name: string): SourceUnit => {
+                const path = toModulePath(join(context.packageRoot, name));
+                return { id: path, path, text: readFileSync(path, 'utf8') };
+            };
+            const contract = readPackageSource('platform.lm');
+            const config = readPackageSource('platform.json');
+            const loadPackage = packageLoader();
+            if (context.role === 'contract') {
+                validatePlatformPackage({
+                    contract,
+                    config,
+                    host: createFilesystemModuleHost(),
+                    loadPackage,
+                    session,
+                });
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            if (context.role === 'module') {
+                const profile = args.targetGiven ? profileForTarget(args.target) : undefined;
+                analyzePlatformPackage({
+                    contract,
+                    config,
+                    module: context.module!,
+                    host: createFilesystemModuleHost(),
+                    loadPackage,
+                    session,
+                    sourceRoot: args.sourceRoot,
+                    pure: args.pure,
+                    profile,
+                    typeErrors: 'strict',
+                });
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            const entry: SourceUnit = { id: context.path, path: context.path, text: source };
+            const parse = session?.parse ?? parseSource;
+            let appPath = explicitApplicationPath;
+            let appText: string;
+            if (appPath !== undefined) {
+                appText = readFileSync(appPath, 'utf8');
+                if (!applicationSelectsPlatform(appPath, appText, context.packageRoot, parse))
+                    throw noApplicationError(entry, context.packageRoot, appPath);
+            } else {
+                const selecting = resolver.applicationsSelecting(context.packageRoot);
+                if (!selecting.length) throw noApplicationError(entry, context.packageRoot);
+                appPath = selecting[0]!;
+                appText = readFileSync(appPath, 'utf8');
+            }
+            const bundled = usesDefaultPlatform(appText, true, parse);
+            const failures = await checkContextApplication(appPath, appText, bundled, source);
+            const kept: Array<{ profile?: string; error: CompileError }> = [];
+            for (const failure of failures) {
+                const remapped = remapCompileError(failure.error);
+                const filtered = filterCompileError(remapped, (diagnostic) =>
+                    sameContextPath(primarySourcePath(remapped, diagnostic), context.path),
+                );
+                if (filtered)
+                    kept.push(
+                        failure.profile
+                            ? { profile: failure.profile, error: filtered }
+                            : { error: filtered },
+                    );
+            }
+            if (!kept.length) {
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            const rendered = kept.map(({ profile, error }) => {
+                const text = describe(error, file, argv);
+                return profile ? `profile ${profile}:\n${text}` : text;
+            });
+            console.error(rendered.join('\n'));
+            return 1;
+        }
+
+        async function checkModuleInApplications(
+            appPaths: readonly string[],
+            requestedPath: string,
+        ): Promise<number> {
+            const diagnostics = new Map<string, Diagnostic>();
+            const units = new Map<string, SourceUnit>();
+            for (const appPath of appPaths) {
+                const appText = readFileSync(appPath, 'utf8');
+                const bundled = usesDefaultPlatform(appText, true, session?.parse);
+                const failures = await checkContextApplication(appPath, appText, bundled);
+                for (const failure of failures) {
+                    const remapped = remapCompileError(failure.error);
+                    const filtered = filterCompileError(remapped, (diagnostic) =>
+                        sameContextPath(primarySourcePath(remapped, diagnostic), requestedPath),
+                    );
+                    if (!filtered) continue;
+                    for (const diagnostic of filtered.diagnostics) {
+                        const key = `${diagnostic.stage}\0${diagnostic.code}\0${diagnostic.message}\0${JSON.stringify(diagnostic.primary ?? null)}`;
+                        if (!diagnostics.has(key)) diagnostics.set(key, diagnostic);
+                    }
+                    for (const unit of filtered.sources?.list() ?? []) {
+                        if (!units.has(unit.id)) units.set(unit.id, unit);
+                    }
+                }
+            }
+            if (!diagnostics.size) {
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            if (!units.size) {
+                const path = toModulePath(realpathSync(resolve(requestedPath)));
+                units.set(path, { id: path, path, text: readFileSync(path, 'utf8') });
+            }
+            const error = CompileError.inSources(new SourceRegistry(units.values()), [
+                ...diagnostics.values(),
+            ]);
+            console.error(describe(error, file, argv));
+            return 1;
+        }
+
+        async function runCheckCommand(): Promise<number | undefined> {
+            const workspaceRoot = contextWorkspaceRoot(canonical, args.sourceRoot);
+            const resolver = createFileContextResolver({
+                filesystem: contextFilesystem,
+                workspaceRoot,
+                sourceRoot: args.sourceRoot,
+                session,
+            });
+            const resolved = resolver.resolve(canonical, args.application);
+            let requested: FileContext = resolved;
+            let explicitApplicationPath: string | undefined;
+            if (
+                args.application !== undefined &&
+                resolved.kind === 'application' &&
+                resolved.path !== canonical
+            ) {
+                explicitApplicationPath = resolved.path;
+                const base = resolver.resolve(canonical);
+                if (base.kind === 'platform-package') requested = base;
+            }
+            if (requested.kind === 'platform-package')
+                return await checkPlatformPackageContext(
+                    requested,
+                    resolver,
+                    explicitApplicationPath,
+                );
+            if (resolved.kind === 'application') {
+                if (resolved.path === canonical) return undefined;
+                return await checkModuleInApplications([resolved.path], canonical);
+            }
+            if (resolved.kind !== 'module') return undefined;
+            if (!resolved.applications.length) return undefined;
+            return await checkModuleInApplications(resolved.applications, canonical);
+        }
+
+        if (args.command === 'check' && !args.published && args.platform === undefined) {
+            const handled = await runCheckCommand();
+            if (handled !== undefined) return handled;
+        }
+        async function runPlatformCommand(): Promise<number> {
+            const { target, profiles } = platformCommandTarget(file, source, bundled);
             const directWasm = bundled && target === 'wasm';
             const inProcess = bundled && ['reference', 'linear', 'js', 'wasm'].includes(target);
             const compiledTest = bundled && args.command === 'test' && target !== 'reference';
@@ -895,21 +1265,26 @@ async function main(argv: string[]): Promise<number> {
                 onTypeErrors,
                 session,
             });
-            const { prepareApplication } = await import('./distribution/prepare.ts');
+            const { prepareApplication, checkApplication } =
+                await import('./distribution/prepare.ts');
             const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) =>
                 prepareApplication({ ...requestFor(text), ...options });
-            if (!bundled && args.command === 'check' && !hasTarget && profiles.length > 1) {
-                const failures: string[] = [];
-                for (const profile of profiles) {
-                    try {
-                        prepareApplication(requestFor(source, targetForProfile(profile)));
-                    } catch (error) {
-                        failures.push(`profile ${profile}:\n${describe(error, file, argv)}`);
+            if (args.command === 'check') {
+                if (!bundled && !args.targetGiven && profiles.length > 1) {
+                    const failures: string[] = [];
+                    for (const profile of profiles) {
+                        try {
+                            checkApplication(requestFor(source, targetForProfile(profile)));
+                        } catch (error) {
+                            failures.push(`profile ${profile}:\n${describe(error, file, argv)}`);
+                        }
                     }
-                }
-                if (failures.length) {
-                    console.error(failures.join('\n'));
-                    return 1;
+                    if (failures.length) {
+                        console.error(failures.join('\n'));
+                        return 1;
+                    }
+                } else {
+                    checkApplication(requestFor(source));
                 }
                 console.log(`${file}: ok`);
                 return 0;
@@ -927,6 +1302,18 @@ async function main(argv: string[]): Promise<number> {
                         prepare(text, { ...options, writeGeneratedSources: false }),
                     describe: (error) => describe(error, file, argv),
                 });
+            }
+            // `run --target android` installs debug APKs only; reject a release AAB project
+            // before probing any Android toolchain.
+            if (!bundled && target === 'android' && args.command === 'run') {
+                const { loadAndroidAppConfig } =
+                    await import('../src/backends/c/android-config.ts');
+                if (loadAndroidAppConfig(canonical).artifact === 'aab')
+                    throw new CompileError(
+                        'usage',
+                        'android/run',
+                        `${file} sets "artifact": "aab" in android.json; \`laminar run --target android\` only installs debug APKs. Use \`laminar build --target android\` for the release AAB, or set "artifact": "apk" for an installable debug build.`,
+                    );
             }
             // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
             // project check never type-checks or runs them.
@@ -961,10 +1348,6 @@ async function main(argv: string[]): Promise<number> {
                       });
                 process.stdout.write(formatReports(reports, file));
                 return reports.some((r) => r.failure) ? 1 : 0;
-            }
-            if (args.command === 'check') {
-                console.log(`${file}: ok`);
-                return 0;
             }
             if (args.command === 'emit' && args.concrete && !directWasm) {
                 const concrete = compileConcreteBoundary(validateProject(project), {
@@ -1031,6 +1414,33 @@ async function main(argv: string[]): Promise<number> {
                 }
                 return 0;
             }
+            if (args.command === 'run' && target === 'android') {
+                if (project.androidApp?.artifact === 'aab')
+                    throw new CompileError(
+                        'usage',
+                        'android/run',
+                        `${file} sets "artifact": "aab" in android.json; \`laminar run --target android\` only installs debug APKs. Use \`laminar build --target android\` for the release AAB, or set "artifact": "apk" for an installable debug build.`,
+                    );
+                const { runAndroidArtifact } = await import('../src/backends/c/android-run.ts');
+                const temporary = args.output
+                    ? undefined
+                    : mkdtempSync(join(tmpdir(), 'laminar-android-run-'));
+                try {
+                    const artifact = buildArtifact(project, {
+                        optimize: args.optimize,
+                        destination: args.output ?? join(temporary!, 'artifact'),
+                        prepareCommand: prepareCommandOf(file, target),
+                    });
+                    const result = runAndroidArtifact(artifact, {
+                        ...(args.serial !== undefined ? { serial: args.serial } : {}),
+                    });
+                    process.stdout.write(result.stdout);
+                    process.stderr.write(result.stderr);
+                    return result.status;
+                } finally {
+                    if (temporary) rmSync(temporary, { recursive: true, force: true });
+                }
+            }
             if (args.command === 'run') {
                 // A terminal application (the text-game platform) must animate while it runs, so
                 // a TTY run inherits the real terminal on stdin/stdout/stderr. Otherwise the child
@@ -1083,7 +1493,11 @@ async function main(argv: string[]): Promise<number> {
                 'usage',
                 `--hot-reload --target ${args.target} needs an application`,
             );
-        if (args.target === 'ts-browser' || args.target === 'wasm-direct-browser')
+        if (
+            args.target === 'ts-browser' ||
+            args.target === 'wasm-direct-browser' ||
+            args.target === 'android'
+        )
             throw new CompileError(
                 'usage',
                 'usage',
@@ -1189,9 +1603,11 @@ async function main(argv: string[]): Promise<number> {
                     ints: args.ints,
                     optimizationMemo: session?.optimization,
                 });
+                const modulePath = (file: string) =>
+                    join(args.runtime!, file).replaceAll('\\', '/');
                 const code =
-                    `import {${[...names].join(', ')}} from '${join(args.runtime, 'runtime.ts')}';\n` +
-                    `import {${[...nums].join(', ')}} from '${join(args.runtime, 'numeric.ts')}';\n\n` +
+                    `import {${[...names].join(', ')}} from '${modulePath('runtime.ts')}';\n` +
+                    `import {${[...nums].join(', ')}} from '${modulePath('numeric.ts')}';\n\n` +
                     (await refmtTS(lowered.code));
                 if (args.output) writeFileSync(args.output, code);
                 else process.stdout.write(code);

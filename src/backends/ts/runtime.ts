@@ -1,5 +1,7 @@
 /** Platform-neutral runtime for generated TypeScript. Never imports the evaluator. */
 import { LaminarThrow, LaminarTrap } from '../../runtime/errors.ts';
+import { OpenTable } from '../../open-table.ts';
+import { hashStructural, type StructuralHashValue } from '../../structural-hash.ts';
 
 // The shared throw vocabulary lives in `runtime/` so the evaluator and the browser host
 // adapter need no edge into this backend; re-exported here so generated programs keep it.
@@ -9,6 +11,140 @@ export class Char {
     readonly code: number;
     constructor(code: number) {
         this.code = code;
+    }
+}
+
+export class HashMap<K, V> {
+    readonly table: OpenTable<K, V>;
+    constructor(table: OpenTable<K, V>) {
+        this.table = table;
+    }
+}
+
+export class HashSet<K> {
+    readonly table: OpenTable<K, null>;
+    constructor(table: OpenTable<K, null>) {
+        this.table = table;
+    }
+}
+
+export type HashNode =
+    | { kind: 'parameter'; parameter: number }
+    | { kind: 'int' }
+    | { kind: 'word'; word: 'U8' | 'U32' | 'U64' }
+    | { kind: 'bool' | 'string' | 'char' }
+    | { kind: 'tuple'; items: readonly number[] }
+    | { kind: 'record'; fields: readonly (readonly [string, number])[]; rest?: number }
+    | { kind: 'list'; item: number }
+    | { kind: 'union'; row: number }
+    | { kind: 'variant'; cases: readonly (readonly [string, readonly number[]])[] };
+
+/** Type evidence required because JS uses numbers for Int, U8 and U32. */
+export interface HashKey {
+    readonly nodes: readonly HashNode[];
+    readonly parameters: readonly HashKey[];
+}
+
+export const makeHashKey = (
+    nodes: readonly HashNode[],
+    parameters: readonly HashKey[] = [],
+): HashKey => ({ nodes, parameters });
+
+type HashLocation = readonly [HashKey, number];
+
+function hashNode(key: HashKey, at: number): HashLocation {
+    let node = key.nodes[at]!;
+    while (node.kind === 'parameter') {
+        key = key.parameters[node.parameter]!;
+        at = 0;
+        node = key.nodes[0]!;
+    }
+    return [key, at];
+}
+
+function hashFields(key: HashKey, at: number, fields: Map<string, HashLocation>): void {
+    [key, at] = hashNode(key, at);
+    const node = key.nodes[at]!;
+    if (node.kind === 'tuple' && !node.items.length) return;
+    if (node.kind !== 'record') return trap('hash-key', 'Invalid record key evidence');
+    if (node.rest !== undefined) hashFields(key, node.rest, fields);
+    for (const [name, field] of node.fields) fields.set(name, [key, field]);
+}
+
+function hashCase(key: HashKey, at: number, tag: string): [HashKey, readonly number[]] {
+    [key, at] = hashNode(key, at);
+    const node = key.nodes[at]!;
+    if (node.kind === 'variant') {
+        const found = node.cases.find(([name]) => name === tag);
+        if (found) return [key, found[1]];
+    } else if (node.kind === 'union') return hashCase(key, node.row, tag);
+    else if (node.kind === 'record') {
+        const found = node.fields.find(([name]) => name === tag);
+        if (found) {
+            const args = key.nodes[found[1]]!;
+            if (args.kind === 'tuple') return [key, args.items];
+        } else if (node.rest !== undefined) return hashCase(key, node.rest, tag);
+    }
+    return trap('hash-key', 'Invalid union key evidence');
+}
+
+function hashValue(key: HashKey, at: number, value: unknown): StructuralHashValue {
+    [key, at] = hashNode(key, at);
+    const node = key.nodes[at]!;
+    switch (node.kind) {
+        case 'int':
+            return BigInt(value as number | bigint);
+        case 'word':
+            return { kind: 'word', type: node.word, value: BigInt(value as number | bigint) };
+        case 'bool':
+        case 'string':
+            return value as boolean | string;
+        case 'char':
+            return { kind: 'char', code: (value as Char).code };
+        case 'tuple':
+            return {
+                kind: 'tuple',
+                items: node.items.map((item, k) => hashValue(key, item, (value as unknown[])[k])),
+            };
+        case 'record': {
+            const record = value as Record<string, unknown>;
+            if (node.rest === undefined)
+                return {
+                    kind: 'record',
+                    items: node.fields.map(([name, item]) => hashValue(key, item, record[name])),
+                };
+            const fields = new Map<string, HashLocation>();
+            hashFields(key, at, fields);
+            return {
+                kind: 'record',
+                items: [...fields.keys()].sort().map((name) => {
+                    const [plan, field] = fields.get(name)!;
+                    return hashValue(plan, field, record[name]);
+                }),
+            };
+        }
+        case 'list': {
+            const items: StructuralHashValue[] = [];
+            let rest = value as Tagged<string, readonly unknown[]>;
+            while (rest.tag === 'cons') {
+                items.push(hashValue(key, node.item, rest.items[0]));
+                rest = rest.items[1] as typeof rest;
+            }
+            if (rest.tag !== 'nil') return trap('hash-key', 'Invalid List key');
+            return { kind: 'list', items };
+        }
+        case 'union':
+        case 'variant': {
+            const { tag, items } = value as Tagged<string, readonly unknown[]>;
+            const [plan, args] = hashCase(key, at, tag);
+            return {
+                kind: 'variant',
+                name: reportingName(tag),
+                items: args.map((item, k) => hashValue(plan, item, items[k])),
+            };
+        }
+        default:
+            return trap('hash-key', 'Invalid Hashable type evidence');
     }
 }
 
@@ -92,6 +228,20 @@ export class LaminarUncaught extends Error {
 /** A thrown value as source would write it, for a host driver that prints `error.message`. */
 function describeUncaught(value: unknown): string {
     if (value instanceof Vector) return '[:' + value.items.map(describeUncaught).join(', ') + ':]';
+    if (value instanceof HashMap)
+        return (
+            'Map([' +
+            Array.from(
+                value.table,
+                ({ key, value }) =>
+                    '(' + describeUncaught(key) + ', ' + describeUncaught(value) + ')',
+            ).join(', ') +
+            '])'
+        );
+    if (value instanceof HashSet)
+        return (
+            'Set([' + Array.from(value.table, ({ key }) => describeUncaught(key)).join(', ') + '])'
+        );
     if (value instanceof Char) return "'" + String.fromCodePoint(value.code) + "'";
     if (Array.isArray(value)) return '(' + value.map(describeUncaught).join(', ') + ')';
     if (value && typeof value === 'object') {
@@ -255,6 +405,10 @@ const full = (initial: unknown): boolean => {
             if (!value.complete) return false;
             // An element's own parts are read, not remembered: a pointer writes them in place.
             for (const item of value.inner) pending.push(item);
+            continue;
+        }
+        if (value instanceof HashMap || value instanceof HashSet) {
+            for (const { key, value: item } of value.table) pending.push(key, item);
             continue;
         }
         if (value !== null && typeof value === 'object' && !isHandle(value))
@@ -471,6 +625,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
             }
         }
         if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
+        if (value instanceof HashMap) return new HashMap(value.table.copy(copy, copy)) as T;
+        if (value instanceof HashSet) return new HashSet(value.table.copy(copy, () => null)) as T;
         // A handle is shared, like a host resource, never duplicated.
         if (isHandle(value)) return value;
         if (value instanceof Char) return value;
@@ -503,6 +659,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     if (debug) options.onDisposeClosure?.();
                 });
                 children(state.captures);
+            } else if (value instanceof HashMap || value instanceof HashSet) {
+                children(Array.from(value.table).flatMap(({ key, value }) => [key, value]));
             } else if (
                 value &&
                 typeof value === 'object' &&
@@ -755,7 +913,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     const logical = (value: unknown): unknown => {
         if (value === EMPTY) return null;
-        if (value instanceof Vector) return value;
+        if (value instanceof Vector || value instanceof HashMap || value instanceof HashSet)
+            return value;
         if (value instanceof Char || isHandle(value)) return value;
         if (isSpine(value)) return rebuildSpine(value, logical);
         if (Array.isArray(value)) return value.map(logical);
@@ -1428,6 +1587,19 @@ export function createRuntime(options: RuntimeOptions = {}) {
         }
     };
 
+    const table = <K, V>(evidence: HashKey, equal: (a: K, b: K) => boolean): OpenTable<K, V> =>
+        new OpenTable((key) => hashStructural(hashValue(evidence, 0, key)), equal);
+    const readTable = <K, V, W>(receiver: Lens<{ table: OpenTable<K, V> }, W>): OpenTable<K, V> =>
+        checkFull(receiver.peek()).table;
+    const clearTable = <K, V>(table: OpenTable<K, V>): null => {
+        if (debug)
+            for (const { key, value } of table) {
+                dispose(key);
+                dispose(value);
+            }
+        table.clear();
+        return null;
+    };
     let rng = 0;
     return {
         getPath,
@@ -1480,6 +1652,53 @@ export function createRuntime(options: RuntimeOptions = {}) {
         scheduleProgram,
         element,
         slice,
+        mapNew: <K, V>(evidence: HashKey, equal: (a: K, b: K) => boolean): HashMap<K, V> =>
+            new HashMap(table(evidence, equal)),
+        setNew: <K>(evidence: HashKey, equal: (a: K, b: K) => boolean): HashSet<K> =>
+            new HashSet(table(evidence, equal)),
+        mapGet: <K, V, W>(
+            receiver: Lens<HashMap<K, V>, W>,
+            key: K,
+            copier: (value: V) => V = copy,
+        ): RuntimeOption<V> => {
+            const found = readTable(receiver).get(key);
+            return found ? some(copier(found.value)) : none;
+        },
+        mapInsert: <K, V, W>(
+            receiver: Lens<HashMap<K, V>, W>,
+            key: K,
+            value: V,
+        ): RuntimeOption<V> => {
+            const old = readTable(receiver).insert(key, value);
+            if (old) dispose(key);
+            return old ? some(old.value) : none;
+        },
+        setInsert: <K, W>(receiver: Lens<HashSet<K>, W>, key: K): boolean => {
+            const old = readTable(receiver).insert(key, null);
+            if (old) dispose(key);
+            return old === undefined;
+        },
+        mapRemove: <K, V, W>(receiver: Lens<HashMap<K, V>, W>, key: K): RuntimeOption<V> => {
+            const old = readTable(receiver).remove(key);
+            if (old) dispose(old.key);
+            return old ? some(old.value) : none;
+        },
+        setRemove: <K, W>(receiver: Lens<HashSet<K>, W>, key: K): boolean => {
+            const old = readTable(receiver).remove(key);
+            if (old) dispose(old.key);
+            return old !== undefined;
+        },
+        mapClear: <K, V, W>(receiver: Lens<HashMap<K, V>, W>): null =>
+            clearTable(readTable(receiver)),
+        setClear: <K, W>(receiver: Lens<HashSet<K>, W>): null => clearTable(readTable(receiver)),
+        mapKeys: <K, V, W>(receiver: Lens<HashMap<K, V>, W>): RuntimeList<K> =>
+            listOf(Array.from(readTable(receiver), ({ key }) => copy(key))),
+        setToList: <K, W>(receiver: Lens<HashSet<K>, W>): RuntimeList<K> =>
+            listOf(Array.from(readTable(receiver), ({ key }) => copy(key))),
+        mapValues: <K, V, W>(receiver: Lens<HashMap<K, V>, W>): RuntimeList<V> =>
+            listOf(Array.from(readTable(receiver), ({ value }) => copy(value))),
+        mapEntries: <K, V, W>(receiver: Lens<HashMap<K, V>, W>): RuntimeList<readonly [K, V]> =>
+            listOf(Array.from(readTable(receiver), ({ key, value }) => [copy(key), copy(value)])),
         array: <T>(
             length: number | bigint,
             value: T,
@@ -1643,7 +1862,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
 }
 
 /** A cons cell that is not a reported marker: its tail is walked in a loop by `resultProtocol`. */
-const isListCell = (value: unknown): value is { items: [unknown, unknown] } =>
+export const isListCell = (value: unknown): value is { items: [unknown, unknown] } =>
     value !== null &&
     typeof value === 'object' &&
     'tag' in value &&
@@ -1684,6 +1903,12 @@ function resultOf(value: unknown): unknown {
     const marker = reportedMarker(value);
     if (marker) return marker;
     if (value instanceof Vector) return value.items.map(resultProtocol);
+    if (value instanceof HashMap)
+        return Array.from(value.table, ({ key, value }) => [
+            resultProtocol(key),
+            resultProtocol(value),
+        ]);
+    if (value instanceof HashSet) return Array.from(value.table, ({ key }) => resultProtocol(key));
     if (value instanceof Char) return String.fromCodePoint(value.code);
     if (typeof value === 'number') {
         if (Number.isNaN(value)) return { number: 'NaN' };
@@ -1725,6 +1950,14 @@ export function recordRest(value: unknown, omitted: readonly string[]): unknown 
 export type RuntimeList<T> =
     | Tagged<'nil', readonly []>
     | Tagged<'cons', readonly [T, RuntimeList<T>]>;
+type RuntimeOption<T> = Tagged<'None', readonly []> | Tagged<'Some', readonly [T]>;
+const none: Tagged<'None', readonly []> = { tag: 'None', items: [] };
+const some = <T>(value: T): RuntimeOption<T> => ({ tag: 'Some', items: [value] });
+const listOf = <T>(items: readonly T[]): RuntimeList<T> => {
+    let list: RuntimeList<T> = { tag: 'nil', items: [] };
+    for (let k = items.length - 1; k >= 0; k--) list = { tag: 'cons', items: [items[k]!, list] };
+    return list;
+};
 export function stringChars(text: string): RuntimeList<Char> {
     const points = Array.from(text);
     let value: RuntimeList<Char> = { tag: 'nil', items: [] };

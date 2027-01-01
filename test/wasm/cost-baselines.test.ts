@@ -198,9 +198,12 @@ fn apply(up) { let f = if up { inc } else { dec }
         for (const workload of verified.workloads) {
             const counters = workload.counters;
             const dominant = dominantCategory(counters);
-            // Phase 5 removed most lens descriptors and all restoration environments from these
-            // workloads: scalar boxes and tuples now dominate both.
-            expect(['scalarBox', 'tuple', 'lensDescriptor']).toContain(dominant.category);
+            // Direct calls removed most call-boundary scalar boxes and lens descriptors from
+            // these workloads. Large trees are still scalar-box dominated; the sort workloads
+            // are now dominated by unclassified range/aggregate allocations.
+            expect(['scalarBox', 'tuple', 'lensDescriptor', 'unclassified']).toContain(
+                dominant.category,
+            );
             for (const category of ALLOCATION_CATEGORIES)
                 expect(
                     counters.allocations.byCategory[dominant.category].entries,
@@ -235,7 +238,7 @@ fn apply(up) { let f = if up { inc } else { dec }
                     0,
                 ),
             );
-            expect(workload.binary.largestBodies[0]!.name).toMatch(/^code\d+$/);
+            expect(workload.binary.largestBodies[0]!.name).toMatch(/^code\d+(?:_direct)?$/);
             expect(workload.binary.bodies.failure.functions).toBeGreaterThan(0);
             expect(workload.timings.compileMs).toBeGreaterThanOrEqual(0);
             expect(workload.timings.runMs).toBeGreaterThanOrEqual(0);

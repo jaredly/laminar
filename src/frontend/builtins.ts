@@ -32,7 +32,7 @@ export function nativeScheme(
     checkReads(entry, type);
     const scheme = solver.generalize(type);
     numberEffects(scheme);
-    if (entry.bound) scheme.bounds = [{ predicate: entry.bound, parameter: 0 }];
+    if (entry.bounds) scheme.bounds = [...entry.bounds];
     const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
     if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
     if (['dup', 'array'].includes(entry.name) || compares)

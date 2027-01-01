@@ -45,7 +45,9 @@ const examples = [
     './test/examples.test.ts',
     './test/diagnostics-mutations.test.ts',
     './test/go/tasks.test.ts',
+    './test/examples-check.test.ts',
 ];
+const exampleCorpus = ['./test/examples-check.test.ts'];
 // The undo library in lib/state/, its randomized walk and todo example (phases 1 to 5).
 const stateLibrary = [
     './test/state/modules.test.ts',
@@ -136,6 +138,11 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
         ) {
             paths.add(`./${path}`);
         } else if (
+            path === 'test/support/example-check-expectations.ts' ||
+            path === 'scripts/check-examples.ts'
+        ) {
+            exampleCorpus.forEach((p) => paths.add(p));
+        } else if (
             shared.has(path) ||
             (path.startsWith('test/') && !path.endsWith('.test.ts') && path.endsWith('.ts'))
         ) {
@@ -155,6 +162,10 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
         } else if (/^examples\/state\/[^/]+\.lm$/.test(path)) {
             // The todo example: its output, the playground picker, and the formatter.
             stateExample.forEach((p) => paths.add(p));
+            exampleCorpus.forEach((p) => paths.add(p));
+        } else if (/^examples\/.+\.lm$/.test(path) || /^examples\/.+platform\.json$/.test(path)) {
+            // Platform packages and other example sources are covered by the corpus gate.
+            exampleCorpus.forEach((p) => paths.add(p));
         } else if (path === 'parser-generator/self.cst') {
             paths.add('./parser-generator/self.test.ts');
         } else if (path === 'src/frontend/laminar.cst') {

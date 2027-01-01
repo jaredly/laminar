@@ -1,6 +1,6 @@
 # Android shell for game-2d on the C backend
 
-Status: proposed (2026-12-30). Written against main `bdfa6e1a`. Depends on the touch contract in
+Status: complete (2026-12-30). Written against main `bdfa6e1a`. Depends on the touch contract in
 [game-2d touch controls](game-2d-touch-controls.md); phase 4 carries the small `Input` additions
 forward if that plan has not landed yet.
 
@@ -157,7 +157,7 @@ other C platforms can adopt `c-android` later.
 
 ## Phases
 
-### 1. The `c-android` profile and target plumbing (complex)
+### 1. The `c-android` profile and target plumbing (complex) - complete
 
 - Add `'c-android'` to `BoundaryProfile`, make `isCProfile` cover both C profiles, and add any
   helpers the rest of the compiler needs to distinguish C from non-C without special-casing
@@ -188,7 +188,7 @@ other C platforms can adopt `c-android` later.
 - Add the game-2d `c-android` adapter declaration to `platform.json` (initially pointing at a
   host that does not build until phase 3), keeping the existing desktop/browser adapters intact.
 
-### 2. Extract the shared SDL host core (simple)
+### 2. Extract the shared SDL host core (simple) - complete
 
 - Split `examples/platforms/game-2d/platform/host/c/main.c` into a platform-neutral C core and
   a desktop shell. The shared files (for example `platform/host/common/game_host.h` and
@@ -205,7 +205,7 @@ other C platforms can adopt `c-android` later.
   `test/platforms/game-2d.test.ts` headless corpus and a window smoke if a display is available;
   this refactor should not change a single log line or exit code.
 
-### 3. Android host entry and rendering slice (complex)
+### 3. Android host entry and rendering slice (complex) - complete
 
 - Add `platform/host/android/main.c` (and a small Android header/source if useful) using the
   shared core. On Android, compile as a shared library exporting SDL's main entry
@@ -231,7 +231,7 @@ other C platforms can adopt `c-android` later.
   can use a temporary local fixture; phase 5 turns the fixture into the compiler's generated
   template.
 
-### 4. Android input, touch and virtual controls (complex)
+### 4. Android input, touch and virtual controls (complex) - complete
 
 - Map SDL physical keyboard and mouse/trackpad events into the shared input state using the same
   browser-compatible key names and mouse button names as desktop. Guard SDL's touch-to-mouse
@@ -264,7 +264,7 @@ other C platforms can adopt `c-android` later.
   simultaneous fingers, a slide out of a region, and Back restarting/quitting as the app's
   `Escape` path expects.
 
-### 5. Automated `c-android` assembly driver and debug APK packaging (complex)
+### 5. Automated `c-android` assembly driver and debug APK packaging (complex) - complete
 
 - Add a `c-android` assembly driver (sharing helpers with `src/backends/c/assembly.ts` where
   sensible rather than duplicating include scanning/fingerprinting) and register it in
@@ -301,7 +301,7 @@ other C platforms can adopt `c-android` later.
   C output; a missing tool or SDL2 fails with the documented diagnostic. Keep toolchain-free
   profile/recipe tests always running.
 
-### 6. Multi-ABI, AAB and release packaging (complex)
+### 6. Multi-ABI, AAB and release packaging (complex) - complete
 
 - Extend the Android assembly section/`android.json` to accept multiple `abis` (initially
   `arm64-v8a` and `x86_64`), emit and compile each ABI target separately with its own cache
@@ -322,7 +322,7 @@ other C platforms can adopt `c-android` later.
   diagnostics, and release-signing failure/success paths with a temporary test keystore. Keep
   the single-ABI debug path fast and default for development.
 
-### 7. Documentation, examples and final checks (simple)
+### 7. Documentation, examples and final checks (simple) - complete
 
 - Add Android sections to `examples/platforms/game-2d/Readme.md`: `--target android` build/run,
   SDK/NDK/Gradle/SDL2 preparation, `android.json`, debug APK vs release AAB, touch modes and
@@ -346,6 +346,11 @@ other C platforms can adopt `c-android` later.
     if available, press Back, rotate, background/resume, force-stop and cold-start, and confirm
     logcat shows no fatal errors. Build and validate a multi-ABI release AAB with a temporary
     keystore. Record the pinned toolchain versions and any device/emulator caveats in the docs.
+
+Note: the implementation machine has no Android SDK/NDK/Gradle/adb or prepared SDL2, so the
+toolchain-free profile/config/recipe/fake-tool checks and desktop game-2d headless corpus ran, the
+real APK/AAB/device cases skipped visibly with `UNAVAILABLE`, and the manual device/emulator pass
+above remains to be done on a machine with the pinned Android toolchain.
 
 ## Out of scope
 

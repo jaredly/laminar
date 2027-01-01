@@ -21,7 +21,7 @@ sources remain:
 | **Reference** | `reference` (`run`, `test`) | Typed IR, interpreted by `src/eval-typed.ts`; behavioral oracle | Playground reference interpreter; `foreign` hooks for platform operations |
 | **Linear / JS** | `linear` (`emit`), `js` (`emit`, `run`) | Typed IR → verified linear IR → printed IR or JavaScript runtime; no concrete layouts or target config | Value-passing only |
 | **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build`, `dev` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser`; playground TypeScript |
-| **C** | `native` (alias `c`) | Concrete IR → C11, compiled by `clang` | `c-native` |
+| **C** | `native` (alias `c`), `android` | Concrete IR → C11, compiled by `clang` (desktop) or NDK clang + Gradle packaging (Android) | `c-native`, `c-android` |
 | **Go** | `go` | Concrete IR → Go | `go-native` |
 | **Direct Wasm** | `wasm` (`check`, `emit`, `build`, `run`), `wasm-direct-browser` (`emit`, `build` for platforms; playground Direct Wasm) | Concrete IR → Wasm binary emitted in TypeScript; no external assembler | `wasm-node` (standalone/runner), `wasm-direct-node`, `wasm-direct-browser` |
 
@@ -42,6 +42,7 @@ explain the non-obvious cells.
 | Opaque types (`type opaque T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
+| Maps, sets & `Hashable` keys | Yes | No | Yes | Yes | Yes | Yes |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
 | Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
 | `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
@@ -168,7 +169,7 @@ Platform declarations and adapters are orthogonal to the language features above
 boundary accepts a typed wire subset; the full per-profile table is in
 [`docs/platform-author-guide.md`](platform-author-guide.md#the-first-boundary-what-declarations-and-adapters-can-do).
 
-| Boundary capability | C (`c-native`) | Go (`go-native`) | TS (`ts-node`, `ts-browser`) | Wasm direct (`wasm-direct-node`, `wasm-direct-browser`) | Reference |
+| Boundary capability | C (`c-native`, `c-android`) | Go (`go-native`) | TS (`ts-node`, `ts-browser`) | Wasm direct (`wasm-direct-node`, `wasm-direct-browser`) | Reference |
 | --- | --- | --- | --- | --- | --- |
 | Scalars, `String`, `Vector(U8)`, records, closed unions, nominal sums/records, recursive types, checked-error payloads | Yes | Yes | Yes | Yes | Playground hooks |
 | `List(t)` / `Vector(t)` crossing as sequences | Yes | Yes | Yes | Yes (list length uses arena, not stack) | Playground hooks |
@@ -180,7 +181,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | Functions, reusable and `once`, both ways and in data | Only with ABI 3 (`boundary/function-field`) | Only with ABI 3 | Only with ABI 3 | No | — |
 | Read-only `~T` of data, owned lenses, lens results, `linear` or throwing functions | No | No | No | No | — |
 | Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`), under ABI 3 [by its own rules](host-invariants.md#tasks-on-go); an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
-| Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `game-2d` (ABI 3) | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper`, `game-2d` | Playground hooks for `demo-io` and bundled platforms (including `game-2d`) |
+| Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `game-2d` (ABI 3; `c-android` for `game-2d`) | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper`, `game-2d` | Playground hooks for `demo-io` and bundled platforms (including `game-2d`) |
 
 ### Runtime host notes
 
@@ -202,8 +203,11 @@ example adapters are the reference, not the limit of the compiler.
   `input`/`key` requests through `startProgram` and uses in-memory files. Tasks and channels
   use the cooperative scheduler in suspending mode. `async-cli` fetches over HTTP. No shipped TypeScript platform adapter
   implements sockets (`Network.*` is rejected with `unsupported-import`).
-- **C (`c-native`)** — runtime capabilities are stdout, stdin/key and files. There is no task,
-  channel, or socket runtime; `demo-net` therefore ships only a Go adapter.
+- **C (`c-native`, `c-android`)** — runtime capabilities are stdout, stdin/key and files. There is
+  no task, channel, or socket runtime; `demo-net` therefore ships only a Go adapter. `c-android`
+  uses the same C emitter and boundary ABI 3, compiles each ABI as a shared `libmain.so` loaded by
+  SDL's `SDLActivity`, and packages a debug APK or signed release AAB through a generated Gradle
+  project (`--target android`; app metadata in `android.json` beside the app).
 - **Go (`go-native`)** — runtime capabilities are stdout, stdin/key, files, task/channel
   services and network operations (used by `demo-net`'s Go host).
 - **Direct Wasm (standalone `wasm-node`)** — imports provide stdout, `read_line` (stdin is

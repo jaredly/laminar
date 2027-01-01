@@ -1,14 +1,27 @@
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
-import { load } from '../runtime.ts';
+import { loadField } from '../layout.ts';
 import { call, f64, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { layout, raise, raises, scalarKind, scalarType, tableIndex, unit } from './module.ts';
+import {
+    layout,
+    physicalField,
+    raise,
+    raises,
+    scalarKind,
+    scalarType,
+    tableIndex,
+    unit,
+} from './module.ts';
 import { resolveRawNative, type RawNativeCall } from './natives.ts';
 import { lowerDirectCall } from './direct.ts';
+import { genericDirectTokenLens } from './direct-place.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { convertDirectArguments, prepareDirectInvoke } from './direct-call.ts';
 import { emitFailure, failureEdge, finishAll } from './failure.ts';
 import {
     boxedPointer,
     defer,
     lensValue,
+    lensWriteLayout,
     pointerWord,
     readScalar,
     scalarValue,
@@ -26,8 +39,8 @@ type DirectCall = Exclude<CallInstruction, IndirectCall>;
 type NativeInstruction = Extract<CallInstruction, { op: 'native' }>;
 
 export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
-    const direct = lowerDirectCall(f, i);
-    if (direct) return direct;
+    const directLowering = lowerDirectCall(f, i);
+    if (directLowering) return directLowering;
     if (i.op === 'native') {
         const raw = lowerNativeInstruction(f, i);
         if (raw) return raw;
@@ -47,18 +60,54 @@ export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
         }
         return valueFromPointer(f.low, i.out, unit);
     }
-    const args = i.args.map((v) => pointerWord(f, value(f, v), 'call argument'));
-    const result = f.b.save(
-        i.field === undefined ? callWrapper(f, i, args) : callIndirect(f, i, args),
-    );
+    const direct = i.op === 'invoke' ? prepareDirectInvoke(f, i) : undefined;
+    let scalarResult:
+        | { readonly type: ReturnType<typeof scalarType>; readonly value: I }
+        | undefined;
+    let result: I;
+    if (direct) {
+        if (direct.result.kind === 'scalar') {
+            const value = f.b.save(direct.call, direct.result.type);
+            scalarResult = { type: direct.result.type, value };
+            result = value;
+        } else result = f.b.save(direct.call);
+    } else {
+        const args = i.args.map((v) => {
+            const held = value(f, v);
+            if (held.kind === 'unit') {
+                const token = f.directValues.get(v);
+                const lens = token ? genericDirectTokenLens(f, token) : undefined;
+                if (lens !== undefined) return lens;
+            }
+            return pointerWord(f, held, 'call argument');
+        });
+        result = f.b.save(
+            i.field === undefined ? callWrapper(f, i, args) : callIndirect(f, i, args),
+        );
+    }
     // Lens arguments are ended newest first.
     const lent = i.args.map((v, index) => ({ v, index })).filter(({ v }) => f.lensValues.has(v));
     const adapters = lent.map(({ v }) => v).reverse();
     // An uncaught call reports and aborts, so it traps even when the callee's
     // declared row is empty and has no error ABI to check.
     if (f.low.abis.get(i.abi)!.error || i.uncaught) failureEdge(f, i, adapters);
+    const updateLensArg = (arg: string): void => {
+        const tuple = f.lensTuples.get(arg);
+        if (tuple) {
+            tuple.forEach(updateLensArg);
+            return;
+        }
+        const slot = f.lensSlots.get(arg);
+        if (!slot || slot.path.length) return;
+        const argType = f.types.get(arg);
+        if (!argType) return;
+        const next = lensWriteLayout(f.low, argType);
+        if (next) f.placeTypes.set(slot.place, next);
+    };
+    i.args.forEach(updateLensArg);
     if (!f.lensValues.has(i.out.id)) {
         finishAll(f, adapters);
+        if (scalarResult) return scalarValue(i.out.layout, scalarResult.type, scalarResult.value);
         return valueFromPointer(f.low, i.out, result);
     }
     // A released argument ends as the lens result is returned. The result may still reach the
@@ -133,6 +182,20 @@ function lowerNativeInstruction(f: FunctionState, i: NativeInstruction): Lowered
 function selfTailJump(f: FunctionState, i: CallInstruction): boolean {
     const { b, tail } = f;
     if (!tail || i.op !== 'invoke' || !tail.calls.has(i.out.id)) return false;
+    if (tail.direct) {
+        const point = b.checkpoint();
+        try {
+            const args = convertDirectArguments(f, i, tail.direct.plan);
+            const staged = tail.direct.locals.map((local, n) => b.save(args[n]!, local.type));
+            tail.direct.locals.forEach((local, n) => b.emit(set(local.name, staged[n]!)));
+            b.emit(ins('br', [], tail.label));
+            return true;
+        } catch (error) {
+            b.rollback(point);
+            if (error instanceof BackendDiagnostic) return false;
+            throw error;
+        }
+    }
     // Stage every next operand in its own local before updating any parameter, so a permuted
     // argument that reads another parameter's value is safe. Typed loop locals take the raw
     // scalar, reading boxed arguments once; boxed parameters stage a pointer word.
@@ -149,10 +212,12 @@ function selfTailJump(f: FunctionState, i: CallInstruction): boolean {
 
 /** Reads a field of the callable record in the value `callee`. */
 function member(f: FunctionState, callee: string, field: string): I {
-    const { fields } = layout(f.low, f.types.get(callee)!);
-    return load(
+    const id = f.types.get(callee)!;
+    const { fields } = layout(f.low, id);
+    const index = fields.findIndex((one) => one.name === field);
+    return loadField(
+        physicalField(f.low, id, index),
         boxedPointer(value(f, callee), `callable member ${field}`),
-        fields.findIndex((one) => one.name === field) * 4,
     );
 }
 

@@ -521,6 +521,29 @@ export class PlaceEnvironment implements RootEnds {
         }
         return t;
     }
+    /**
+     * The type of the part at `path` once a lens has put it back. What a lens gives may not
+     * be known yet, as in a function's call of itself, so a record that holds the part is
+     * given the field, as reading it would.
+     */
+    putBack(type: Ty, path: Step[], loc: number): Ty {
+        let t = type;
+        for (const step of path) {
+            const p = this.solver.prune(t);
+            if (
+                typeof step === 'string' &&
+                (p.tag === 'meta' ||
+                    (p.tag === 'record' && p.rest && !p.fields.some((f) => f.name === step)))
+            )
+                this.solver.unify(
+                    p,
+                    record([{ name: step, type: this.solver.fresh() }], this.solver.fresh()),
+                    loc,
+                );
+            t = this.at(t, [step], loc);
+        }
+        return t;
+    }
     put(b: Binding, value: Ty, loc: number, record = true, vacating = false): void {
         const before = this.state(b.root);
         this.accessible(b, loc);

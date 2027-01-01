@@ -7,11 +7,11 @@ is a complete platform package with C, Go and ts-node adapters, so the differenc
 steps is exactly what the author edited. The prose is in the
 [platform author guide](../../../docs/platform-author-guide.md); this file is the map.
 
-| Step | Adds | Compiler change? |
-| --- | --- | --- |
-| `step0` | `Console.line`, a driver and a linking wrapper (the `portable-cli` shape) | none |
-| `step1` | `Random.nextU32 :: () ={!Draw}> U32`, a scalar operation | none |
-| `step2` | `Env.get :: (String) ={Error, !Read}> String` with `Error = [Invalid(String), NotFound(String)]` | none |
+| Step    | Adds                                                                                                                                                                            | Compiler change?                          |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `step0` | `Console.line`, a driver and a linking wrapper (the `portable-cli` shape)                                                                                                       | none                                      |
+| `step1` | `Random.nextU32 :: () ={!Draw}> U32`, a scalar operation                                                                                                                        | none                                      |
+| `step2` | `Env.get :: (String) ={Error, !Read}> String` with `Error = [Invalid(String), NotFound(String)]`                                                                                | none                                      |
 | `step3` | `Env.lookup :: (String) ={!Read}> [Found(String), Missing]` (the host builds a union) and `Env.describe :: ([Found(String), Missing]) ={!Read}> String` (the host inspects one) | none now; it needed platform unions first |
 
 The applications are in `apps/`. From `ts/`:
@@ -62,10 +62,10 @@ declaration was accepted by the checker and rejected at the boundary on every ad
 Step 3 shows both directions on each adapter. Every host builds a union with the **generated
 constructors** (a hosted result) and inspects one with the **generated helpers** (a hosted parameter):
 
-| | C | Go | ts-node |
-| --- | --- | --- | --- |
+|                                 | C                                                                     | Go                                                         | ts-node                                        |
+| ------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |
 | Build `Found(text)` / `Missing` | `lm_env_lookup_result_Found(view)` / `lm_env_lookup_result_Missing()` | `bindings.LmEnvLookupResult_Found(text)` / `..._Missing()` | `LmEnvLookupResult.Found(text)` / `.Missing()` |
-| Inspect a union argument | `lm_env_describe_arg0__get_Found(value, &text)` | `bindings.LmEnvDescribeArg0__Get_Found(value)` | `switch (value.tag)` |
+| Inspect a union argument        | `lm_env_describe_arg0__get_Found(value, &text)`                       | `bindings.LmEnvDescribeArg0__Get_Found(value)`             | `switch (value.tag)`                           |
 
 A union is `{ tag: 'Found', items: [text] }` or `{ tag: 'Missing' }` in TypeScript, and a tagged struct whose
 cases are numbered from one in alphabetical order by case name (`Found` 1, `Missing` 2) in C and Go. That

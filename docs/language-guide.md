@@ -1366,6 +1366,8 @@ These are available without imports:
 | Owner | Members |
 | --- | --- |
 | `Vector` | `array`, `size`, `swapElements`, `slice` |
+| `Map` | `empty`, `size`, `isEmpty`, `contains`, `get`, `getOr`, `insert`, `remove`, `clear`, `keys`, `values`, `entries`, `fromList` |
+| `Set` | `empty`, `size`, `isEmpty`, `contains`, `insert`, `remove`, `clear`, `toList`, `fromList`, `union`, `intersection`, `difference` |
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
 | `Float` | `fromInt`, `fromInteger`, `round`, `floor`, `ceil`, `trunc`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` |
@@ -1383,6 +1385,49 @@ of the prelude, so they need no import and have the same tooltips and member loo
 members. `Option` has its
 constructors; `Result(a, e)` is the prelude nominal union `[Ok(a), Err(e)]`. See
 [builtin modules](builtin-modules.md) for the inventory.
+
+### Maps, sets, and hashable keys
+
+`Map(k, v)` associates a key with a value. `Set(k)` stores each key at most once. Both
+types are builtin. Operations borrow the collection as their first argument. Insertion,
+removal and clearing require a writable place.
+
+```laminar
+{
+    let mut scores = Map.fromList([("Ada", 7), ("Ada", 9)])
+    let a = Set.fromList(["Ada", "Lin"])
+    let b = Set.fromList(["Ada", "Pat"])
+    let common = Set.intersection(~a, ~b)
+    (Map.getOr(~scores, "Ada", 0), Set.toList(~common))
+}
+```
+
+Map insertion moves the supplied value into the table. For an equal key, it keeps the
+stored key, drops the incoming key, and returns the displaced value as `Option.Some`.
+Removal drops the stored key and moves its value out. Missing keys return `Option.None`.
+`Map.get` copies a value, and `keys`, `values` and `entries` copy the parts they return.
+`Map.clear` requires droppable values. `Map.fromList` keeps the last value for each key
+and drops any displaced value. `getOr` drops its fallback when the key is present.
+Set insertion and removal return whether the set changed.
+
+`Hashable` requires comparable, copyable and droppable keys. It covers `Int`, the
+unsigned words, `Bool`, `Char`, `String`, and tuples, closed records, closed unions,
+lists, options, results and transparent nominal values whose contents are hashable.
+Floats, functions, opaque values, channels, vectors, maps and sets are excluded.
+`dup` copies a collection when its contents are copyable. Equality compares the
+contents independently of their order when they are comparable.
+
+Generic functions can state `where Hashable(k)` for a key type parameter. That bound
+also supplies `Comparable(k)`, `Copyable(k)` and `Droppable(k)` evidence.
+
+The table hashes keys deterministically, probes forward through collisions, and shifts
+remaining entries back on deletion. The returned lists use table-slot order. That
+order can change after insertion, removal or growth and should not drive program logic.
+Convert collections to lists to iterate over them. Collections cannot be interpolated,
+transferred across a host boundary, or described with `derive schema`.
+
+See the [collection example](../examples/map-set.lm) for Set algebra and a function
+that moves a linear value into and out of a map.
 
 ## Dependencies, errors, and effects
 

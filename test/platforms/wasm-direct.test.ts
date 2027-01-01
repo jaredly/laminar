@@ -175,7 +175,7 @@ describe('wasm-direct-node: real portable-cli package', () => {
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
         expect(recipe.profile).toBe('wasm-direct-node');
         expect(recipe.output).toBe('executable');
-        expect(recipe.bridgeVersion).toBe(3);
+        expect(recipe.bridgeVersion).toBe(4);
         expect(recipe.executable).toBe('host/wasm/driver.mjs');
     });
 
@@ -679,6 +679,10 @@ describe('wasm-direct-node: embedded stepper product', () => {
             adapter.product = 'executable';
         });
         expect(executable).not.toBe(embeddedSingle);
+        const pages = key((adapter) => {
+            adapter.assembly = { ...adapter.assembly, maxMemoryPages: 12 };
+        });
+        expect(pages).not.toBe(executable);
     });
 
     test('emit and build are byte-reproducible', () => {

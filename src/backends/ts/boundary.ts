@@ -99,7 +99,7 @@ export function tsProgramFiles(
         textFile(joinRelative(directory, 'program.ts'), 'source', program),
         ...(reused ? [textFile(joinRelative(directory, 'runtime.ts'), 'source', runtime)] : []),
         // program.ts imports the runtime's throw vocabulary from a sibling file.
-        ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
+        ...Object.entries(runtimeSupportFiles('.js')).map(([name, text]) =>
             textFile(joinRelative(directory, name), 'source', text),
         ),
         ...(bindings

@@ -105,6 +105,9 @@ function addEntryThunk(low: WasmLowering, n: number, entry: WasmBoundaryEntry): 
     bridgeFrame(tb, get('p0'), get('p1'));
     const values = entry.parameters.map((wire) => bridgeReadOf(low, tb, wire, i32(0)));
     requireBridgeConsumed(tb);
+    // The input frame has been decoded into ordinary values; release its scratch bytes before
+    // user code can make hosted calls. The ordinary arena is deliberately untouched.
+    tb.emit(globalSet('scratch_cursor', global('scratch_base')));
     const value = tb.save(call(code, i32(0), ...values));
     if (entry.errors) addDeclaredError(low, tb, entry, entry.errors);
     else tb.emit(iff(global('error'), trap(4)));
@@ -147,15 +150,18 @@ function addDeclaredError(
     tb.emit(iff(global('error'), failure));
 }
 
-/** Encode before disposing, and before the loader's reset: the outcome lives in the arena. */
+/** Encode before disposing, and before the loader's reset: the outcome lives in the scratch frame. */
 function encodeOutcome(b: Builder, status: number, size: I, write: () => void): I {
     const length = bridgeFrameSize(b, [size]);
-    const outcome = b.save(call('allocate', add(i32(HEADER_BYTES), length)));
+    b.emit(globalSet('scratch_cursor', global('scratch_base')));
+    const outcome = b.save(call('scratch_allocate', add(i32(HEADER_BYTES), length)));
     b.emit(store(outcome, length));
     b.emit(store(outcome, i32(status), 4));
     b.emit(globalSet('bridge_cursor', add(outcome, i32(HEADER_BYTES))));
     write();
-    return outcome;
+    // Encoding may allocate value temporaries and move the scratch region; the frame started at
+    // the scratch base, so return its current address rather than the pre-write local.
+    return global('scratch_base');
 }
 
 /**
@@ -203,6 +209,10 @@ function addMain(low: WasmLowering, base: I): void {
  */
 function addReset(low: WasmLowering, base: I): void {
     const reset = func('reset', 0, []);
-    reset.body = [globalSet('heap', base), globalSet('error', i32(0))];
+    reset.body = [
+        globalSet('heap', base),
+        globalSet('error', i32(0)),
+        globalSet('scratch_cursor', global('scratch_base')),
+    ];
     low.module.functions.push(reset);
 }

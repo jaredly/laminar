@@ -1,0 +1,90 @@
+import pf.Draw
+import ./Bullet
+import ./Pool
+import ./Space
+
+type Ship = {
+    x: Float = 0.0,
+    y: Float = 0.0,
+    vx: Float = 0.0,
+    vy: Float = 0.0,
+    headX: Float = 0.0,
+    headY: Float = -1.0,
+    cooldown: Float = 0.0,
+    safe: Float = 0.0,
+    thrusting: Bool = false,
+}
+
+impl Ship {
+    // What the player asks of the ship in one frame. `turn` is in [-1, 1].
+    type Controls = {turn: Float, thrust: Bool, trigger: Bool}
+
+    // At rest in the middle, pointing up, and safe from asteroids for a moment.
+    fn centered(): Ship { Ship.{x: Space.width() * 0.5, y: Space.height() * 0.5, safe: 2.0} }
+
+    // Rotate the heading, then pull its length back to one so error does not build up.
+    fn turn(mut ~ship: mut ~Ship, angle: Float) {
+        let c = Float.cos(angle)
+        let s = Float.sin(angle)
+        let nx = ship.headX * c - ship.headY * s
+        let ny = ship.headX * s + ship.headY * c
+        let len = Space.length(nx, ny)
+        ship.headX = nx / len
+        ship.headY = ny / len
+    }
+
+    fn shoot(~ship: ~Ship, mut ~bullets: mut ~Pool(Bullet), spread: Float) {
+        let dx = ship.headX - ship.headY * spread
+        let dy = ship.headY + ship.headX * spread
+        Pool.add(~bullets, Bullet.{
+            x: ship.x + ship.headX * 14.0,
+            y: ship.y + ship.headY * 14.0,
+            vx: dx * 560.0 + ship.vx,
+            vy: dy * 560.0 + ship.vy,
+            life: 1.1,
+        })
+    }
+
+    // `rapid` fires three bullets at a time, and more often.
+    fn fly(mut ~ship: mut ~Ship, mut ~bullets: mut ~Pool(Bullet), controls: Controls, rapid: Bool, dt: Float) {
+        if controls.turn != 0.0 { turn(~ship, 4.2 * controls.turn * dt) }
+        ship.thrusting = controls.thrust
+        let push = if controls.thrust { 340.0 * dt } else { 0.0 }
+        let drag = 1.0 - 0.5 * dt
+        ship.vx = (ship.vx + ship.headX * push) * drag
+        ship.vy = (ship.vy + ship.headY * push) * drag
+        ship.x = Space.wrapX(ship.x + ship.vx * dt)
+        ship.y = Space.wrapY(ship.y + ship.vy * dt)
+        ship.cooldown = Float.max(0.0, ship.cooldown - dt)
+        ship.safe = Float.max(0.0, ship.safe - dt)
+        if controls.trigger && ship.cooldown <= 0.0 {
+            shoot(~ship, ~bullets, 0.0)
+            if rapid {
+                shoot(~ship, ~bullets, 0.12)
+                shoot(~ship, ~bullets, -0.12)
+                ship.cooldown = 0.07
+            } else {
+                ship.cooldown = 0.18
+            }
+        }
+    }
+
+    fn draw(~ship: ~Ship) {
+        let x = ship.x
+        let y = ship.y
+        let hx = ship.headX
+        let hy = ship.headY
+        let noseX = x + hx * 15.0
+        let noseY = y + hy * 15.0
+        let leftX = x - hx * 10.0 + hy * 9.0
+        let leftY = y - hy * 10.0 - hx * 9.0
+        let rightX = x - hx * 10.0 - hy * 9.0
+        let rightY = y - hy * 10.0 + hx * 9.0
+        Draw.line(noseX, noseY, leftX, leftY, 2.0, Draw.white())
+        Draw.line(noseX, noseY, rightX, rightY, 2.0, Draw.white())
+        Draw.line(leftX, leftY, rightX, rightY, 2.0, Draw.white())
+        if ship.thrusting {
+            Draw.line(x - hx * 10.0, y - hy * 10.0, x - hx * 22.0, y - hy * 22.0, 3.0, Draw.rgb(255, 150, 40))
+        }
+    }
+}

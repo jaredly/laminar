@@ -116,6 +116,7 @@ into tasks.
 | Vector | `Vector(a)`, `[::]`, `[:a, b:]`; NOT a list |
 | Vector read | ONLY `dup(~v[i])`, `!v[i]`, or borrow `~v[i]`; bare value `v[i]` fails |
 | Vector write | `v[i] := value`; same element type, always restore; needs owned `let mut` vector |
+| Map and set | `Map(k, v)` and `Set(k)`; use `Map.empty()`, `Set.empty()` or `fromList` with a `Hashable` key |
 | Field of an element | `!v[i].x`, `~v[i].x`, `v[i].x = e`, `s.items[i].pos.x = e`; `e` runs before the element is borrowed; bare `v[i].x` fails |
 | Record | `{x: value, y: value}`; `r.x`, `~r.x`; type `{x: Int, ...r}` for open row |
 | Record pattern | `{x, y: renamed}`, `{x, ...rest}`; borrowed patterns cannot bind rest |
@@ -179,6 +180,10 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(~v, i, j)`,
   `Vector.slice(~v, start, end)`; initializer copyable; slice fixed. `Vector.slice`,
   `Vector.swapElements` and `fst` need `mut ~v`; read-only code uses `~v[i]` or destructuring.
+- `Map.insert(~m, key, value)` and `Map.remove(~m, key)` move out the previous value as an
+  `Option`. `Map.get(~m, key)` copies the value. `Set.insert(~s, key)` and
+  `Set.remove(~s, key)` return whether membership changed. Iterate over a copied list
+  from `Map.entries(~m)` or `Set.toList(~s)`; order depends on table-slot placement.
 - `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
   `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
   `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.

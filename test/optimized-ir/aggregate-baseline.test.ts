@@ -199,6 +199,13 @@ test('all aggregate external-runtime artifacts assemble and execute on Bun and N
             join(directory, 'src/runtime/errors.ts'),
             readFileSync(join(root, 'src/runtime/errors.ts')),
         );
+        for (const file of [
+            'open-table.ts',
+            'resource-limits.ts',
+            'scalars.ts',
+            'structural-hash.ts',
+        ])
+            writeFileSync(join(directory, 'src', file), readFileSync(join(root, 'src', file)));
         for (const file of ['runtime.ts', 'numeric.ts'])
             writeFileSync(
                 join(directory, 'src/backends/ts', file),

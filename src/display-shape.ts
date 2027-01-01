@@ -30,6 +30,7 @@ export type DisplayNode =
     /** A `nil | cons(head, tail)` union, written `[a, b]`. */
     | { kind: 'list'; element: number }
     | { kind: 'vector'; element: number }
+    | { kind: 'table'; key: number; value?: number }
     | { kind: 'opaque'; text: string };
 
 /** A graph, since types recur; its first node is the operand. */
@@ -93,6 +94,9 @@ export function displayShape(
             case 'con': {
                 if (t.name === OPENED) return node(t.args[0]!);
                 if (t.name === 'Vector') return { kind: 'vector', element: visit(t.args[0]!) };
+                if (t.name === 'Set') return { kind: 'table', key: visit(t.args[0]!) };
+                if (t.name === 'Map')
+                    return { kind: 'table', key: visit(t.args[0]!), value: visit(t.args[1]!) };
                 if (t.name === 'Float') return { kind: 'scalar', float: true };
                 if (isScalarType(t.name)) return { kind: 'scalar' };
                 const cases = constructorsOfType(imports, t.name).map((name) => ({
@@ -131,6 +135,8 @@ export function closedShape(shape: DisplayShape): boolean {
             case 'list':
             case 'vector':
                 return [node.element];
+            case 'table':
+                return node.value === undefined ? [node.key] : [node.key, node.value];
             case 'scalar':
             case 'opaque':
                 return [];
@@ -161,6 +167,8 @@ function nodeKey(node: DisplayNode): string {
         case 'list':
         case 'vector':
             return key(node.kind, node.element);
+        case 'table':
+            return key(node.kind, node.key, node.value ?? null);
         case 'opaque':
             return key(node.kind, node.text);
     }
@@ -182,6 +190,7 @@ export type DisplayPlan =
     /** By tag; the fields are those of the case's payload. */
     | { kind: 'union'; cases: DisplayPart[][] }
     | { kind: 'vector'; element: DisplayChild }
+    | { kind: 'table'; key: DisplayChild; value?: DisplayChild }
     /**
      * A loop, so a list's length is not bounded by the stack. `cons` is the tag of that case,
      * whose payload, of layout `pair`, holds the head and then the rest of the list.
@@ -256,6 +265,18 @@ export function displayPlan(
                 return mismatch();
             return { kind: 'vector', element: { layout: element.layout, node: node.element } };
         }
+        case 'table':
+            if (node.value === undefined)
+                return layout.kind === 'set'
+                    ? { kind: 'table', key: held(layout, 0, node.key) }
+                    : mismatch();
+            return layout.kind === 'map'
+                ? {
+                      kind: 'table',
+                      key: held(layout, 0, node.key),
+                      value: held(layout, 1, node.value),
+                  }
+                : mismatch();
         case 'list': {
             const cons = layout.fields.findIndex((f) => f.name === 'cons');
             const field = layout.fields[cons];
@@ -305,7 +326,10 @@ export function checkDisplayShape(
         if (plan.kind === 'record') parts(plan.parts);
         else if (plan.kind === 'union') plan.cases.forEach(parts);
         else if (plan.kind === 'vector') visit(plan.element.layout, plan.element.node);
-        else if (plan.kind === 'list') visit(plan.head.layout, plan.head.node);
+        else if (plan.kind === 'table') {
+            visit(plan.key.layout, plan.key.node);
+            if (plan.value) visit(plan.value.layout, plan.value.node);
+        } else if (plan.kind === 'list') visit(plan.head.layout, plan.head.node);
     };
     visit(id, 0);
 }

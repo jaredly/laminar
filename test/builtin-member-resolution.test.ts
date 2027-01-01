@@ -191,9 +191,11 @@ for (const [source, code] of [
     ['Option.size', 'unknown-member'],
     ['impl Vector { fn extra() { 1 } }', 'impl-without-type'],
     ['impl List { fn extra() { 1 } }', 'impl-without-type'],
+    ['impl Set { fn extra() { 1 } }', 'impl-without-type'],
     ['alias A = Vector(Int)\nimpl A { fn extra() { 1 } }', 'impl-alias'],
     ['type Vector = Int', 'duplicate-type'],
     ['type List = Int', 'duplicate-type'],
+    ['type Map = Int', 'duplicate-type'],
 ] as const) {
     it(`refuses builtin scope violation: ${source}`, () => {
         for (const moduleAware of [false, true]) {
@@ -212,7 +214,7 @@ for (const [source, code] of [
 }
 
 it('reserves builtin and prelude type names against import aliases', () => {
-    for (const name of ['Vector', 'List', 'Option']) {
+    for (const name of ['Vector', 'List', 'Option', 'Map', 'Set']) {
         expect(() =>
             checkSource(`import Local as ${name}`, {
                 host: new MemoryModuleHost({ '/app/Local.lm': 'type Local = Int' }),

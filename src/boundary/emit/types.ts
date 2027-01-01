@@ -3,7 +3,7 @@
 import type { HotVersion } from '@/src/backend/hot.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import type { OptimizationMemo } from '@/src/cache-types.ts';
-import type { AssemblyAsset, BoundaryProfile } from '../types.ts';
+import type { AndroidLibrary, AssemblyAsset, BoundaryProfile } from '../types.ts';
 
 /** The optimization switch shared by every backend; structurally the IR's `OptimizationOptions`. */
 export type BoundaryOptimizationOptions = {
@@ -63,6 +63,15 @@ export type EmitOptions = {
      * can do so. The emitter records in it which functions this version has.
      */
     readonly hot?: HotVersion;
+    /** Application filename stem for `c-android` development defaults (project/APK name). */
+    readonly androidAppName?: string;
+    /** Resolved `android.json` packaging metadata for `c-android` (canonical, defaults applied). */
+    readonly androidApp?: AndroidAppMetadata;
+    /**
+     * Per-ABI generated directory below `laminar_generated/` for multi-ABI c-android emission.
+     * Absent for single-ABI builds, preserving the original `laminar_generated/` layout.
+     */
+    readonly androidGeneratedSubdirectory?: string;
 };
 
 /** Every emitted regular file carries one of the plan's inventory roles. */
@@ -146,6 +155,57 @@ type CNativeRecipeFields = {
     readonly pkgConfig?: readonly string[];
 };
 
+/** Optional `android.json` packaging metadata; the Android build driver applies defaults. */
+export type AndroidAppMetadata = {
+    readonly applicationId?: string;
+    readonly label?: string;
+    readonly versionName?: string;
+    readonly versionCode?: number;
+    readonly minSdk?: number;
+    readonly compileSdk?: number;
+    readonly targetSdk?: number;
+    readonly abis?: readonly string[];
+    readonly orientation?: string;
+    readonly icon?: string;
+    readonly artifact?: 'apk' | 'aab';
+};
+
+/**
+ * One emitted native ABI target of a c-android package. Each ABI carries its own generated C
+ * inventory (with its own `LM_ABI_FINGERPRINT`), target key and ABI fingerprint so no library
+ * claims another ABI's target identity.
+ */
+export type AndroidAbiTarget = {
+    readonly abi: string;
+    readonly triple: string;
+    readonly targetKey: string;
+    readonly abiFingerprint: string;
+    readonly loweringFingerprint: string;
+    readonly bindings: string;
+    readonly generatedDirectory: string;
+    readonly sources: readonly string[];
+    readonly sourceRoots: readonly RecipeSourceRoot[];
+    readonly includeRoots: readonly string[];
+};
+
+type CAndroidRecipeFields = {
+    readonly sources: readonly string[];
+    readonly sourceRoots: readonly RecipeSourceRoot[];
+    readonly includeRoots: readonly string[];
+    /** Prepared Android libraries resolved at build; absent when none are declared. */
+    readonly androidLibraries?: readonly AndroidLibrary[];
+    /** The primary Android ABI triple this emission's check target describes. */
+    readonly abiTarget: string;
+    /** Every ABI target in package order; the primary target is the first entry. */
+    readonly abiTargets?: readonly AndroidAbiTarget[];
+    /** Pinned Android packaging template version. */
+    readonly templateVersion: number;
+    /** Application filename stem; the project name and stable package filename stem. */
+    readonly appName: string;
+    /** Canonical app identity from `android.json` with development defaults applied. */
+    readonly app?: AndroidAppMetadata;
+};
+
 type TsRecipeFields = {
     /** Staged host driver file, relative to the artifact root. */
     readonly entry: string;
@@ -166,12 +226,13 @@ type WasmDirectRecipeFields = {
     /** Authored module exporting foreign hosted-operation implementations, inside `module`. */
     readonly operations?: string;
     /** The private loader/guest bridge version, independent of the public boundary ABI. */
-    readonly bridgeVersion: 3;
+    readonly bridgeVersion: 4;
 };
 
 export type AssemblyRecipe = SharedAssemblyRecipe &
     (
         | ({ readonly profile: 'c-native' } & CNativeRecipeFields)
+        | ({ readonly profile: 'c-android' } & CAndroidRecipeFields)
         | { readonly profile: 'go-native' }
         | ({ readonly profile: 'ts-node' } & TsRecipeFields)
         | ({ readonly profile: 'ts-browser' } & TsRecipeFields & TsBrowserRecipeFields)

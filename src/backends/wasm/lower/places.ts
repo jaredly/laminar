@@ -28,6 +28,7 @@ export function eligibleScalarPlaces(
     low: WasmLowering,
     code: ConcreteCode,
     writes?: ReadonlyMap<string, string>,
+    readOnlyAcquires?: ReadonlySet<string>,
 ): Map<string, string> {
     const valueLayouts = new Map<string, string>(),
         flowValues = new Set<string>();
@@ -164,6 +165,7 @@ export function eligibleScalarPlaces(
                 else reject(i.slot.place);
                 break;
             case 'acquire': {
+                if (readOnlyAcquires?.has(i.out.id)) break;
                 const written = writes?.get(i.out.id);
                 if (written) info(i.slot.place).layouts.add(written);
                 else reject(i.slot.place);

@@ -4,7 +4,8 @@ Status: started in stage 1 of [platforms phase 6](done/platforms-plan-phase6.md)
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
 (`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Stage 8 added a section on distributing
-bundles (a lockfile, verification, diamond dependencies). The retained-value bindings work added
+bundles (a lockfile, verification, diamond dependencies). The C Android profile added [Android C
+hosts and packaging](#android-c-hosts-and-packaging-c-android). The retained-value bindings work added
 [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3), the reference interface
 (ABI 3) that `tea-ui` now uses, and later work
 [the same on C and Go](#passing-values-by-reference-on-c-and-go-abi-3). The runnable material is
@@ -31,6 +32,35 @@ A platform is a package of ordinary Laminar modules plus a manifest and host cod
 
 An application selects a platform with `app { pf: platform "../path" }` and imports its public
 modules as `pf.Name`. Checking needs no foreign toolchain; only building an adapter does.
+
+### Checking package files directly
+
+`laminar check <file>` discovers the project context that owns the file, so platform package files
+can be checked directly without an application or a build:
+
+- `platform.lm` validates the contract and manifest: identity, module inventory, `exposes`, `uses`,
+  entries, duplicate bindings and adapter metadata that need no application. Package diagnostics
+  point at `platform.lm`.
+- A package module such as `Draw.lm`, `Driver.lm` or `Cli.lm` is checked as a module of its package,
+  with normal package visibility and package authority for hosted declarations, effects and
+  resources. A contract requirement that derives schema supplies the `Schema` library to package
+  modules, just as it does for an application. Any other `.lm` inside the package is checked as a
+  module candidate, so an inventory mismatch is reported as a package diagnostic rather than
+  unauthorized hosted declarations. `--target` selects the adapter profile for package checking.
+- `entry.lm` is a fragment that refers to names an application supplies. `check` links it through
+  a representative application that selects its package (the first by sorted path), then reports
+  only diagnostics located in `entry.lm`, with line and offset in `entry.lm`. If no application
+  selects the package, check reports `platform/no-application`; pass `--application <app.lm>` to
+  choose a selecting application explicitly (or to pick one consumer for a shared helper library).
+- A free module outside a platform package is checked through every application whose module graph
+  loads it, with diagnostics deduplicated; `--application <app.lm>` pins it to one consumer.
+  A file with no owning application or package falls back to standalone/default-platform checking.
+
+`check` is source-only: it selects adapters and validates source and boundary rules, including
+profile-dependent ones, but it does not read or require adapter host files or derive assembly.
+`emit`, `build`, `run` and compiled `test` still validate host files and toolchains. In the
+language server, the same contexts apply, with the `application` setting as the corresponding
+override; see [the language server guide](language-server.md#project-contexts-and-discovery).
 
 ## Names come from the Laminar name
 
@@ -82,7 +112,7 @@ Top level:
 | `entries` | yes | | The entry wrappers, as Laminar names (`["platformRun"]`). `[]` is allowed for a platform with no entry. Each adapter exports these unless it declares its own `entries`. A non-empty list needs `entry.lm`. |
 | `linkImports` | no | `[]` | Modules from `modules` that the linker imports into the application root (`import pf.Driver`). An application then must not import them itself. |
 | `usesStdio` | no | `false` | The platform reads or draws on the terminal itself, so `laminar run --repl` puts its prompt [in another terminal](hot-reload.md#a-repl-in-its-own-terminal). |
-| `adapters` | yes | | An object keyed by profile: `c-native`, `go-native`, `ts-node`, `ts-browser`, `wasm-direct-node` or `wasm-direct-browser`. |
+| `adapters` | yes | | An object keyed by profile: `c-native`, `c-android`, `go-native`, `ts-node`, `ts-browser`, `wasm-direct-node` or `wasm-direct-browser`. |
 
 State `linkImports` for every module the linked wrapper calls, usually the driver. The
 `platform.lm` contract owns `exposes` and `requirements`; `platform.json` cannot set them.
@@ -91,14 +121,14 @@ Each adapter:
 
 | Field | Default | State it when |
 | --- | --- | --- |
-| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser`, `c-native` and `go-native`; see [what stays out](#availability-and-what-stays-out)). |
+| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser`, `c-native`, `c-android` and `go-native`; see [what stays out](#availability-and-what-stays-out)). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
 | `entries` | the platform's `entries` | This profile exports a different set of entry wrappers. Replaces the top-level list for this profile only. A non-empty list needs `entry.lm`, and every name must be declared there or in the application root. |
 | `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once. See [Operations that wait](#operations-that-wait-async). |
 | `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
 | `reuseOperations` | none | A ts-node copy ABI adapter reuses the operations modules of named `uses` aliases. See [Reusing operations](#reusing-operations). |
-| `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
+| `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig` on `c-native`, `androidLibraries` on `c-android`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
 
 An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`
 that the profile does not have fails with `platform/abi-version`, so `abiVersion: 3` on
@@ -111,6 +141,7 @@ Each omitted `assembly` field takes its default, field by field. A stated field 
 | Profile | `module` | `entry` | `operations` | `sources` |
 | --- | --- | --- | --- | --- |
 | `c-native` | | | | `["host/c/main.c"]` |
+| `c-android` | | | | `["host/android/main.c"]` |
 | `go-native` | `host/go` | | | |
 | `ts-node` | `host/ts` | `driver.ts` | `host.ts` | |
 | `ts-browser` | `host/ts-browser` | `index.ts` | `host.ts` | |
@@ -141,14 +172,19 @@ A minimal platform therefore looks like this:
 }
 ```
 
-`game-2d` states what is unusual about its one adapter:
+`game-2d` states what is unusual about its native adapters:
 
 ```json
 "adapters": {
     "c-native": {
-        "abiVersion": 2,
+        "abiVersion": 3,
         "entryPolicy": "repeatable",
         "assembly": { "pkgConfig": ["sdl2"] }
+    },
+    "c-android": {
+        "abiVersion": 3,
+        "entryPolicy": "repeatable",
+        "assembly": { "androidLibraries": ["sdl2"] }
     }
 }
 ```
@@ -230,7 +266,7 @@ the guest converts its nil/cons chain with loops, so a list's length costs arena
 stack. A recursive type costs stack per level of nesting (one frame in the guest, one in the
 loader), which is why the depth cap exists and was measured against the engines' stacks.
 
-Per profile, at a hosted signature under ABI 1 and 2 (the first column covers `c-native`, `go-native` and `ts-node`; the
+Per profile, at a hosted signature under ABI 1 and 2 (the first column covers `c-native`, `c-android`, `go-native` and `ts-node`; the
 two direct Wasm profiles take the same JavaScript values):
 
 | Type at a hosted signature | C / Go / `ts-node` | `wasm-direct-node` (JavaScript value) | `wasm-direct-browser` (JavaScript value) |
@@ -261,7 +297,7 @@ option `maxMemoryPages` (default 256 pages, 16 MiB; the frame cap is 64 MiB); se
 
 ### Adapter conventions
 
-| | C (`c-native`) | Go (`go-native`) | TypeScript (`ts-node`) |
+| | C (`c-native`, `c-android`) | Go (`go-native`) | TypeScript (`ts-node`) |
 | --- | --- | --- | --- |
 | Operation | `lm_status console_print(void *context, <args>, lm_console_print_outcome *out)`, assigned to the `console_print` field of the `lm_host` table | method `ConsolePrint` on the host value passed to `bindings.New` | `export function consolePrint(...)` in the operations module (`host/ts/host.ts` by default) |
 | Success | set `out->status = LM_STATUS_OK` and `out->as.ok.value` | `Outcome{Status: StatusOk, Value: v}` | return the value (`null` for unit) |
@@ -320,6 +356,74 @@ absent), and adds `-isystem` include flags before the sources and linker flags a
 directories do not fail the build. Module names and resolved versions join the toolchain
 fingerprint, so upgrading a library invalidates cached builds. `PKG_CONFIG_PATH` is passed through
 to pkg-config and included in the environment fingerprint.
+
+#### Android C hosts and packaging (`c-android`)
+
+`c-android` is the second C profile (CLI target `android`). It reuses the C emitter, C reference
+bindings and boundary ABI 3, and replaces `pkgConfig` with `"androidLibraries"` in its `assembly`
+table. The list must be non-empty with unique names from the prepared libraries; only `sdl2` is
+prepared in this cut. `pkgConfig` on `c-android` and `androidLibraries` on any other profile are
+rejected with `assembly/profile-fields`. The `c-android` declaration takes the same C host fields
+(`sources`, `sourceRoots`, `includeRoots`, `bindings` and `assets`), with `sources` defaulting to
+`["host/android/main.c"]`. A platform's `c-native` and `c-android` adapters can share host C files
+through `sourceRoots` (as game-2d shares `host/common/`).
+
+**Target runtime.** An Android target is C11, little-endian and 64-bit, with `runtime: 'android'`
+and one of the triples `aarch64-linux-android` or `x86_64-linux-android` (`ANDROID_TARGET_TRIPLES`
+in `src/backend/target.ts`). `targetConfig` enforces that pairing, and `contractCheckTarget` supplies
+the toolchain-free `aarch64-linux-android` check target (`compiler: 'clang'`, version
+`check-only`) so checks and previews need no Android toolchain. A real build probes NDK clang for
+the exact compiler identity. Multi-ABI packages emit and compile each ABI separately: each ABI has
+its own target key and ABI fingerprint, its generated C lives under
+`<module>/laminar_generated/<abi>/`, and its `libmain.so` has a separate compile cache entry.
+
+**Toolchain and prepared SDL2.** The pinned baseline is Android SDK platform 35
+(`compileSdk`/`targetSdk` default 35, `minSdk` default 24), build-tools 35.0.0, NDK r27c
+(`27.2.12479018`, for 16 KB page-size support), JDK 17, Gradle 8.11.1, Android Gradle Plugin
+8.7.3 and SDL2 2.30.10. Resolution reads `ANDROID_SDK_ROOT`/`ANDROID_HOME`,
+`ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT` (or `ANDROID_NDK_CLANG`),
+`ANDROID_GRADLE`/`GRADLE` (or `gradle` on `PATH`), `ANDROID_JAVA`/`ANDROID_JAVA_HOME`/`JAVA_HOME`
+(or `java` on `PATH`), `ANDROID_ADB` (or SDK `platform-tools/adb`, or `adb` on `PATH`) and
+`ANDROID_SDL2_ROOT` (default `$LAMINAR_CACHE/android-sdl2` or `~/.cache/laminar/android-sdl2`).
+Missing tools are `assembly/tool-missing`; a missing or incomplete prepared SDL2 root is
+`assembly/library-missing` and names `bun run android:prepare-sdl2`. That explicit preparation
+command downloads the pinned SDL2 release (or accepts `--archive`), builds per-ABI `libSDL2.so` with
+the NDK, and records the headers, `SDLActivity` Java sources and `version.txt`; ordinary builds
+never fetch anything and work offline afterward. SDK, NDK, Gradle/AGP, Java, adb, SDL2 and template
+versions and fingerprints all join the toolchain/build fingerprint.
+
+**Staging and packaging.** NDK clang compiles the generated C, host sources and shared core into
+`android/app/src/main/jniLibs/<abi>/libmain.so` (`--target=<triple><minSdk>`, `-std=c11`, the
+usual warnings/optimization, `-fPIC -shared`, `-lSDL2 -llog -lm`, `-Wl,--no-undefined`,
+`-Wl,-z,max-page-size=16384`), with the prepared `libSDL2.so` and SDL Java sources copied into the
+same staged Gradle project. Gradle owns only Java/dex/resource packaging and does not compile C;
+the template lives in `src/backends/c/android-template/`. Generated C is rooted at
+`<module>/laminar_generated/<abi>/` for multi-ABI packages (or `laminar_generated/` for a single
+ABI).
+
+**Application metadata and outputs.** Optional metadata beside the app is `android.json`, or
+`<app-name>.android.json` when several applications share a directory, with fields `applicationId`,
+`label`, `versionName`, `versionCode`, `minSdk`, `compileSdk`, `targetSdk`, `abis`, `orientation`,
+`icon` and `artifact`. Defaults derive from the app filename (`dev.laminar.<app>`, label = stem,
+version `1.0`/1, SDK 24/35/35, `abis: ["arm64-v8a"]`, `orientation: "sensorLandscape"`,
+`artifact: "apk"`); `artifact: "aab"` requires an explicit `applicationId`, unknown fields are
+errors, `abis` accepts `arm64-v8a` and `x86_64`, and `icon` is a validated relative `.png`/`.xml`
+file. The canonical metadata is recorded in the `c-android` recipe (`abiTarget`, `abiTargets`,
+`templateVersion`, `appName`, `app`, `androidLibraries`) and joins the package fingerprint, so a
+metadata-only change repackages without recompiling C. The driver produces artifact kind
+`android-apk` (Gradle `assembleDebug`, Gradle's debug keystore) or `android-aab` (`bundleRelease`
+with release signing) at `<artifact-root>/<app>.apk` or `<app>.aab`, with an `android` package
+description (application id, label, versions, SDKs, orientation, ABI list and per-ABI target
+keys/fingerprints, template/SDL2 version) and no execution descriptor. Release signing comes from
+`ANDROID_KEYSTORE` (or `ANDROID_KEYSTORE_PATH`), `ANDROID_KEYSTORE_PASSWORD` (or
+`ANDROID_KEYSTORE_PASS`), `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` (or `ANDROID_KEY_PASS`),
+or the matching `laminar.android.*` / `android.injected.signing.*` Gradle properties; a missing key
+is `assembly/release-signing`, and keystores are never staged or committed. `laminar run --target
+android` builds a debug APK, installs it with `adb install -r` and launches
+`<applicationId>/dev.laminar.android.MainActivity` (use `--serial` to pick one of several
+devices); it rejects AAB projects. See the
+[Android template README](../src/backends/c/android-template/README.md) for the full baseline table,
+environment variables and manual checks.
 
 The direct Wasm profile (`wasm-direct-node`, selected by `--target wasm` on an explicit
 platform) uses authored ESM instead of a compiled language. An operation is an
@@ -1101,7 +1205,7 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
 - **Set the entry policy on the adapter.** The wrapper (`entries`) is exported per adapter as usual. The
   adapter declares `"product": "embedded"` (so `laminar run` refuses it; use `build`) and
   `"entryPolicy": "repeatable"`: after an entry ends normally, the instance is ready for another.
-  `single` stays the default. A `c-native` or `go-native` executable can also be repeatable: its linked host owns
+  `single` stays the default. A `c-native`, `c-android` or `go-native` executable can also be repeatable: its linked host owns
   `main` and decides when to enter. Other repeatable executables are rejected with `platform/entry-policy`. A fatal outcome still poisons a native instance.
 - **The wrapper takes a borrowed handle, not a resource.** `fn platformHandle(mut ~db, request) { ... }`
   accepts a `~R` parameter at the top level and nothing else resource-shaped: `mut R` parameters, resources
@@ -1139,6 +1243,7 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
 | `--target` | Boundary profile | Default host directory |
 | --- | --- | --- |
 | `native` | `c-native` | `host/c` |
+| `android` | `c-android` | `host/android` |
 | `go` | `go-native` | `host/go` |
 | `ts` | `ts-node` | `host/ts` |
 | `ts-browser` | `ts-browser` | `host/ts-browser` |
@@ -1150,6 +1255,10 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
   profile and prefixes each failure with `profile <profile>:`, `test` defaults to the in-process
   reference evaluator (preferring the `ts-node` adapter when declared, else the first adapter), and
   `run`, `build` and `emit` require `--target`, naming the declared targets when it is missing.
+- `check` accepts any file owned by an application or platform package and does not require adapter
+  host files; the host checks of `assembly/missing-default` belong to `emit`, `build`, `run` and
+  compiled `test`. Use `--application <app.lm>` to pin a shared module or choose the application
+  that checks an entry fragment.
 - An explicit platform's `test` command runs test blocks on the reference evaluator with the
   platform's contract and modules selected; a named `--target` selects the adapter profile that is
   checked, and a pure test block needs no target toolchain. Hosted operations reached by a test
@@ -1159,6 +1268,13 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
   allowed) by downloading the required modules and running `go mod vendor`. Assembly remains offline and
   fingerprint-driven, and its `assembly/go-vendor-required` diagnostic names the exact preparation
   command for the application.
+- `--target android` needs a platform application with a `c-android` adapter. `emit` writes the
+  C/recipe artifact; `build -o <dir>` compiles with NDK clang and packages a debug APK (`<app>.apk`)
+  or, when the app's Android metadata sets `"artifact": "aab"`, a signed release AAB (`<app>.aab`).
+  `run` builds an installable debug APK, runs `adb install -r` and launches `MainActivity`; use
+  `--serial <serial>` when several devices are attached, and note that `run` rejects AAB projects.
+  Missing Android tools or the prepared SDL2 root are diagnostics naming the environment variable
+  or `bun run android:prepare-sdl2`; see [Android C hosts and packaging](#android-c-hosts-and-packaging-c-android).
 
 ## A single-backend request handler
 
@@ -1642,7 +1758,7 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 
 ### Availability and what stays out
 
-ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` have it
+ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native`, `c-android` and `go-native` have it
 [by their own rules](#passing-values-by-reference-on-c-and-go-abi-3);
 [the plan](done/c-go-abi3-plan.md#what-is-not-done) lists what is missing. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the
@@ -2259,10 +2375,13 @@ session, including that a `display` or `fps` edit keeps the game's `State`.
 
 [`examples/platforms/game-2d`](../examples/platforms/game-2d/Readme.md) (`local:game-2d`) is a
 small game platform: one fixed window, hosted shape draw calls, per-frame mouse, keyboard and
-touch input, and a host-owned frame loop whose state is mutated in place through a lens. Its first
-adapter is `c-native`, backed by SDL2, which is declared as a pkg-config module; the contract is
-library-neutral, so Go and browser adapters can follow without changing applications. The plan is
-[2D game platform](done/2d-game-platform.md).
+touch input, and a host-owned frame loop whose state is mutated in place through a lens. Its
+native C adapters are `c-native` (desktop SDL2, declared through `pkgConfig`) and `c-android`
+(Android SDL2, declared through `androidLibraries`), which share the same host core in
+`host/common/` and the same ABI 3 boundary; the contract is library-neutral, so Go and browser
+adapters can follow without changing applications. The plan is
+[2D game platform](done/2d-game-platform.md) and [Android shell for game-2d on the C
+backend](plans/game-2d-android-c.md).
 
 ```lm
 platform "local:game-2d"
@@ -2358,12 +2477,15 @@ exposes [Draw, Input, Driver]
   `Input.touchReleased(input, id)`, which return `Option(Touch)`. Hosts without touch supply
   empty lists. An application reads a field as `input.dt`, or takes several with
   `let {dt, mouseY} = input`. `dt` is measured and 0 on frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.
-- **Declared native libraries ride on `pkgConfig`.** The adapter's assembly table includes
-  `"pkgConfig": ["sdl2"]`; the assembler resolves module versions, cflags and libs through
-  `pkg-config` at build time (emission never invokes it), converts `-I` include directories to
-  `-isystem`, and folds module names and resolved versions into the toolchain fingerprint. Module
-  names are validated, and `pkgConfig` on any other profile is `assembly/profile-fields`. See
-  [Native libraries on C](#native-libraries-on-c) for the rule and diagnostics.
+- **Declared native libraries ride on `pkgConfig` or `androidLibraries`.** The desktop `c-native`
+  adapter includes `"pkgConfig": ["sdl2"]`; the assembler resolves module versions, cflags and libs
+  through `pkg-config` at build time (emission never invokes it), converts `-I` include directories
+  to `-isystem`, and folds module names and resolved versions into the toolchain fingerprint. The
+  Android `c-android` adapter instead includes `"androidLibraries": ["sdl2"]`, which requires the
+  prepared SDL2 Android root and links `libSDL2.so` per ABI through NDK clang and the Gradle
+  template. Module/library names are validated, and each field is rejected on the other profile
+  with `assembly/profile-fields`. See [Native libraries on C](#native-libraries-on-c) and
+  [Android C hosts and packaging](#android-c-hosts-and-packaging-c-android).
 - **Headless scripted mode is a host flag, not another adapter.** `--headless --script <file>`
   skips SDL entirely. Hosted draw operations append normalized entries to a per-frame log
   (`clear #rrggbb`, `rect x y w h filled #rrggbb`, `circle ...`, `line ...`, `triangle ...`; a
@@ -2376,6 +2498,16 @@ exposes [Draw, Input, Driver]
   `quit`. The same
   input-transition functions and draw helpers serve window and scripted modes, so both exercise
   the same hosted-operation path.
+- **Android is a second shell over the same core.** `host/android/main.c` compiles as
+  `libmain.so` exporting `SDL_main` for SDL's `SDLActivity`, uses a fullscreen nearest-scaled
+  letterboxed viewport around the app's fixed logical size, and feeds SDL finger/key/mouse events
+  into the shared input core. Touch modes behave as above (Native/Keys/Off); Android Back maps to
+  the `Escape`/quit path, pause clears held input and resume resets the frame clock, and process
+  death is a cold start from `init` (no state persistence). App identity and packaging come from
+  optional `android.json`/`<app>.android.json` metadata; `build --target android` produces an
+  `android-apk` by default or an `android-aab` release bundle. See
+  [Android C hosts and packaging](#android-c-hosts-and-packaging-c-android) and the
+  [game-2d Android section](../examples/platforms/game-2d/Readme.md#android).
 
 Tests: [`test/platforms/game-2d.test.ts`](../test/platforms/game-2d.test.ts) covers contract
 diagnostics (missing `done`, wrongly typed `draw` or `step`, unannotated `width`, missing `title`),
@@ -2389,6 +2521,11 @@ pure virtual-key and touch-pointer tests, and `test/platforms/game-2d-browser.te
 touch-emulated browser view and layout. `apps/pong.lm` is the virtual-key example (arrow keys or
 a/d/w/s for the left paddle, the mouse for the right, first to 5) and uses
 `Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])`; `apps/asteroids.lm` uses `Input.TouchMode.Native`.
+The Android side is covered by `test/platforms/c-android-profile.test.ts`,
+`test/platforms/c-android-slice.test.ts` and `test/platforms/c-android-package.test.ts`:
+toolchain-free profile/config/recipe and fake-tool staging cases always run, while real
+APK/AAB/aapt2/apkanalyzer/bundletool/release-signing cases skip visibly with `UNAVAILABLE` when the
+Android SDK, NDK, Gradle, Java, adb or prepared SDL2 is missing.
 
 ## Browser playground support
 

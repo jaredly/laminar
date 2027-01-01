@@ -7,7 +7,12 @@ import {
 import { movesArgument } from '@/src/backend/lowering-frame.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
-import { floatFunctions, infixImports, requireImport } from '@/src/runtime-imports.ts';
+import {
+    floatFunctions,
+    infixImports,
+    isHashCollectionNative,
+    requireImport,
+} from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
@@ -203,7 +208,10 @@ function callWith(
             use(resultAdapters.get(w.id)!),
             takesEnvironment(low.layouts, w.id) ? environment() : 'nil',
         );
-    if (w?.kind === 'host' || (w?.kind === 'native' && abi.error))
+    if (
+        w?.kind === 'host' ||
+        (w?.kind === 'native' && (abi.error || isHashCollectionNative(nativeName(low.layouts, w))))
+    )
         return calling(use(natives.get(w.id)!), 'nil');
     if (w?.kind === 'native') return nativeInPlace(low, w, args, i.out.layout);
     return unsupported(goText`Wrapper kind ${w?.kind}`);

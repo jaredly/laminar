@@ -351,7 +351,7 @@ function planValues(
         // factories and dictionary snapshots keep their original evaluation point.
         directGlobals: new Map(
             [...instances].filter(
-                ([, i]) => units.has(i.definition) && !required.get(i.definition)!.size,
+                ([, i]) => units.has(i.definition) && !required.get(i.definition)!.length,
             ),
         ),
         firstClass,

@@ -155,19 +155,19 @@ same-type edit.
 
 ## Layout
 
-| File | Role |
-| --- | --- |
-| `platform.lm` | The contract: `State`, `fps`, `init`, `step`, `onKey`, `display`, `done`; exposes `Random`. |
-| `platform.json` | `usesStdio`, inventory (`Screen`, `Input`, `Random`), entry `platformRun`, `linkImports` (`Input`, `Screen`), and the `ts-node`, `go-native` and `c-native` adapters at their defaults (ABI 1, executable product). |
-| `Screen.lm` | `Screen.show :: (String)`: one complete frame; the host replaces the previous one. |
-| `Input.lm` | `Input.wait :: (U32)`: one frame's keys at `fps`; `fps == 0` waits for a key; end of input is `Closed`. |
-| `Random.lm` | `Random.below :: (Int)`: a pseudo-random integer in `[0, n)`, seeded from `LAMINAR_SEED` or the clock. |
-| `entry.lm` | The loop, linked into the application root (no separate driver module — see decision 13 in the plan). |
-| `host/ts/` | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`screenShow` clears the screen and writes the frame; `inputWait` is the timed key reader; `randomBelow` is xorshift32 seeded from `LAMINAR_SEED`), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
-| `host/go/` | The `go-native` adapter: `go.mod`, `main.go` (host operations, seed/xorshift32, driver), `keys.go` (key decoder), `input.go` (timed POSIX reader), `term_linux.go`/`term_darwin.go` (termios). |
-| `host/c/` | The `c-native` adapter: `main.c` (host operations, decoder, timed POSIX reader, list owner release, seed/xorshift32, driver). |
-| `host/browser/` | The playground glue: `host.ts`, `state.ts`, `view.tsx` (see above). |
-| `apps/snake-game.lm` | The acceptance app; food is placed randomly. |
+| File                 | Role                                                                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform.lm`        | The contract: `State`, `fps`, `init`, `step`, `onKey`, `display`, `done`; exposes `Random`.                                                                                                                                                                                                                         |
+| `platform.json`      | `usesStdio`, inventory (`Screen`, `Input`, `Random`), entry `platformRun`, `linkImports` (`Input`, `Screen`), and the `ts-node`, `go-native` and `c-native` adapters at their defaults (ABI 1, executable product).                                                                                                 |
+| `Screen.lm`          | `Screen.show :: (String)`: one complete frame; the host replaces the previous one.                                                                                                                                                                                                                                  |
+| `Input.lm`           | `Input.wait :: (U32)`: one frame's keys at `fps`; `fps == 0` waits for a key; end of input is `Closed`.                                                                                                                                                                                                             |
+| `Random.lm`          | `Random.below :: (Int)`: a pseudo-random integer in `[0, n)`, seeded from `LAMINAR_SEED` or the clock.                                                                                                                                                                                                              |
+| `entry.lm`           | The loop, linked into the application root (no separate driver module — see decision 13 in the plan).                                                                                                                                                                                                               |
+| `host/ts/`           | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`screenShow` clears the screen and writes the frame; `inputWait` is the timed key reader; `randomBelow` is xorshift32 seeded from `LAMINAR_SEED`), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
+| `host/go/`           | The `go-native` adapter: `go.mod`, `main.go` (host operations, seed/xorshift32, driver), `keys.go` (key decoder), `input.go` (timed POSIX reader), `term_linux.go`/`term_darwin.go` (termios).                                                                                                                      |
+| `host/c/`            | The `c-native` adapter: `main.c` (host operations, decoder, timed POSIX reader, list owner release, seed/xorshift32, driver).                                                                                                                                                                                       |
+| `host/browser/`      | The playground glue: `host.ts`, `state.ts`, `view.tsx` (see above).                                                                                                                                                                                                                                                 |
+| `apps/snake-game.lm` | The acceptance app; food is placed randomly.                                                                                                                                                                                                                                                                        |
 
 Tests: `test/platforms/text-game.test.ts` (contract checks, contract-error reports, the key
 decoder, piped runs, seeded random draws and the frame copies), `test/platforms/text-game-native.test.ts`
