@@ -303,7 +303,7 @@ Deviations and notes for later phases:
   `scripts/checked-examples.ts` and the script's default `--out`). With those worked around, it
   then crashed Bun 1.5.0.
 
-### Phase 6: CodeLens and signature insertion (complex) � complete
+### Phase 6: CodeLens and signature insertion (complex) — complete
 
 Files: new `web/editor/code-lens.ts`, new `web/editor/server-requests.ts`.
 
@@ -361,12 +361,44 @@ Deviations and notes for later phases:
 - Update `docs/language-server.md` (the browser server and the `pure` setting), mark the task done,
   and move this plan to `docs/done/`.
 
-### Phase 8: one snapshot for editor and inspection (complex, only if Phase 3's gate trips)
+### Phase 8: one snapshot for editor and inspection (complex, only if Phase 3's gate trips) — complete
 
 First find why the cache does not cover the difference (different keys, or cost outside item
 checking such as parsing and indexing). If it is keys, make the editor and inspection paths check
 under the same ones. Otherwise, have the worker keep the last checked snapshot per document and
 serve both from it. Re-run the Phase 3 benchmark and record the result.
+
+**Done.** Both causes applied.
+
+What the profile showed (CPU profile of one-character edits of the tea-ui counter, nearly every
+item a cache hit): about 70% of the editor's analysis and 55% of an inspection was the same work,
+checking the platform project (`analyzePlatformProject`). Most of that is per-unit work that a hit
+in the item cache does not avoid (preparing the file, importing schemes, building the item graph).
+Another 26% of the editor's analysis was `sourceIndex`, which only the editor needs.
+
+- **Whole checked project.** `CompileSession.projects` (`ItemCache.projects`) keeps the last
+  checked platform project, keyed by every input of the check. Inspection, the editor and Run take
+  it from there in either order. Only a host whose module files never change may have it, so
+  `createDocumentChecker` takes `fixedModules`, which the playground sets and the CLI and stdio
+  server do not. A reuse replays the item keys the check read, so the persistent tier's list per
+  document stays complete.
+- **Only what strict checking would give is kept.** A deferred check accepts some things without
+  any diagnostic (a top-level expression that throws, an entry that throws more than the platform
+  lists). Such a result is not reused, so the editor still reports them.
+- **Items are shared between the type-error modes**, which the first change needs: otherwise a
+  reuse leaves one mode's items unchecked, and its first real check is cold. `typeErrors` is no
+  longer in item keys. Instead a group that needed a deferred check's leniency is not stored
+  (`Checker.leniencies`). The precompiled items, made by deferred checks, should therefore serve
+  the editor's and Run's strict checks too. That is not measured.
+
+Not changed: a document with errors is still checked once by each path (the editor checks it
+strictly, then tolerantly), and `sourceIndex` still runs per edit.
+
+`test/playground-shared-check.test.ts` passes (6 of 6). The every-example cache comparison in
+`test/item-cache.test.ts` passed with two temporary local changes: a Windows path fix in
+`scripts/checked-examples.ts`, and skipping `sqlite-core/platform/entry.lm`, which fails to lower
+with and without this phase. As committed that test does not run on Windows. It checks in deferred
+mode only; no test compares strict with deferred reuse over every example.
 
 ## Measurements (Phase 3)
 
@@ -400,3 +432,26 @@ sizes.
 
 Not measured: in the built worker (so no `postMessage` or structured-clone cost), in a browser, with
 a prebuilt or IndexedDB tier, or on repeated runs.
+
+## Measurements (Phase 8)
+
+`bun run bench:playground-lsp`, same machine and setup as Phase 3. The benchmark now inspects
+before it sends the edit to the server, which is the page's order (inspection after 300 ms, the
+language client's sync after 500 ms). "Before" is the Phase 6 source under the new order, one run.
+"After" is two runs.
+
+| Measurement                             | small: before | small: after    | large: before | large: after    |
+| --------------------------------------- | ------------- | --------------- | ------------- | --------------- |
+| Edit, server check: median              | 699 ms        | 242 ms, 291 ms  | 846 ms        | 151 ms, 127 ms  |
+| Edit, inspection alone: total of 5      | 5,091 ms      | 6,381, 5,525 ms | 7,917 ms      | 7,578, 9,113 ms |
+| Edit, connected worker time: total of 5 | 8,052 ms      | 7,704, 8,177 ms | 10,721 ms     | 8,288, 8,342 ms |
+| Extra worker time with server connected | +58.2%        | +20.7%, +48.0%  | +35.4%        | +9.4%, -8.5%    |
+| Item cache hits, misses (connected)     | 2,910, 10     | 1,455, 5        | 2,020, 20     | 1,010, 10       |
+
+The machine's timings vary too much for the gate's percentage to be precise: it compares two
+separate runs of five inspections, and inspection alone differs by 20% between runs with the same
+code. The large example is under the 25% gate in both runs. The small one is under it in one run
+and over in the other, so it is not shown to pass. The steadier figure is the server's own check,
+which fell from 0.7 to 0.85 s per edit to 0.13 to 0.29 s.
+
+Not measured: the built worker, a browser, the prebuilt or IndexedDB tiers, documents with errors.

@@ -161,4 +161,15 @@ export interface CompileSession {
     readonly lowering: LoweringMemo;
     readonly optimization: OptimizationMemo;
     readonly emit: EmitMemo;
+    /**
+     * Only for a host whose module files cannot change while the session lives: the last checked
+     * platform project is then determined by the texts it was asked to check.
+     */
+    readonly projects?: ProjectMemo;
+}
+
+/** The last checked project, kept whole for another consumer of the same one. */
+export interface ProjectMemo {
+    /** The result kept under `key`, or else `check`'s, which is kept if `keep` accepts it. */
+    reuse<Result>(key: string, check: () => Result, keep: (result: Result) => boolean): Result;
 }

@@ -100,6 +100,11 @@ export type DocumentPlatformHost = {
 export type DocumentCheckerOptions = {
     /** The compiler version that checked items are kept under. */
     version?: string;
+    /**
+     * The host's module files never change, as in the playground's mounted tree, so that the
+     * session may hand the last checked project to another consumer (`CompileSession.projects`).
+     */
+    fixedModules?: boolean;
     /** The host of a platform by manifest id; undefined when there is none. */
     platformHost?: (platform: string) => DocumentPlatformHost | undefined;
 };
@@ -797,6 +802,7 @@ export type DocumentChecker = ReturnType<typeof createDocumentChecker>;
 export function createDocumentChecker({
     version = '',
     platformHost = () => undefined,
+    fixedModules = false,
 }: DocumentCheckerOptions = {}) {
     /**
      * Checked items (of the document, the platform and the bundled libraries) kept for this
@@ -805,7 +811,10 @@ export function createDocumentChecker({
      */
     const itemCache = new ItemCache({ version });
     /** The cache as the session it checks, lowers, optimizes and emits with. */
-    const session: CompileSession = sessionOf(itemCache);
+    const session: CompileSession = {
+        ...sessionOf(itemCache),
+        ...(fixedModules && { projects: itemCache.projects }),
+    };
     const context: CheckContext = { shared: session, platformHost };
     const checkSource: SourceCheck = (source, options, defaultPlatform) =>
         checkDocumentSource(context, source, options, defaultPlatform);

@@ -239,6 +239,11 @@ async function run(input: (typeof inputs)[number]) {
     for (let edit = 0; edit < edits; edit++) {
         const edited = editAt(text, editOffset, edit);
         version++;
+        // In the page's order: inspection is sent 300 ms after the edit, and the language client
+        // syncs the document after 500 ms.
+        start = now();
+        inspect(checker, edited, input.path);
+        inspectMs.push(now() - start);
         const analysisBefore = connected.analysisMs;
         const analysesAt = connected.analyses;
         await connected.connection.sendNotification('textDocument/didChange', {
@@ -248,9 +253,6 @@ async function run(input: (typeof inputs)[number]) {
         await connected.report(uri, version);
         serverMs.push(connected.analysisMs - analysisBefore);
         analysesPerEdit.push(connected.analyses - analysesAt);
-        start = now();
-        inspect(checker, edited, input.path);
-        inspectMs.push(now() - start);
     }
     const connectedStats = since(before);
     connected.dispose();

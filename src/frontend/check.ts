@@ -208,6 +208,14 @@ export class Checker {
         spelled: new Map<string, string>(),
     };
     private nextExpression = 0;
+    /**
+     * How often this checker has accepted something only because `allowEntryThrows`. A group
+     * that needed none of it checks the same in strict mode.
+     */
+    leniencies = 0;
+    private readonly onLeniency = () => {
+        this.leniencies++;
+    };
     private recovery?: ExpressionRecovery;
     private localTypes = new Set<string>();
     private localConstructors = new Set<string>();
@@ -732,6 +740,7 @@ export class Checker {
             aliasDefinitions: this.implementationTypes,
             declarations: this.declaredAt,
             allowEntryThrows: this.allowEntryThrows,
+            onLeniency: this.onLeniency,
         });
         const { definitions, constructors, capabilities } =
             inferencer.nominal.typeDeclarations(nodes);
@@ -1124,6 +1133,7 @@ export class Checker {
                     recovery: this.recovery,
                     methodMember: (owner, member, loc) => this.methodMember(owner, member, loc),
                     allowEntryThrows: this.allowEntryThrows,
+                    onLeniency: this.onLeniency,
                 },
             );
             return { inferencer, ast: rewritten, declaration };
@@ -1300,6 +1310,7 @@ export class Checker {
             selected: this.platformSelected,
             aliasDefinitions: this.implementationTypes,
             allowEntryThrows: this.allowEntryThrows,
+            onLeniency: this.onLeniency,
         });
         const scheme = inferencer.recoverySignature(item, declaration);
         if (

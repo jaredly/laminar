@@ -936,6 +936,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
                 for (const [index, definition] of restored) checked.set(index, definition);
             else {
                 let delta: GroupDelta | undefined;
+                const leniencies = checker.leniencies;
                 const made = checkUnit(checker, unit, (changed) => (delta = changed));
                 // Checked for a cache, an elaboration says only what its definition does.
                 const results = cached
@@ -946,7 +947,9 @@ export function analyze(source: string, options: UnitCheckOptions) {
                     : made;
                 for (const [index, elaboration] of results) checked.set(index, elaboration);
                 // Getting here means no diagnostic: a group that has one throws, or is recovered.
-                if (delta && cacheable) cached?.store(position, delta, results);
+                // Nor is one that only deferring accepts: strict mode reads the same key.
+                if (delta && cacheable && checker.leniencies === leniencies)
+                    cached?.store(position, delta, results);
             }
         } catch (error) {
             // Only a failed group is recovered, so a valid one checks exactly as in strict mode.
@@ -1140,6 +1143,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
             let results: [number, Elaboration][] | undefined;
             let delta: GroupDelta | undefined;
             let clean = true;
+            const leniencies = checker.leniencies;
             try {
                 results = checkUnit(checker, unit, (changed) => (delta = changed));
             } catch (error) {
@@ -1154,7 +1158,8 @@ export function analyze(source: string, options: UnitCheckOptions) {
                     canonicalElaboration(elaboration),
                 ]);
             for (const [at, elaboration] of results) checked.set(at, elaboration);
-            if (clean && reusable && delta) cached?.store(position, delta, results);
+            if (clean && reusable && delta && checker.leniencies === leniencies)
+                cached?.store(position, delta, results);
         } catch (error) {
             if (error instanceof PoisonedUse) {
                 trap(index, item, error.origin);
@@ -1278,6 +1283,8 @@ export function analyze(source: string, options: UnitCheckOptions) {
             ),
         ),
         diagnostics,
+        /** Whether the file has something that only a deferred check accepts. */
+        lenient: checker.leniencies > 0,
         tests,
         imports: checker.imports,
         hostedDeclarations: checker.hostedImports,

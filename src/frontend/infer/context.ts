@@ -293,6 +293,8 @@ export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'>
      * stay in the IR and are marked uncaught there. A named definition still reports.
      */
     allowEntryThrows?: boolean;
+    /** Told when `allowEntryThrows` accepts something that strict checking would not. */
+    onLeniency?: () => void;
 };
 /** What expression recovery needs; absent, a body checks exactly as in strict mode. */
 export type ExpressionRecovery = {

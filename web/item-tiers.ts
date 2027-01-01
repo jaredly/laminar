@@ -68,8 +68,7 @@ export function pageItemDatabase(
 }
 
 /**
- * What a check of `request` reads is remembered under its scope: the request's kind (an
- * inspection and a check differ in the type-error mode, which is in every key) and the
+ * What a check of `request` reads is remembered under its scope: the request's kind and the
  * document's path. A hot-reload check is an inspection's, so a run worker prepares that scope.
  */
 export const scopeOf = (

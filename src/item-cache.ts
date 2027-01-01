@@ -21,7 +21,13 @@ import {
     type ItemGraph,
     type ItemRef,
 } from './frontend/item-graph.ts';
-import type { CompileSession, GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
+import type {
+    CompileSession,
+    GroupMemo,
+    LoweringMemo,
+    OptimizationMemo,
+    ProjectMemo,
+} from './cache-types.ts';
 import { definitionInterfaceFingerprint } from './runtime/fingerprint.ts';
 import {
     decodeItem,
@@ -137,6 +143,29 @@ export class ItemCache {
         }
     }
 
+    #project: { key: string; result: unknown; reads: ReadonlySet<string> } | undefined;
+
+    /**
+     * A `ProjectMemo` of one project. A reuse counts as reading every item the check read, so
+     * that `recordKeys` reports what a consumer needs whether or not it was first to check.
+     */
+    readonly projects: ProjectMemo = {
+        reuse: <Result>(
+            key: string,
+            check: () => Result,
+            keep: (result: Result) => boolean,
+        ): Result => {
+            const held = this.#project;
+            if (held?.key === key) {
+                for (const read of held.reads) this.#recording?.add(read);
+                return held.result as Result;
+            }
+            const { result, keys } = this.recordKeys(check);
+            if (keep(result)) this.#project = { key, result, reads: keys };
+            return result;
+        },
+    };
+
     /** The groups held in memory. */
     get size(): number {
         return this.#entries.size;
@@ -197,6 +226,7 @@ export class ItemCache {
         this.units.clear();
         this.emitted.clear();
         this.parses.clear();
+        this.#project = undefined;
         this.#weight = 0;
     }
 
@@ -280,9 +310,10 @@ const remembered = (value: object, render: () => string): string => {
  * Every option that can change what a unit checks to, other than the unit and what it imports.
  * Without these a hit can be wrong: `preparePlatformProject` checks twice, first with
  * provisional and then with validated service bindings, and those change the platform modules'
- * elaborations (found with `demo-net`, a platform with `runtime.slots`). `typeErrors` decides
- * whether a top-level expression may throw beyond the entry's empty row. The integer policy
- * determines how literals are read.
+ * elaborations (found with `demo-net`, a platform with `runtime.slots`). The integer policy
+ * determines how literals are read. `typeErrors` is left out: a group is kept only if it checked
+ * without anything that deferring alone accepts (`Checker.leniencies`), so that both modes, the
+ * playground's inspection and its editor among them, read the same items.
  *
  * Service bindings and the platform selection are immutable once built, so each object is
  * rendered once and remembered.
@@ -294,7 +325,6 @@ export function optionsFingerprint(
 ): string {
     const { serviceBindings, selection, effectAliases } = authority;
     return stringify([
-        check.typeErrors ?? null,
         authority.selected ?? null,
         check.published ?? null,
         graph.ints,

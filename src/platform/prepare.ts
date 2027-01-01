@@ -19,7 +19,9 @@ import { resolvePlatformContract } from './contract.ts';
 import { platformGraph } from './inventory.ts';
 import type { LoadPackage } from './packages.ts';
 import { checkWithSlots, resolveRuntimeServices } from './check.ts';
+import { platformRequirementChecker } from './requirements.ts';
 import { resolveSchemaRequirements } from './schemas.ts';
+import { structureKey } from '../keys.ts';
 import {
     authorizedResources,
     deriveBindings,
@@ -116,7 +118,67 @@ function resolvePlatformCheck(input: PlatformCheckInput) {
     };
 }
 
+/**
+ * Everything the check of a project is determined by, given a host whose files do not change.
+ * `host` and `loadPackage` are that host. The type-error mode is left out, since only a result
+ * that is the same in both modes is kept, and `sourceOrigins` only places diagnostics.
+ */
+function projectKey(input: PlatformCheckInput): string {
+    const keyed: Record<
+        Exclude<
+            keyof PlatformCheckInput,
+            'host' | 'loadPackage' | 'session' | 'typeErrors' | 'onTypeErrors' | 'sourceOrigins'
+        >,
+        unknown
+    > = {
+        root: input.root,
+        contract: input.contract,
+        config: input.config,
+        profile: input.profile,
+        modules: input.modules,
+        exports: input.exports,
+        bundledDefault: input.bundledDefault && {
+            entryName: input.bundledDefault.entryName,
+            linkImports: [...input.bundledDefault.linkImports],
+        },
+        linkedModules: input.linkedModules,
+        linkStart: input.linkStart,
+        generatedStart: input.generatedStart,
+        sourceRoot: input.sourceRoot,
+        ints: input.ints,
+        pure: input.pure === true,
+    };
+    return structureKey(keyed);
+}
+
+/**
+ * Check a platform project. A session with `projects` hands a second consumer of the same project
+ * (the playground's editor, inspection and Run) the program the first one checked.
+ */
 export function analyzePlatformProject(input: PlatformCheckInput) {
+    const memo = input.session?.projects;
+    if (!memo) return checkPlatformProject(input);
+    const result = memo.reuse(
+        projectKey(input),
+        () => checkPlatformProject(input),
+        (checked) => checked.strictlyValid(),
+    );
+    return {
+        ...result,
+        // What the caller asked for, not what the first consumer did.
+        split: {
+            ...result.split,
+            check: {
+                ints: input.ints,
+                typeErrors: input.typeErrors ?? 'strict',
+                onTypeErrors: input.onTypeErrors,
+            },
+        },
+        sourceOrigins: input.sourceOrigins,
+    };
+}
+
+function checkPlatformProject(input: PlatformCheckInput) {
     const {
         split: initial,
         contractAliases,
@@ -141,7 +203,17 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
             throw withSourceOrigins(error, input.sourceOrigins);
         throw error;
     }
-    return { ...result, sourceOrigins: input.sourceOrigins, ...context };
+    const { checked } = result;
+    /** Whether a strict check would give this same result; deferring accepts more. */
+    const strictlyValid = () =>
+        checked.diagnostics.length === 0 &&
+        ![...checked.analyses.values()].some((analysis) => analysis.lenient) &&
+        (input.typeErrors !== 'defer' ||
+            platformRequirementChecker({ root: input.root, contractAliases }).check(
+                checked,
+                platform,
+            ).length === 0);
+    return { ...result, sourceOrigins: input.sourceOrigins, ...context, strictlyValid };
 }
 
 export function analyzePlatformProjectForEditor(input: PlatformCheckInput) {
