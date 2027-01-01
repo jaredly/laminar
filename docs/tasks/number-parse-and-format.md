@@ -73,3 +73,7 @@ float bit patterns, with consistent behavior across backends.
 - Nothing strictly required. Coordination with
   [Define Number::toString in Laminar](number-to-string-in-laminar.md) avoids duplicating display
   algorithms; the public API can land before or after that task.
+
+## Plan
+
+[Number parsing, formatting, and float bit access](../plans/number-parse-and-format.md).

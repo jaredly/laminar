@@ -81,3 +81,7 @@ Make appending to text and working with UTF-8 bytes ordinary, efficient source o
 
 - Nothing required. It can use growable vectors internally if that lands first, but it should not
   depend on their timing.
+
+## Plan
+
+[String builders and bytes](../plans/string-builder-and-bytes.md).
