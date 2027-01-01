@@ -1,5 +1,5 @@
 // The bundled Laminar definitions for the `Vector` members that change its length, besides
-// `Vector.push`, which is a native (docs/done/growable-vectors.md).
+// `Vector.push`, which is a native (docs/plans/growable-vectors.md).
 //
 // This is ordinary Laminar source checked under the stable identity `laminar:vector`, like the
 // bundled `List` library. Only this module sees `vectorTakeLast` and `vectorMove`. None of it
