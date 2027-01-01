@@ -1,4 +1,4 @@
-// Phase 1 of docs/plans/game-2d-android-c.md: the `c-android` profile and target plumbing.
+// Phase 1 of docs/done/game-2d-android-c.md: the `c-android` profile and target plumbing.
 // These cases are toolchain-free: contract checks use the fixed check target and emission is pure.
 import { afterAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
