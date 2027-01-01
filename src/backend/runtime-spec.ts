@@ -31,12 +31,16 @@ export type Layout =
     | { kind: 'vector'; element: Layout }
     | { kind: 'list'; element: Layout }
     | { kind: 'option'; element: Layout }
+    | { kind: 'result'; ok: Layout; error: Layout }
+    | { kind: 'record'; fields: readonly Layout[] }
     | { kind: 'element' };
 
 export const scalar = (type: ScalarLayout): Layout => ({ kind: 'scalar', type });
 export const vector = (element: Layout): Layout => ({ kind: 'vector', element });
 export const list = (element: Layout): Layout => ({ kind: 'list', element });
 export const option = (element: Layout): Layout => ({ kind: 'option', element });
+export const result = (ok: Layout, error: Layout): Layout => ({ kind: 'result', ok, error });
+export const record = (...fields: Layout[]): Layout => ({ kind: 'record', fields });
 export const word: Layout = { kind: 'word' };
 export const element: Layout = { kind: 'element' };
 
@@ -347,6 +351,64 @@ export const runtimeHelpers: readonly HelperSpec[] = [
             ok('multiscalar separator', 'String.join(["a", "b"], "::")', 'a::b'),
             ok('Unicode parts', 'String.join(["é", "😀"], "|")', 'é|😀'),
             ok('NUL separator', 'String.join(["a", "b"], "${Char.fromCode(0)}")', 'a\0b'),
+        ],
+    },
+    {
+        name: 'string-to-utf8',
+        native: 'stringToUtf8',
+        arguments: [scalar('String')],
+        result: vector(scalar('U8')),
+        vectors: [
+            ok('empty text', 'String.toUtf8("")', []),
+            ok(
+                'one to four byte scalars',
+                'String.toUtf8("aé€😀")',
+                [97, 195, 169, 226, 130, 172, 240, 159, 152, 128],
+            ),
+            ok('NUL', 'String.toUtf8("${Char.fromCode(0)}")', [0]),
+        ],
+    },
+    {
+        name: 'string-from-utf8',
+        native: 'stringFromUtf8',
+        arguments: [vector(scalar('U8'))],
+        result: result(scalar('String'), record(scalar('Int'))),
+        vectors: [
+            ok(
+                'text with every sequence length',
+                '{ let mut b = String.toUtf8("aé€😀")\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Ok', items: ['aé€😀'] },
+            ),
+            ok(
+                'a byte order mark is kept',
+                '{ let mut b = [:U8.fromInteger(239), U8.fromInteger(187), U8.fromInteger(191):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Ok', items: ['\ufeff'] },
+            ),
+            ok(
+                'a stray continuation byte',
+                '{ let mut b = [:U8.fromInteger(97), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[1]] },
+            ),
+            ok(
+                'an overlong form',
+                '{ let mut b = [:U8.fromInteger(192), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[0]] },
+            ),
+            ok(
+                'a surrogate',
+                '{ let mut b = [:U8.fromInteger(237), U8.fromInteger(160), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[0]] },
+            ),
+            ok(
+                'a value above U+10FFFF',
+                '{ let mut b = [:U8.fromInteger(244), U8.fromInteger(144), U8.fromInteger(128), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[0]] },
+            ),
+            ok(
+                'a truncated sequence',
+                '{ let mut b = [:U8.fromInteger(97), U8.fromInteger(195):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[1]] },
+            ),
         ],
     },
     {

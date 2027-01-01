@@ -67,7 +67,7 @@ None of them throws. Growing a builder past the resource limit fails the way vec
 7. **There is no `Bytes` type. Bytes are `Vector(U8)`.** The host boundary already carries
    `Vector(U8)` as bytes, and the JSON and schema codecs already use it. A second container would
    need its own indexing, slicing, ownership and boundary rules, and conversions to the first.
-   Length, indexing (`b[i]`), slicing (`Vector.slice`, a lens that shares storage), `dup`, equality
+   Length, indexing (`b[i]`), slicing (`Vector.slice(start, end, ~b)`, a lens that shares storage), `dup`, equality
    and errors (`IndexOutOfBounds`, `InvalidSlice`) are the vector ones. Appending comes from
    [growable vectors](growable-vectors.md).
 8. **Decoding is strict and returns `Result`.** Overlong forms, surrogates, values above U+10FFFF,
@@ -75,7 +75,7 @@ None of them throws. Growing a builder past the resource limit fails the way vec
    byte of the first ill-formed sequence. Nothing is replaced with U+FFFD. A byte order mark and NUL
    are ordinary characters. A lossy decoder can be added later.
 9. **`fromUtf8` borrows and copies.** Decoding part of a buffer is
-   `String.fromUtf8(~Vector.slice(~bytes, start, end))`, with `offset` counted from the slice.
+   `String.fromUtf8(~Vector.slice(start, end, ~bytes))`, with `offset` counted from the slice.
    The result never shares the vector's storage, since the vector can change afterwards.
 10. **No endian helpers.** Reading and writing a `U32` or `U64` is expressible with the word
     operations. It belongs in a later bundled library.
@@ -102,6 +102,8 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 only the backends that implement it so far.
 
 ### Phase 1: UTF-8 natives in the reference evaluator and TypeScript (simple)
+
+Done.
 
 - Add `stringToUtf8` and `stringFromUtf8` to `src/runtime-imports.ts`,
   `src/frontend/builtin-table.ts` (members of `String`), `builtin-docs.ts` and

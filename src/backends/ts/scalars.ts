@@ -173,6 +173,8 @@ export function scalarLowering(
         else if (n === 'stringSplit') e = `stringSplit(${a},${b})`;
         else if (n === 'stringJoin') e = `stringJoin(${a},${b})`;
         else if (n === 'stringStripPrefix') e = `stringStripPrefix(${a},${b})`;
+        else if (n === 'stringToUtf8') e = `rt.toUtf8(${a})`;
+        else if (n === 'stringFromUtf8') e = `rt.fromUtf8(rt.read(${a}),${exact})`;
         else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (createsHashTable(n)) {
             if (t.result.tag !== 'plain' || t.result.value.tag !== 'con')

@@ -245,6 +245,7 @@ const runtimeImports = {
     '../../runtime/errors.ts': 'errors',
     '../../open-table.ts': 'open-table',
     '../../structural-hash.ts': 'structural-hash',
+    '../../scalars.ts': 'scalars',
 };
 
 let cachedErrorsSource: null | string = null;

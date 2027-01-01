@@ -1,6 +1,7 @@
 /** Platform-neutral runtime for generated TypeScript. Never imports the evaluator. */
 import { LaminarThrow, LaminarTrap } from '../../runtime/errors.ts';
 import { OpenTable } from '../../open-table.ts';
+import { decodeUtf8, encodeUtf8 } from '../../scalars.ts';
 import { hashStructural, type StructuralHashValue } from '../../structural-hash.ts';
 
 // The shared throw vocabulary lives in `runtime/` so the evaluator and the browser host
@@ -1783,6 +1784,17 @@ export function createRuntime(options: RuntimeOptions = {}) {
             });
             if (checked) dispose(v);
             return result;
+        },
+        toUtf8: (text: string): Vector<number> => new Vector(encodeUtf8(text)),
+        /** `Ok` of the text, or `Err` of `{offset}`; the vector holds `U8`, which are numbers. */
+        fromUtf8: <Offset>(
+            v: Vector<number>,
+            exact: boolean,
+        ): Tagged<'Ok', readonly [string]> | Tagged<'Err', readonly [{ offset: Offset }]> => {
+            const decoded = decodeUtf8(v.items as number[]);
+            return 'text' in decoded
+                ? { tag: 'Ok', items: [decoded.text] }
+                : { tag: 'Err', items: [{ offset: int(decoded.offset, exact) as Offset }] };
         },
         copy,
         dispose,

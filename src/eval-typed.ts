@@ -86,6 +86,7 @@ import {
     stringSplit,
     stringStripPrefix,
 } from './runtime-values.ts';
+import { decodeUtf8, encodeUtf8 } from './scalars.ts';
 import { nativeDefinition, isNative } from './definition-names.ts';
 import { OpenTable } from './open-table.ts';
 import { hashStructural, type StructuralHashValue } from './structural-hash.ts';
@@ -1762,6 +1763,26 @@ function* runTypedProgram(
                     return error('stringStripPrefix requires two strings');
                 const rest = stringStripPrefix(text, prefix);
                 return rest === undefined ? construct('None', []) : construct('Some', [rest]);
+            }
+            case 'stringToUtf8': {
+                const text = data(args[0]);
+                if (typeof text !== 'string') return error('stringToUtf8 requires a string');
+                return {
+                    kind: 'vector',
+                    items: encodeUtf8(text).map((b): WordValue => ({
+                        kind: 'word',
+                        type: 'U8',
+                        value: BigInt(b),
+                    })),
+                };
+            }
+            case 'stringFromUtf8': {
+                const decoded = decodeUtf8(
+                    vector(lens(args[0]).peek()).items.map((item) => (item as WordValue).value),
+                );
+                return 'text' in decoded
+                    ? construct('Ok', [decoded.text])
+                    : construct('Err', [named([BigInt(decoded.offset)], ['offset'])]);
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':

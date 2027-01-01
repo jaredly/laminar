@@ -118,6 +118,8 @@ const probes: Record<string, string> = {
     stringSplit: 'String.split("a,b", ",")',
     stringJoin: 'String.join(["a", "b"], ",")',
     stringStripPrefix: 'String.stripPrefix("abc", "a")',
+    stringToUtf8: 'String.toUtf8("é")',
+    stringFromUtf8: '{ let mut b = String.toUtf8("é")\n String.fromUtf8(~b) }',
     getInput: 'getInput("")',
     print: 'print("x")',
     write: 'write("x")',

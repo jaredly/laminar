@@ -444,6 +444,20 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    stringToUtf8: {
+        category: 'collection',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    stringFromUtf8: {
+        category: 'collection',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
     fst: {
         category: 'collection',
         directCall: false,

@@ -41,6 +41,8 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         owner: 'String',
         member: 'stripPrefix',
     },
+    { native: 'stringToUtf8', visibility: 'member', owner: 'String', member: 'toUtf8' },
+    { native: 'stringFromUtf8', visibility: 'member', owner: 'String', member: 'fromUtf8' },
     { native: 'charCode', visibility: 'member', owner: 'Char', member: 'code' },
     { native: 'charFromCode', visibility: 'member', owner: 'Char', member: 'fromCode' },
     { native: 'toFloat', visibility: 'member', owner: 'Float', member: 'fromInt' },

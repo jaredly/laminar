@@ -644,6 +644,27 @@ const importDefinitions: readonly RuntimeImport[] = [
             'The rest of a string after a prefix it starts with, in Some; None otherwise; an empty prefix gives the whole string',
     },
     {
+        name: 'stringToUtf8',
+        signature: () => fn([reads(string)], plain(con('Vector', con('U8')))),
+        arguments: ['owned'],
+        result: 'owned',
+        backends: ['reference'],
+        semantics: 'Consumes a string and gives a new vector of its UTF-8 bytes',
+    },
+    {
+        name: 'stringFromUtf8',
+        signature: () => {
+            const bytes = con('Vector', con('U8'));
+            const error = record([{ name: 'offset', type: int }]);
+            return fn([flow(bytes, bytes, FIXED, READ_LENS)], plain(con('Result', string, error)));
+        },
+        arguments: ['lens'],
+        result: 'owned',
+        backends: ['reference'],
+        semantics:
+            'Decodes the focused bytes, which are restored unchanged, as strict UTF-8: Ok with a new string, or Err with the index of the first byte of the first ill-formed sequence',
+    },
+    {
         name: 'getInput',
         signature: () => fn([reads(string)], plain(string)),
         arguments: ['owned'],
@@ -934,6 +955,8 @@ const tsImports = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringToUtf8',
+    'stringFromUtf8',
     'print',
     'getInput',
 ]);

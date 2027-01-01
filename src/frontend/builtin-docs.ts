@@ -76,6 +76,9 @@ const descriptions: Readonly<Record<string, string>> = {
     'Char.isAsciiAlpha': 'Whether a `Char` is an ASCII letter: `A`-`Z` or `a`-`z`.',
     'Char.isAsciiDigit': 'Whether a `Char` is an ASCII digit: `0`-`9`.',
     'Char.isAsciiAlnum': 'Whether a `Char` is an ASCII letter or digit.',
+    stringToUtf8: 'Consumes a string and returns its UTF-8 bytes as a new `Vector(U8)`.',
+    stringFromUtf8:
+        'Decodes bytes as strict UTF-8, without taking them: `Ok(text)`, or `Err({offset})` with the index of the first byte of the first ill-formed sequence. Nothing is replaced, and a byte order mark is kept.',
     charCode: 'The Unicode scalar value of a `Char`.',
     charFromCode: 'The `Char` with a Unicode scalar value; throws on an invalid scalar.',
     toFloat: 'The nearest `Float` to an `Int`.',
