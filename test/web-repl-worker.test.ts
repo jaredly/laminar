@@ -24,7 +24,7 @@ import {
 import { starterExamples } from '../web/starter-examples.ts';
 import { formatWasmDocumentValue } from '../web/wasm-program.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
-import '../web/bundled-platform-files.ts';
+import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
 import { bundledChecker, inProcessChecker } from './web-checker-support.ts';
 import { CheckerClient, checkerPreparer } from '../web/checker-client.ts';
 import { asteroidsTouchScenario, type FrameActions } from './platforms/game-2d-touch-scenarios.ts';
@@ -3561,3 +3561,81 @@ it('appends the entry call after the authored document without moving its offset
         arglessCheck.items.map((item) => item.loc),
     );
 });
+
+it('runs the entry with edited peer, qualified platform module and link sources', async () => {
+    const prefix = 'examples/platforms/game-2d';
+    const path = playgroundSourcePath(prefix + '/apps/asteroids.lm');
+    const ship = playgroundSourcePath(prefix + '/apps/asteroids/Ship.lm');
+    const draw = playgroundSourcePath(prefix + '/platform/Draw.lm');
+    const link = playgroundSourcePath(prefix + '/platform/entry.lm');
+    const overlay = {
+        [ship]: bundledPlaygroundFiles[ship]!.replaceAll('Draw.white()', 'Draw.red()').replace(
+            'safe: 2.0',
+            'safe: 0.0',
+        ),
+        [draw]: bundledPlaygroundFiles[draw]!.replace(
+            'fn red(): Color { rgb(255, 0, 0) }',
+            'fn red(): Color { rgb(7, 19, 31) }',
+        ),
+        [link]: bundledPlaygroundFiles[link]!.replace(
+            'title: title',
+            'title: "Project file edits"',
+        ),
+    };
+    const bundle = await workerBundle;
+    const firstFrame = async (entry: string, edits?: typeof overlay) => {
+        const { send, messages } = rawWorker(bundle);
+        send({
+            kind: 'document',
+            operation: 1,
+            engine: 'ts',
+            path: entry,
+            source: bundledPlaygroundFiles[entry]!,
+            overlay: edits,
+        });
+        await waitForMessage(
+            messages,
+            (message) => message.kind === 'suspended' || message.kind === 'document-complete',
+            'first frame',
+        );
+        expect(messages.at(-1)).toMatchObject({ kind: 'suspended' });
+        return messages.flatMap((message) => (message.kind === 'platform' ? [message.event] : []));
+    };
+
+    const edited = await firstFrame(path, overlay);
+    expect(edited).toContainEqual(
+        expect.objectContaining({
+            kind: 'configure',
+            config: expect.objectContaining({ title: 'Project file edits' }),
+        }),
+    );
+    const frame = edited.find(
+        (event): event is { kind: 'frame'; commands: GameCommand[] } =>
+            typeof event === 'object' &&
+            event !== null &&
+            (event as { kind: string }).kind === 'frame',
+    );
+    expect(
+        frame?.commands.some(
+            (command) =>
+                command[0] === 'line' &&
+                command[5] === 2 &&
+                isColor(commandColor(command), 7, 19, 31),
+        ),
+    ).toBe(true);
+
+    const pong = await firstFrame(playgroundSourcePath(prefix + '/apps/pong.lm'));
+    expect(pong).toContainEqual(
+        expect.objectContaining({
+            kind: 'configure',
+            config: expect.objectContaining({ title: 'Pong' }),
+        }),
+    );
+    const reverted = await firstFrame(path);
+    expect(reverted).toContainEqual(
+        expect.objectContaining({
+            kind: 'configure',
+            config: expect.objectContaining({ title: 'Asteroids' }),
+        }),
+    );
+}, 20_000);

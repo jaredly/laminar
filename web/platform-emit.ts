@@ -10,7 +10,9 @@ import type { OptimizedProgram } from '../src/optimized-ir/optimized-ir.ts';
 import type { ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
 import {
     playgroundMainPath,
+    type ProjectOverlay,
     prepareBundledPlatform,
+    requireBundledBoundary,
     selectedBundledPlatform,
 } from './bundled-platforms.ts';
 import type { Backend } from './backends.ts';
@@ -41,6 +43,7 @@ export function emitPlatformSource(
     options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
         /** The document's authored virtual path; defaults to `/playground/main.lm`. */
         path?: string;
+        overlay?: ProjectOverlay;
     } = {},
 ): PlatformEmission {
     const profile = profiles[backend];
@@ -56,20 +59,11 @@ export function emitPlatformSource(
         ...prepare,
         profile,
     });
-    const validated = project.validate();
-    if (!validated.ok)
-        throw new CompileError(
-            'build',
-            'boundary',
-            validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
-        );
+    const boundary = requireBundledBoundary(project);
     const generation = { optimization: { optimize: false } };
-    const reference = isReferenceAbi(validated.value.abiVersion);
+    const reference = isReferenceAbi(boundary.abiVersion);
     if (profile === 'go-native') {
-        const go = (reference ? emitGoReferenceSource : emitGoBoundarySource)(
-            validated.value,
-            generation,
-        );
+        const go = (reference ? emitGoReferenceSource : emitGoBoundarySource)(boundary, generation);
         return {
             code:
                 banner('//', 'laminar_generated/bindings/bindings.go', go.bindings) +
@@ -79,7 +73,7 @@ export function emitPlatformSource(
             concrete: go.concrete,
         };
     }
-    const c = (reference ? emitCReferenceSource : emitCBoundarySource)(validated.value, generation);
+    const c = (reference ? emitCReferenceSource : emitCBoundarySource)(boundary, generation);
     return {
         code: [
             banner('/*', 'laminar_generated/bindings.h', c.header),

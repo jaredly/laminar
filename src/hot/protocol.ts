@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../project-files.ts';
 /**
  * Transport-neutral hot-reload messages (docs/plans/hot-reload.md).
  *
@@ -60,6 +61,7 @@ export type HotLoadRequest = {
     pure?: boolean;
     source: string;
     path?: string;
+    overlay?: ProjectOverlay;
     /** True when this replaces a running document and discards its state. */
     full?: boolean;
     /** The REPL ledger a full reload replays into the new runtime. */
@@ -87,6 +89,7 @@ export type HotSwapCheckRequest = {
     kind: 'swap-check';
     source: string;
     path?: string;
+    overlay?: ProjectOverlay;
     accepted: ReplFragment[];
 };
 

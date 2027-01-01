@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 import type { BrowserPlatformSuspension, ReplCellEngine } from '../src/browser-platform.ts';
 import type {
     ReplCell,
@@ -31,6 +32,7 @@ export type ReplDocumentRequest = {
     source: string;
     /** The document's authored virtual path; omitted for custom source. */
     path?: string;
+    overlay?: ProjectOverlay;
     snapshots?: ReplPlatformSnapshots;
     /** Opaque platform startup arguments supplied by the view. */
     args?: unknown;
@@ -54,6 +56,7 @@ export type ReplCellRequest = {
     document?: string;
     /** The authored virtual path of `document`. */
     documentPath?: string;
+    overlay?: ProjectOverlay;
     snapshots?: ReplPlatformSnapshots;
 };
 
@@ -71,6 +74,7 @@ export type ReplPrepareRequest = {
     source: string;
     /** The candidate's authored virtual path; omitted for custom source. */
     path?: string;
+    overlay?: ProjectOverlay;
     /** The retained ledger snapshot to recheck, in submission order. */
     accepted: ReplFragment[];
     /** The input of the run this prepares, which the checked program is built with. */

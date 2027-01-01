@@ -9,9 +9,13 @@ import { compileWebWasm } from '../web/wasm-program.ts';
 import { backends, defaultBackend, replEngine } from '../web/backends.ts';
 import type { ReplCellEngine } from '../web/repl-protocol.ts';
 import { runWasm, runWasmValue } from '../src/backends/wasm/run.ts';
-import { playgroundMainPath, playgroundSourcePath } from '../web/bundled-platforms.ts';
+import {
+    playgroundMainPath,
+    playgroundSourcePath,
+    registerPlaygroundFiles,
+} from '../web/bundled-platforms.ts';
 import { starterExamples } from '../web/starter-examples.ts';
-import '../web/bundled-platform-files.ts';
+import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
 import { readFileSync } from 'node:fs';
 
 // These compiler fixtures inspect raw result expressions, not application entry points.
@@ -686,4 +690,56 @@ describe('highlights', () => {
             })),
         );
     });
+});
+
+it('inspects an edited transitive peer with the entry root and retains clean checks', () => {
+    const path = '/playground/overlay-inspect/main.lm';
+    const peer = '/playground/overlay-inspect/OverlayValue.lm';
+    const original = 'type OverlayValue = []\nimpl OverlayValue { fn value() { 13579 } }';
+    registerPlaygroundFiles({
+        '/playground/overlay-inspect/nested/OverlayHelper.lm':
+            'import OverlayValue\ntype OverlayHelper = []\nimpl OverlayHelper { fn value() { OverlayValue.value() } }',
+        [peer]: original,
+    });
+    const source =
+        'import ./nested/OverlayHelper\nfn main() { Console.print("${OverlayHelper.value()}") }';
+    const clean = inspectApplication(source, 'ts', true, path);
+    expect(clean.error).toBeUndefined();
+    expect(clean.code).toContain('13579');
+    const changed = inspectApplication(source, 'ts', true, path, {
+        overlay: { [peer]: original.replace('13579', '24680') },
+    });
+    expect(changed.error).toBeUndefined();
+    expect(changed.code).toContain('24680');
+    const broken = inspectApplication(source, 'ts', true, path, {
+        overlay: { [peer]: original.replace('13579', 'nowhere()') },
+    });
+    expect(broken.error).toContain('nowhere');
+    expect(broken.diagnosticLocations).toContainEqual(expect.objectContaining({ path: peer }));
+    expect(inspectApplication(source, 'ts', true, path).code).toBe(clean.code);
+});
+
+it('reports diagnostics in the edited bundled contract and link files', () => {
+    const file = 'examples/platforms/game-2d/apps/empty.lm';
+    const path = playgroundSourcePath(file);
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const root = '/playground/platforms/game-2d/platform';
+    const contract = `${root}/platform.lm`;
+    const link = `${root}/entry.lm`;
+    const brokenContract = inspectApplication(source, 'ts', true, path, {
+        overlay: { [contract]: 'not a contract!' },
+    });
+    expect(brokenContract.diagnosticLocations).toContainEqual(
+        expect.objectContaining({ path: contract }),
+    );
+    const brokenLink = inspectApplication(source, 'ts', true, path, {
+        overlay: {
+            [link]: bundledPlaygroundFiles[link]!.replace(
+                'Driver.configureBrowser(platformConfig())',
+                'missingLinkFunction()',
+            ),
+        },
+    });
+    expect(brokenLink.error).toContain('missingLinkFunction');
+    expect(brokenLink.diagnosticLocations).toContainEqual(expect.objectContaining({ path: link }));
 });
