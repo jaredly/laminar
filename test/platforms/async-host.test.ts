@@ -401,6 +401,33 @@ fn main() {
         });
 });
 
+// An instance binds the functions of the runtime to locals, and Go refuses one that nothing uses. So
+// a program must build whichever few of them it needs.
+describe('a program that does one thing with a channel', () => {
+    const blocked = {
+        ts: { status: 70, report: 'Every task is blocked, so none can ever continue' },
+        // The report of Go's own runtime.
+        go: { status: 2, report: 'all goroutines are asleep - deadlock!' },
+    };
+    for (const target of targets) {
+        for (const [name, use] of [
+            ['receives', 'chanRecv(ch)'],
+            ['sends', 'chanSend(ch, 1)'],
+        ])
+            when(target)(`reports a deadlock if it only ${name}: ${target}`, async () => {
+                const file = asyncCli(`fn main() {\n    let ch = chanNew()\n    ${use}\n}`);
+                const { status, stdout, stderr } = await run(file, target);
+                expect(stderr).toContain(blocked[target].report);
+                expect({ status, stdout }).toEqual({ status: blocked[target].status, stdout: '' });
+            });
+
+        when(target)(`ends if it only makes one: ${target}`, async () => {
+            const file = asyncCli('fn make() { chanNew() }\nfn main() {\n    make()\n    ()\n}');
+            expect(await run(file, target)).toEqual({ status: 0, stdout: '', stderr: '' });
+        });
+    }
+});
+
 /** A platform whose host says what it is asked, and what it is told. */
 const probe = {
     'pf/platform.lm': `platform "local:probe"

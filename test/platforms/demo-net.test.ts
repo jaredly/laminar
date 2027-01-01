@@ -1,4 +1,4 @@
-// Stage 2b of docs/plans/no-builtin-effects.md: the `demo-net` platform (console output, blocking
+// Stage 2b of docs/done/no-builtin-effects.md: the `demo-net` platform (console output, blocking
 // TCP sockets, tasks, channels and sleep) and the four migrated server examples.
 //
 //   1. layout and contract     toolchain-free: one Go adapter, the runtime-service table and

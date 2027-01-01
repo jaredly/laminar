@@ -1,4 +1,4 @@
-// Phase 3 of docs/plans/game-2d-android-c.md: the Android host rendering slice and its generic
+// Phase 3 of docs/done/game-2d-android-c.md: the Android host rendering slice and its generic
 // Gradle template fixture. The template and emit/recipe checks are toolchain-free. The opt-in
 // fixture build skips visibly when Android SDK/NDK/Gradle/SDL2 are unavailable; device install
 // steps stay in src/backends/c/android-template/README.md because they need an attached device.

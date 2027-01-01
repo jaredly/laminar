@@ -1,4 +1,4 @@
-// Stage 1 of docs/plans/no-builtin-effects.md: the `demo-io` platform (line and key input, files,
+// Stage 1 of docs/done/no-builtin-effects.md: the `demo-io` platform (line and key input, files,
 // seeded random numbers) behaves identically on every adapter it declares: C, Go, ts-node and direct Wasm.
 // Execution is skipped per missing toolchain, as in phase6-extensibility.test.ts.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';

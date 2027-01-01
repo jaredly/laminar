@@ -1,4 +1,4 @@
-// Phase 5 of docs/plans/game-2d-android-c.md: automatic c-android assembly and debug APK
+// Phase 5 of docs/done/game-2d-android-c.md: automatic c-android assembly and debug APK
 // packaging. Toolchain-free config/recipe/probe tests and fake-toolchain staging/build tests always
 // run. The real APK/aapt2/zip integration cases skip visibly with UNAVAILABLE naming missing
 // SDK/NDK/Gradle/Java/adb/SDL2 when the Android toolchain is not installed.

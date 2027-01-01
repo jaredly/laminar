@@ -110,12 +110,19 @@ export class Registry {
         }
         return this.names.use(name);
     };
-    /** A host function, built (and so its mentions attributed to it) the first time it is asked for. */
+    /**
+     * Makes a host function available, built (and so its mentions attributed to it) the first time.
+     * This is no mention of it: the file has it only if the `uses` of something live name it. An
+     * instance binds its functions to local variables, and Go refuses one that nothing uses.
+     */
+    readonly defineHostFunction = (name: string, make: () => GoFunction): void => {
+        if (this.host.has(name)) return;
+        this.host.add(name);
+        this.addHelper(name, make);
+    };
+    /** A host function that the code being built calls. */
     readonly hostFunction = (name: string, make: () => GoFunction): string => {
-        if (!this.host.has(name)) {
-            this.host.add(name);
-            this.addHelper(name, make);
-        }
+        this.defineHostFunction(name, make);
         return this.names.use(name);
     };
 

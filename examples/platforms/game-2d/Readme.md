@@ -11,7 +11,7 @@ backends.
 - Plan: [A 2D game platform (C first)](../../../docs/done/2d-game-platform.md)
 - Plan: [game-2d on direct Wasm in the web editor](../../../docs/done/game-2d-wasm-playground.md)
 - Plan: [Touch controls for game-2d in the web playground](../../../docs/done/game-2d-touch-controls.md)
-- Plan: [Android shell for game-2d on the C backend](../../../docs/plans/game-2d-android-c.md)
+- Plan: [Android shell for game-2d on the C backend](../../../docs/done/game-2d-android-c.md)
 - Author guide: [A 2D game platform (C first)](../../../docs/platform-author-guide.md#a-2d-game-platform-c-first)
 
 ## Contract

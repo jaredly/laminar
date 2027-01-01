@@ -1,72 +1,90 @@
 # Laminar
 
-A linear/flow language, based on the paper [Flow Typing: A New Lens on Linearity](https://people.cs.nott.ac.uk/pszgmh/flow-typing.pdf) by Sky Wilshaw and [Graham Hutton](https://x.com/haskellhutt).
+Laminar is a statically checked language built around *flow typing*. Values are either shared and
+immutable, or owned and updated in place, and the type checker keeps track of which. Functions borrow the
+places they update through **lenses**, so there is mutation without hidden aliasing. Types, errors and
+effects are inferred.
 
-## Compiler
-
-The compiler checks Laminar source and emits C, Go, TypeScript, or WebAssembly. See [compiler usage](docs/done/compiler.md#running-the-compiler) and the [architecture guide](docs/architecture.md). Run `bun cli/laminar.ts --help` for the current targets and options. For what each backend supports, see the [language feature × backend matrix](docs/backend-feature-matrix.md).
-
-For diagnostics, hover and navigation in Zed and Vim, see the [language server guide](docs/language-server.md).
-
-See [hot reload and the live REPL](docs/hot-reload.md) for swapping definitions in a running
-program and evaluating REPL cells against it, in the playground and with `run --hot-reload` /
-`--repl`; `laminar repl` opens a prompt with or without a program. `laminar dev` serves an
-application to a browser page on `127.0.0.1` and swaps or reloads the page on each edit; see [browser pages](docs/hot-reload.md#browser-pages-laminar-dev).
-
-**Breaking change: headerless CLI apps and playground programs now use `laminar:default`.**
-End `main` with `()` and use `Console.print(String)` or `Console.write(String)` instead of
-relying on last-value display. An explicit `app` header still wins. A main-less document's
-top-level expressions run as REPL cells on the reference evaluator, the playground and
-`run --hot-reload` / `--repl`; compiled targets run them in order and drop every value, so a
-failing expression aborts the run. Use `--platform examples/platforms/test-platform`
-to check or compile a headerless file against the minimal test platform (compiler tests and
-raw C, Go or TypeScript source).
-The bundled platform provides stdout only; use an explicit platform for other host operations.
-
-`run`, `build`, `emit` and `test` report type errors but defer them to runtime traps, so code that does not reach an error still runs; `check` and `--type-errors strict` reject them. See [type errors](docs/done/compiler.md#type-errors).
+The compiler emits C, Go, TypeScript and WebAssembly. The language is based on the paper
+[Flow Typing: A New Lens on Linearity](https://people.cs.nott.ac.uk/pszgmh/flow-typing.pdf) by Sky Wilshaw
+and [Graham Hutton](https://x.com/haskellhutt).
 
 ## What it looks like
 
-```
-fn inc(mut ~c) { c = c + 1 }
+```laminar
+// `mut ~n` borrows a place the function may write.
+fn increment(mut ~n) { n = n + 1 }
+
+// A function can return a lens on part of what it was given.
 fn first(mut ~(a, b)) { ~a }
 
-{
-    let mut x = (1, 10)
-    inc(~first(~x))
-    x
+fn withdraw(mut ~balance, amount) {
+    if amount > balance { throw Overdrawn(amount - balance) }
+    balance = balance - amount
 }
 
-(2, 10)
-
-fn incfst(mut ~x) {
-    let (a, b) = ~x
-    inc(~a)
-    2
+test "a refused withdrawal leaves the balance alone" {
+    let mut balance = 10
+    try { withdraw(~balance, 25) } catch { Overdrawn(by) -> assertEqual(by, 15) }
+    assertEqual(balance, 10)
 }
 
-{
-    let mut m = (4, 10)
-    (incfst(~m), m)
+fn main() {
+    let mut pair = (1, 10)
+    increment(~first(~pair))
+    let (a, b) = pair
+    Console.print("pair: ${a}, ${b}")
+
+    let mut balance = 100
+    try { withdraw(~balance, 30) } catch { Overdrawn(by) -> Console.print("short by ${by}") }
+    Console.print("balance: ${balance}")
 }
-
-(2, (5, 10))
-
-fn update(mut ~x) {
-    let y = ~x
-    y := 5
-}
-
-{
-    let mut x = 2
-    (update(~x), x)
-}
-
-(2, 5)
 ```
 
-## Development
+This prints `pair: 2, 10` and `balance: 70`. The type of `withdraw` includes the error it can throw, and
+`laminar check` rejects a program that leaves an error like that unhandled.
 
-Install dependencies with `bun install`. For local changes, run the relevant Bun test file or name filter, not the full suite. See [CONTRIBUTING.md](CONTRIBUTING.md) for examples, toolchain requirements, and formatting commands.
+## Try it
 
-Assertion-only IR verification is disabled during normal compilation. Run with `LAMINAR_VERIFY_IR=1` to enable compiler assertions while debugging. Bun tests enable verification automatically, including compiler subprocesses.
+You need [Bun](https://bun.sh); CI uses 1.4.5. Laminar currently runs from a checkout.
+
+```sh
+git clone https://github.com/jaredly/laminar.git
+cd laminar
+bun install
+```
+
+Save the program above as `main.lm`, then check it, run it, and run its test:
+
+```sh
+bun run laminar check main.lm
+bun run laminar run main.lm --target reference
+bun run laminar test main.lm
+```
+
+`reference` is an interpreter that needs no other tools. `--target ts` and `--target wasm` need nothing
+more either. The default target, `native`, needs `clang`, and `--target go` needs Go.
+
+**A program that runs may still have type errors.** `run`, `build`, `emit` and `test` report them, and then
+run everything that does not reach the invalid code. `check` is always strict, and so are the other
+commands with `--type-errors strict`.
+
+To use the browser playground, run `bun run web` and open the address it prints.
+
+## Where to go next
+
+- [Language guide](docs/language-guide.md): learn the language.
+- [Examples](examples/Readme.md): small programs, games, web servers and browser apps.
+- [Command-line reference](docs/cli.md): commands, targets and options.
+- [Hot reload and the REPL](docs/hot-reload.md): edit a program while it runs.
+- [Editor support](docs/language-server.md): a language server, with extensions for [VS Code](editors/vscode/README.md), [Zed](editors/zed/README.md) and [Vim](editors/vim/README.md).
+- [Platform author guide](docs/platform-author-guide.md): connect Laminar to your own host code.
+- [All documentation](docs/Readme.md).
+
+Backends do not all support every feature. For example, tasks run on the reference evaluator, TypeScript
+and Go, but not on C or WebAssembly. The [feature matrix](docs/backend-feature-matrix.md) has the details.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and formatting, and the
+[architecture guide](docs/architecture.md) for how the compiler is put together.
