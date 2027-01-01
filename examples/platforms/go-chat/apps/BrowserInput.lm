@@ -1,3 +1,4 @@
+// Turns a line typed in the browser client, such as `/join room`, into a `Command`.
 import ./Command
 
 type BrowserInput = []

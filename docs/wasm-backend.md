@@ -5,10 +5,10 @@ It needs no C compiler, assembler, WASI, or reference evaluator. The compiler
 and in-process runner can be bundled for a browser. `wasm` selects this backend.
 
 ```sh
-bun cli/laminar.ts run examples/method-calls.lm --target wasm
-bun cli/laminar.ts emit examples/method-calls.lm --target wasm -o example.wasm
-bun cli/laminar.ts build examples/method-calls.lm --target wasm -o example.wasm
-bun cli/laminar.ts emit examples/method-calls.lm --target wasm --concrete
+bun cli/laminar.ts run examples/language/method-calls.lm --target wasm
+bun cli/laminar.ts emit examples/language/method-calls.lm --target wasm -o example.wasm
+bun cli/laminar.ts build examples/language/method-calls.lm --target wasm -o example.wasm
+bun cli/laminar.ts emit examples/language/method-calls.lm --target wasm --concrete
 bun cli/laminar.ts run examples/pure/1-plain-fns.lm --pure --target wasm --platform examples/platforms/test-platform
 bun run test:wasm
 ```

@@ -1,13 +1,12 @@
+// 64-bit integers as `Int`. This is the one corpus application whose output differs by adapter,
+// by design: C reads every SQLite integer exactly, while on ts-node `Int` is a JavaScript number
+// and a value outside +/-(2^53 - 1) is a checked `Range` error that carries the exact digits.
+// Exact values cross every adapter as text (`types.lm` and `notes.lm`).
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
 import pf.Sql
 import pf.Stmt
-
-// 64-bit integers as `Int`. This is the one corpus application whose output differs by adapter,
-// by design: C reads every SQLite integer exactly, while on ts-node `Int` is a JavaScript number
-// and a value outside +/-(2^53 - 1) is a checked `Range` error that carries the exact digits.
-// Exact values cross every adapter as text (`types.lm` and `notes.lm`).
 
 fn readInt(mut ~s, i) {
     try { "${Stmt.columnInt(~s, i)}" } catch {

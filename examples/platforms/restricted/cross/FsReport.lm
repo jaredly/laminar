@@ -1,3 +1,4 @@
+// A library that reads and prints a file; it needs a platform with `Fs`.
 import pf.Console
 import pf.Fs
 

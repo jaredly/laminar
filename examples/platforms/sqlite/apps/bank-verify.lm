@@ -1,3 +1,4 @@
+// Reads back what `bank-abort.lm` left in a file database.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -5,8 +6,6 @@ import pf.Query
 import pf.Sql
 import pf.Stmt
 import pf.Value
-
-// Reads back what `bank-abort.lm` left in a file database.
 
 fn show(value) {
     match value {

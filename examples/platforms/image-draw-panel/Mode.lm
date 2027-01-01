@@ -1,3 +1,4 @@
+// The patterns the panel can draw.
 type Mode = [
     /// Checkerboard tiles.
     Blocks

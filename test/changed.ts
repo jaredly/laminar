@@ -151,7 +151,7 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
             corpus.forEach((p) => paths.add(p));
         } else if (/^test\/diagnostics\/.+\.(lm|txt)$/.test(path)) {
             diagnostics.forEach((p) => paths.add(p));
-        } else if (/^examples\/[^/]+\.lm$/.test(path)) {
+        } else if (/^examples\/(language|programs|servers)\/[^/]+\.lm$/.test(path)) {
             examples.forEach((p) => paths.add(p));
         } else if (/^lib\/.+\.lm$/.test(path)) {
             // The library modules: their own tests, and every state test that imports them.

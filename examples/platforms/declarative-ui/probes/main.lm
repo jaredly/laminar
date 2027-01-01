@@ -1,3 +1,5 @@
+// Probes of the scheduling behaviour the declarative UI relies on: jobs, cancellation and
+// change acknowledgement. Driven by test/platforms/declarative-ui-probes.test.ts.
 app { pf: platform "./platform" }
 
 alias Counter = {count: Int}

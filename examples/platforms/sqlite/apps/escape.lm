@@ -1,10 +1,9 @@
+// A checked error the application does not handle reaches the driver, which reports it on stderr,
+// closes the database and exits with status 65.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
 import pf.Sql
-
-// A checked error the application does not handle reaches the driver, which reports it on stderr,
-// closes the database and exits with status 65.
 
 main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(mut ~db) {

@@ -14,8 +14,8 @@ bun run typecheck                           # tsc --noEmit, then tsc -p tsconfig
 bun run format:check                        # CI formatting check; bun run format fixes it
 bun run web:build                           # build the playground into dist/web
 bun run laminar dev examples/platforms/tea-ui/apps/counter/main.lm   # browser page with hot reload on 127.0.0.1
-bun run laminar check examples/method-calls.lm
-bun run laminar run examples/method-calls.lm --target reference
+bun run laminar check examples/language/method-calls.lm
+bun run laminar run examples/language/method-calls.lm --target reference
 bun run laminar run examples/pure/1-plain-fns.lm --pure --target reference          # cells: shows each value
 bun test ./test/changed.test.ts -t 'top-level contributor'  # one Bun test by name
 ```

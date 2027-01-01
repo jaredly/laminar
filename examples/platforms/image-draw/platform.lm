@@ -1,3 +1,4 @@
+// The image-draw platform: an application takes a config with a schema and draws on a canvas.
 platform "local:image-draw"
 requires {
     type Config derives schema

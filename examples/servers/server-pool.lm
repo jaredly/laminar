@@ -1,5 +1,5 @@
 // a small concurrent web server with a fixed pool of workers, each serving one connection at a time.
-// run it with `bun cli/laminar.ts run examples/server-pool.lm --target go`, then try
+// run it with `bun cli/laminar.ts run examples/servers/server-pool.lm --target go`, then try
 //   curl localhost:8080/            curl localhost:8080/count
 //   curl localhost:8080/mandelbrot  curl localhost:8080/slow   (run more than eight at once)
 //
@@ -16,7 +16,7 @@
 //
 // The listener is still a plain number shared by every worker. Closing it at the end of a scope
 // would need it to be a lens too, which the workers could not then share; see docs/concurrency.md.
-app { pf: platform "./platforms/demo-net" }
+app { pf: platform "../platforms/demo-net" }
 import pf.Console
 import pf.Network
 import pf.Channel

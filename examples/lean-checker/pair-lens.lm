@@ -1,3 +1,4 @@
+// Writing through a lens into one half of a pair. PairLens.lean proves the other half is unchanged.
 fn first(mut ~(x, y): mut ~(Bool, Bool)) { ~x }
 
 fn replaceFirst(mut pair: (Bool, Bool), value: Bool): (Bool, Bool) {

@@ -1,12 +1,12 @@
 /*
- * A hand-written C version of examples/mandelbrot.lm, for comparing performance.
+ * A hand-written C version of examples/programs/mandelbrot.lm, for comparing performance.
  *
  * It writes the same file byte for byte: same header, same row padding, same colours.
  * The arithmetic is spelled with the same operations in the same order as the Laminar
  * program, because floating point results depend on it. Build and compare with
  *
- *   clang -O2 examples/mandelbrot-comparison.c -lm -o mandelbrot-c
- *   bun cli/laminar.ts emit examples/mandelbrot.lm --target native -o mandelbrot-laminar.c
+ *   clang -O2 examples/programs/mandelbrot-comparison.c -lm -o mandelbrot-c
+ *   bun cli/laminar.ts emit examples/programs/mandelbrot.lm --target native -o mandelbrot-laminar.c
  *   clang -O2 mandelbrot-laminar.c -lm -o mandelbrot-laminar
  *
  * and scale the image with -DWIDTH=1500 -DHEIGHT=1200 (the .lm file needs the same two

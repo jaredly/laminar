@@ -1,3 +1,4 @@
+// The stepper platform: the host holds an `Int` and calls `step` with a label.
 platform "local:stepper"
 requires {
     init :: () => Int

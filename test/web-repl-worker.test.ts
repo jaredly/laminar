@@ -240,8 +240,8 @@ it('loads a compile-only platform document and disables running and prompting', 
         createPreparer: inProcessChecker().createPreparer,
         createWorker: () => simulatedWorker(bundle).worker,
     });
-    const path = playgroundSourcePath('examples/server.lm');
-    const source = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+    const path = playgroundSourcePath('examples/servers/server.lm');
+    const source = readFileSync(new URL('../examples/servers/server.lm', import.meta.url), 'utf8');
     session.setDocumentPath(path);
     expect(await session.runDocument(source, { engine: 'ts' })).toEqual({
         kind: 'activated',
@@ -1640,9 +1640,15 @@ it('rejects a function-valued State on direct Wasm while reference and ts still 
 
 // The manual browser check: snake repaints while waiting for keys, and Stop releases the console.
 it('runs snake through key waits and stops it while suspended', async () => {
-    const snake = readFileSync(new URL('../examples/snake.lm', import.meta.url), 'utf8');
+    const snake = readFileSync(new URL('../examples/programs/snake.lm', import.meta.url), 'utf8');
     const { driver, workers } = await driverFor();
-    driver.startDocument(snake);
+    driver.startDocument(
+        snake,
+        undefined,
+        'reference',
+        undefined,
+        playgroundSourcePath('examples/programs/snake.lm'),
+    );
     await until(() => driver.getState().status === 'key', 'snake to wait for a key');
     // The board and score are visible while the key request is pending.
     expect(driver.getState().output).toContain('score: 0');
@@ -1652,7 +1658,13 @@ it('runs snake through key waits and stops it while suspended', async () => {
     expect(driver.getState().output).toContain('game over, score 0');
 
     // A later run stops while suspended at a key; the console is released.
-    driver.startDocument(snake);
+    driver.startDocument(
+        snake,
+        undefined,
+        'reference',
+        undefined,
+        playgroundSourcePath('examples/programs/snake.lm'),
+    );
     await until(() => driver.getState().status === 'key', 'snake to wait for a key');
     driver.stop();
     expect(driver.getState().status).toBe('idle');
@@ -1960,8 +1972,9 @@ fn main() {
 });
 
 it('runs snake from the prompt after a document Run', async () => {
-    const snake = readFileSync(new URL('../examples/snake.lm', import.meta.url), 'utf8');
+    const snake = readFileSync(new URL('../examples/programs/snake.lm', import.meta.url), 'utf8');
     const { session } = await sessionFor();
+    session.setDocumentPath(playgroundSourcePath('examples/programs/snake.lm'));
     expect(await session.runDocument(snake)).toEqual({ kind: 'activated', entry: true });
     await until(() => session.getState().status === 'key', 'the document to wait for a key');
     expect(session.getState().output).toContain('score: 0');
@@ -2493,10 +2506,19 @@ it('marks automatic runs so the panel can avoid stealing focus', async () => {
 
 it('runs TS documents in the worker and reports the completed bitmap', async () => {
     const { driver, workers } = await driverFor();
-    const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
+    const source = readFileSync(
+        new URL('../examples/programs/mandelbrot.lm', import.meta.url),
+        'utf8',
+    )
         .replace('fn width() { 2050 }', 'fn width() { 20 }')
         .replace('fn height() { 2020 }', 'fn height() { 12 }');
-    driver.startDocument(source, undefined, 'ts');
+    driver.startDocument(
+        source,
+        undefined,
+        'ts',
+        undefined,
+        playgroundSourcePath('examples/programs/mandelbrot.lm'),
+    );
     await until(() => driver.getState().status === 'idle');
     expect(workers[0].requests[0]).toMatchObject({ kind: 'document', engine: 'ts' });
     expect(driver.getState().output).toBe('wrote mandelbrot.bmp, 20 x 12\n');

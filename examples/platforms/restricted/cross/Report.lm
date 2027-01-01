@@ -1,3 +1,4 @@
+// A library written against no platform: the caller supplies the output function.
 type Report = {}
 impl Report {
     // The sink is the caller's: effects and errors are whatever the sink has.

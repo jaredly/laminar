@@ -1,3 +1,5 @@
+// Lenses into a list: `replace` overwrites a matching element in place, and `find` returns an
+// optional lens to one, which the caller can write through.
 
 // type Option(a) {
 //     Some(a)

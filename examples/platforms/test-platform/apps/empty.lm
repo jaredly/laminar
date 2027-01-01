@@ -1,2 +1,3 @@
+// An application that does nothing.
 app { pf: platform "../" }
 fn main() { () }

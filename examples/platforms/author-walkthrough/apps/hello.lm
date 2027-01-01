@@ -1,3 +1,4 @@
+// Walkthrough step 0: the smallest application, which prints one line.
 app { pf: platform "../step0" }
 import pf.Console
 

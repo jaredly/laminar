@@ -1,6 +1,6 @@
 // a small concurrent web server: every connection is served by its own task, and at most
 // eight are open at once.
-// run it with `bun cli/laminar.ts run examples/server-bounded.lm --target go`, then try
+// run it with `bun cli/laminar.ts run examples/servers/server-bounded.lm --target go`, then try
 //   curl localhost:8080/            curl localhost:8080/count
 //   curl localhost:8080/mandelbrot  curl localhost:8080/slow   (run more than eight at once)
 //
@@ -24,7 +24,7 @@
 // The slots are a convention, not something the language checks: a task that did not send
 // its slot back would leave the server with one fewer.
 
-app { pf: platform "./platforms/demo-net" }
+app { pf: platform "../platforms/demo-net" }
 import pf.Console
 import pf.Network
 import pf.Channel

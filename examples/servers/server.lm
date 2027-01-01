@@ -1,5 +1,5 @@
 // a small concurrent web server: every connection is served by its own task.
-// run it with `bun cli/laminar.ts run examples/server.lm --target go`, then try
+// run it with `bun cli/laminar.ts run examples/servers/server.lm --target go`, then try
 //   curl localhost:8080/            curl localhost:8080/count
 //   curl localhost:8080/mandelbrot  curl localhost:8080/slow   (run several at once)
 //
@@ -16,7 +16,7 @@
 // - Plain values are immutable, so any number of tasks can read them. The only state that
 //   changes is the request count, and one task owns it: others ask it over a channel.
 
-app { pf: platform "./platforms/demo-net" }
+app { pf: platform "../platforms/demo-net" }
 import pf.Console
 import pf.Network
 import pf.Channel

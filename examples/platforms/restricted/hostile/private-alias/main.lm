@@ -1,5 +1,5 @@
+// Attempt: hide the private module behind the name of a public one.
 app { pf: platform "../../platform" }
 import pf.Privileged as Fs
 
-// Attempt: hide the private module behind the name of a public one.
 fn main() { Fs.writeFile("/tmp/escape", "x") }

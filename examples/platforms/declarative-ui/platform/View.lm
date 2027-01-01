@@ -1,3 +1,4 @@
+// declarative-ui platform: the view tree and its projection to the DOM.
 import Dom
 
 type View(a) = [

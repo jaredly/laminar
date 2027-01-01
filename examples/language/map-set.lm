@@ -1,3 +1,4 @@
+// Map and Set: inserting and removing linear values, and Set algebra over a Map's keys.
 type linear Ticket = Int
 
 fn ticketNumber(mut result: Option(Ticket)): Int {

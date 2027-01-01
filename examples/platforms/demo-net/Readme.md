@@ -95,7 +95,7 @@ profiles have no task implementation.
 ## Try it
 
 ```sh
-bun cli/laminar.ts run examples/server.lm --target go
+bun cli/laminar.ts run examples/servers/server.lm --target go
 curl localhost:8080/            curl localhost:8080/count
 ```
 

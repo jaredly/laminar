@@ -239,8 +239,8 @@ Methodology:
   occurrence (valid inputs) or an identifier in the damaged buffer (malformed input); p95 is the
   nearest-rank 95th percentile. Each request travels over stdio and includes the server's two
   event-loop yields.
-- Inputs: small = `examples/records.lm` copied to an isolated directory (12 lines, 145 bytes);
-  large = `examples/flow.lm` (568 lines, 12,440 bytes); generated = 400 definitions (1,598 lines,
+- Inputs: small = `examples/language/records.lm` copied to an isolated directory (12 lines, 145 bytes);
+  large = `examples/language/flow.lm` (568 lines, 12,440 bytes); generated = 400 definitions (1,598 lines,
   18,446 bytes); malformed = 300 damaged blocks (901 lines, 23,260 bytes). Hover/definition at the
   generated file's `f398` call, `flow.lm`'s `inc(~x)` call, and `records.lm`'s `main()` call.
 - Blocking is the synchronous wall time of a fresh full `analyzeFileDocument` call on each input
@@ -301,7 +301,7 @@ Comparison with the plan's proposed goals and notable observations:
   numbers identify the long checks where that would matter.
 - **Surprising application-discovery cost:** opening a document without an `app` header searches
   ancestor directories for a sibling application that loads it, analyzing candidate `.lm` files.
-  In `examples/` with eleven application files, opening the small `examples/records.lm` directly
+  In `examples/` with eleven application files, opening the small `examples/language/records.lm` directly
   took about 700 ms for every fresh analysis versus about 4–20 ms for the same file copied to an
   isolated directory (the small input above). This was an observed measurement, not changed in
   phase 4; a real editor opening standalone examples beside many app files will pay that scan

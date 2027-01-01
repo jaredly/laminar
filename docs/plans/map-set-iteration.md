@@ -196,7 +196,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 
 - Language guide (`for` loops, walkers and maps, with the tables above and the order caveat),
   cheatsheet, `builtin-docs.ts`, backend feature matrix.
-- Rewrite the `Set` algebra in `set-library.ts` and `examples/map-set.lm` to use loops where they now
+- Rewrite the `Set` algebra in `set-library.ts` and `examples/language/map-set.lm` to use loops where they now
   copy a list first.
 - Run `test/docs-links.test.ts` and the documentation examples test, mark this plan complete, move it
   to `docs/done/`, and close the task.

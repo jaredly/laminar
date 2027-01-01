@@ -9,11 +9,14 @@ import { inspectSource } from '../web/inspect.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const source = readFileSync(new URL('../examples/method-calls.lm', import.meta.url), 'utf8');
+const source = readFileSync(
+    new URL('../examples/language/method-calls.lm', import.meta.url),
+    'utf8',
+);
 
 it('browser catalog checks and emits receiver calls without a module loader', () => {
-    const catalog = createExampleCatalog({ '../examples/method-calls.lm': source }, {});
-    const sample = catalog['examples/method-calls.lm']!;
+    const catalog = createExampleCatalog({ '../examples/language/method-calls.lm': source }, {});
+    const sample = catalog['examples/language/method-calls.lm']!;
     let output = '';
     const { program } = checkPlaygroundSource(sample.source);
     expect(executeTypedProgram(program, { stdout: (chunk) => (output += chunk) })).toBe(0);

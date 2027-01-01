@@ -1,8 +1,8 @@
+// The error is not caught here, so it reaches the driver, which maps it to an exit code.
 app { pf: platform "../step2" }
 import pf.Console
 import pf.Env
 
-// The error is not caught here, so it reaches the driver, which maps it to an exit code.
 fn main() {
     Console.line("before")
     Console.line(Env.get("WALKTHROUGH_MISSING"))

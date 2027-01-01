@@ -1,4 +1,6 @@
-app { pf: platform "./platforms/demo-io" }
+// A tour of lenses and the rest of the core language, written as `test` declarations. Translated
+// from flow.fl.
+app { pf: platform "../platforms/demo-io" }
 import pf.Console
 
 /**

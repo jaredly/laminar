@@ -45,6 +45,6 @@ the [bundled launcher](../../docs/language-server.md#bundled-node-server) with `
 Set `settings` or `initialization_options` under `lsp.laminar` for
 [server options](../../docs/language-server.md#settings).
 
-Open a Laminar file such as `examples/records.lm` to check syntax highlighting and hover over a
+Open a Laminar file such as `examples/language/records.lm` to check syntax highlighting and hover over a
 function to check the server. The extension also provides file and inline test tasks when the
 `laminar` CLI is on the task shell's `PATH`. Inline tests use the CLI's substring filter.

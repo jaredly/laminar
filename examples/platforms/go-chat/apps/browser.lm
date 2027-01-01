@@ -1,3 +1,4 @@
+// The chat's browser client: logs in, sends what is typed and prints the server's events.
 app { pf: platform "../client/platform" }
 import pf.Clock
 import pf.Json

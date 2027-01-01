@@ -1,5 +1,5 @@
+// Attempt: a library recovers ambient output through an old builtin name.
 app { pf: platform "../../platform" }
 import ./Lib
 
-// Attempt: a library recovers ambient output through an old builtin name.
 fn main() { Lib.shout("x") }

@@ -1,3 +1,4 @@
+// Walkthrough step 2: the driver, now also granting environment reads.
 import Console
 import Env
 import Random

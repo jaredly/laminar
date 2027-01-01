@@ -1,3 +1,5 @@
+// A first lens in pure mode: a function updates the caller's variable through `~x`.
+// Run with `bun run laminar run examples/pure/2-little-lens.lm --pure --target reference`.
 fn inc(~x) {
     x := x + 1
 }

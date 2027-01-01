@@ -1,3 +1,4 @@
+// Library for the `lib-private-import` attempt: imports the private module.
 import pf.Privileged
 
 type Lib = {}

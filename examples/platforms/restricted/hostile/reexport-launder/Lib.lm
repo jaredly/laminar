@@ -1,3 +1,4 @@
+// Library for the `reexport-launder` attempt: re-exports a platform operation under another name.
 import pf.Fs
 
 type Lib = {}

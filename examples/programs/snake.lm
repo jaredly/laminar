@@ -1,7 +1,7 @@
 // snake in the terminal: steer with w/a/s/d, quit with q.
-// run it with `bun cli/laminar.ts run examples/snake.lm --target native`.
+// run it with `bun cli/laminar.ts run examples/programs/snake.lm --target native`.
 // (the reference target reads keys without a timeout, so the snake only moves when you press one.)
-app { pf: platform "./platforms/demo-io" }
+app { pf: platform "../platforms/demo-io" }
 import pf.Console
 import pf.Random
 

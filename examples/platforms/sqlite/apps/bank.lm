@@ -1,3 +1,7 @@
+// Transfers between accounts inside `Db.transaction`. A `CHECK (balance >= 0)` failure rolls the
+// whole transfer back and surfaces as `Constraint`; nested transactions are savepoints, so an
+// inner failure the caller catches undoes only the inner work; a checked runtime error (division
+// by zero) rolls back like a throw.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -5,11 +9,6 @@ import pf.Query
 import pf.Sql
 import pf.Stmt
 import pf.Value
-
-// Transfers between accounts inside `Db.transaction`. A `CHECK (balance >= 0)` failure rolls the
-// whole transfer back and surfaces as `Constraint`; nested transactions are savepoints, so an
-// inner failure the caller catches undoes only the inner work; a checked runtime error (division
-// by zero) rolls back like a throw.
 
 fn describe(err) {
     match err {

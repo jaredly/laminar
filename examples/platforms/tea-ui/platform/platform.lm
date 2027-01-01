@@ -1,3 +1,4 @@
+// The tea-ui platform: an application supplies `Model`, `Msg`, `init`, `update` and `view`.
 platform "local:tea-ui"
 requires {
     type Model derives schema

@@ -1,3 +1,4 @@
+// Walkthrough step 0: runs the application and maps its errors to exit codes.
 import Console
 
 type Driver = {}

@@ -1,6 +1,6 @@
 // a small concurrent web server with eight long-running workers and one accept loop that
 // sends them the connections.
-// run it with `bun cli/laminar.ts run examples/server-workers.lm --target go`, then try
+// run it with `bun cli/laminar.ts run examples/servers/server-workers.lm --target go`, then try
 //   curl localhost:8080/            curl localhost:8080/count
 //   curl localhost:8080/mandelbrot  curl localhost:8080/slow   (run more than eight at once)
 //
@@ -28,7 +28,7 @@
 // server-bounded.lm limits connections with a task for each; server-pool.lm has workers that
 // each accept their own.
 
-app { pf: platform "./platforms/demo-net" }
+app { pf: platform "../platforms/demo-net" }
 import pf.Console
 import pf.Network
 import pf.Channel

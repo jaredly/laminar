@@ -1,3 +1,4 @@
+// The shared SQLite modules that the sqlite and sqlite-repl platforms compose.
 platform "local:sqlite-core"
 requires {
     main :: (mut ~Db) ={Db.Error, !Sql.Read, !Sql.Write, !Sql.Open}> ()

@@ -1,7 +1,7 @@
 // renders the Mandelbrot set to mandelbrot.bmp: 24 bits per pixel, uncompressed.
-// run it with `bun cli/laminar.ts run examples/mandelbrot.lm --target native`.
-// examples/mandelbrot-comparison.c writes the same file by hand, for comparing performance.
-app { pf: platform "./platforms/demo-io" }
+// run it with `bun cli/laminar.ts run examples/programs/mandelbrot.lm --target native`.
+// examples/programs/mandelbrot-comparison.c writes the same file by hand, for comparing performance.
+app { pf: platform "../platforms/demo-io" }
 import pf.Console
 import pf.File
 

@@ -1,11 +1,3 @@
-app { pf: platform "../platform" }
-import pf.Db
-import pf.Log
-import pf.Query
-import pf.Sql
-import pf.Stmt
-import pf.Value
-
 // The `repl` application plus `!trap`, which inserts a row into `t` and then evaluates a
 // deliberate type error. It only builds
 // with `--type-errors defer`: the error is a trap when reached, and no `try` catches it, so the
@@ -20,6 +12,13 @@ import pf.Value
 // is `ok` with the change count. Three requests starting with `!` are reserved: `!ping`,
 // `!changes` (the previous statement's count; a read with no error channel, so a stale handle
 // makes it an unexpected failure, not a checked error) and `!log` (a line for the host's log).
+app { pf: platform "../platform" }
+import pf.Db
+import pf.Log
+import pf.Query
+import pf.Sql
+import pf.Stmt
+import pf.Value
 
 fn show(value) {
     match value {

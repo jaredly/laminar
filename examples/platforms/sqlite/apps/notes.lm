@@ -1,3 +1,5 @@
+// A notes store: a migration, parameterized writes and reads, Unicode text, NULLs, a blob and
+// 64-bit extremes (carried as text, the one transport every adapter shares).
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -5,9 +7,6 @@ import pf.Query
 import pf.Sql
 import pf.Stmt
 import pf.Value
-
-// A notes store: a migration, parameterized writes and reads, Unicode text, NULLs, a blob and
-// 64-bit extremes (carried as text, the one transport every adapter shares).
 
 fn show(value) {
     match value {

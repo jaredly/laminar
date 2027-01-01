@@ -1,3 +1,4 @@
+// The go-http platform: an application supplies one request handler.
 platform "local:go-http"
 requires {
     handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response

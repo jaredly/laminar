@@ -191,7 +191,8 @@ describe('the browser backing', () => {
 
 describe('determinism', () => {
     const catalog = pickerCatalog();
-    const some = (id: string) => ['hello', 'examples/snake.lm', 'benchmarks/crc32.lm'].includes(id);
+    const some = (id: string) =>
+        ['hello', 'examples/programs/snake.lm', 'benchmarks/crc32.lm'].includes(id);
 
     it('groups the same items the same way when checks run again in one process', () => {
         // The bytes of an item embed numbers from process-global counters (the effect sets of its
@@ -242,7 +243,7 @@ describe('determinism', () => {
             const index = JSON.parse(readFileSync(join(a, 'index.json'), 'utf8'));
             expect(Object.keys(index.examples).sort()).toEqual([
                 'benchmarks/crc32.lm',
-                'examples/snake.lm',
+                'examples/programs/snake.lm',
                 'hello',
             ]);
             expect(index.version).toBe(bundleVersion());

@@ -1,5 +1,5 @@
 // how to guess my number
-app { pf: platform "./platforms/demo-io" }
+app { pf: platform "../platforms/demo-io" }
 import pf.Console
 
 type Direction = [Higher, Lower]

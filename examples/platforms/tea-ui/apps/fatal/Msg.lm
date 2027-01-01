@@ -1,3 +1,4 @@
+// The messages of the `fatal` app.
 type Msg = [
     /// Add one.
     Increment

@@ -49,7 +49,7 @@ export function captureAggregate() {
                         testPlatformDirectory,
                         '--target',
                         target,
-                        ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),
+                        ...(target === 'ts' ? ['--runtime', '../../src/backends/ts/'] : []),
                     ];
                     const code = run(args);
                     if (run(args) !== code) throw Error(`Nondeterministic ${target} CLI: ${name}`);

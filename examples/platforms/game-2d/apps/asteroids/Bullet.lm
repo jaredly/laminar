@@ -1,3 +1,4 @@
+// A bullet, which flies a fixed distance.
 import pf.Draw
 import ./Space
 

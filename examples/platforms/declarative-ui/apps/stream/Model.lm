@@ -1,3 +1,4 @@
+// The streaming demo's state: counters and the sections on screen.
 import ./Section
 
 type Model = {count: Int, marks: Int, sections: List(Section)}

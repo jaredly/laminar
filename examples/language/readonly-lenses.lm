@@ -1,6 +1,6 @@
 // A state update and a read-only renderer. `step` changes the state in place through a writable
 // lens (`mut ~`); `draw` only reads, so it takes a read-only lens (`~`), which also accepts a
-// shared snapshot. Run it with `bun cli/laminar.ts run examples/readonly-lenses.lm --target reference`.
+// shared snapshot. Run it with `bun cli/laminar.ts run examples/language/readonly-lenses.lm --target reference`.
 app { host: platform "laminar:default" }
 
 fn step(mut ~state) {
