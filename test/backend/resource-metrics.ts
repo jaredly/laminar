@@ -26,7 +26,7 @@ export type ResourceMetrics = {
     /** References added to a block, and given up, the last one included. */
     retains: number;
     releases: number;
-    /** Bytes copied by string construction, vector growth, `array` and deep copies. */
+    /** Bytes copied by string construction, vector and builder growth, `array` and deep copies. */
     copiedBytes: number;
     /** The blocks of constants, which are never freed, and the calls that leave them alone. */
     constants: { blocks: number; payloadBytes: number; retains: number; releases: number };

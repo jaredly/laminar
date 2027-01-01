@@ -10,7 +10,7 @@ export type NominalLayoutDefinition = {
     name: string;
     parameters: string[];
     /** Collection fields describe the types held in dynamically allocated storage. */
-    kind: 'record' | 'union' | 'vector' | 'map' | 'set';
+    kind: 'record' | 'union' | 'vector' | 'map' | 'set' | 'string_builder';
     fields: { name: string; type: SemanticType; indirect?: boolean }[];
 };
 export type ScatterVariant = { name: string; tuple: boolean; fields: SemanticType[] };
@@ -109,6 +109,13 @@ export const setLayoutDefinition: NominalLayoutDefinition = {
     kind: 'set',
     fields: [mapLayoutDefinition.fields[0]!],
 };
+/** The builtin `StringBuilder`: owned text that grows in place. Nothing typed is held in it. */
+export const stringBuilderLayoutDefinition: NominalLayoutDefinition = {
+    name: 'StringBuilder',
+    parameters: [],
+    kind: 'string_builder',
+    fields: [],
+};
 /** Registry identity ignores generic parameter spelling; field order is ABI relevant. */
 export function layoutDefinitionsKey(definitions: readonly NominalLayoutDefinition[]): string {
     const names = new Set<string>();
@@ -116,7 +123,7 @@ export function layoutDefinitionsKey(definitions: readonly NominalLayoutDefiniti
         if (
             names.has(d.name) ||
             !d.name ||
-            !['record', 'union', 'vector', 'map', 'set'].includes(d.kind) ||
+            !['record', 'union', 'vector', 'map', 'set', 'string_builder'].includes(d.kind) ||
             new Set(d.parameters).size !== d.parameters.length ||
             new Set(d.fields.map((f) => f.name)).size !== d.fields.length
         )
@@ -235,7 +242,13 @@ export function deriveNominalLayoutDefinitions(
             ...(mentionsNominal(payload) ? { indirect: true } : {}),
         });
     }
-    return [...unions.values(), vectorLayoutDefinition, mapLayoutDefinition, setLayoutDefinition];
+    return [
+        ...unions.values(),
+        vectorLayoutDefinition,
+        mapLayoutDefinition,
+        setLayoutDefinition,
+        stringBuilderLayoutDefinition,
+    ];
 }
 
 /** Definitions a set of types reaches, transitively through definition fields. */

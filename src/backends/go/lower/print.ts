@@ -30,6 +30,8 @@ export function print(low: GoLowering, expr: Expr, id: string, body: Statement[]
         body.push(go`if ${expr} { fmt.Print("true") } else { fmt.Print("false") }`);
     else if (l.kind === 'unit') body.push('fmt.Print("null")');
     else if (l.kind === 'string') body.push(go`${use('printString')}(${expr})`);
+    else if (l.kind === 'string_builder')
+        body.push(go`${use('printString')}(string(${dot(expr, 'text')}))`);
     else if (l.kind === 'vector') {
         // Nested vectors nest loops; each needs its own index.
         const i = `i${nextLoop()}`;

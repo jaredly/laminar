@@ -121,7 +121,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             fail('Physical layout key does not match its origin');
         if (
             !isScalarStorage(l.kind) &&
-            !['unit', 'record', 'union', 'vector', 'map', 'set'].includes(l.kind)
+            !['unit', 'record', 'union', 'vector', 'map', 'set', 'string_builder'].includes(l.kind)
         )
             fail('Unknown concrete storage kind');
         unique(l.fields, (f) => f.name, 'layout field');

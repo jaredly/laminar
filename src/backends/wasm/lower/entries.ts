@@ -8,7 +8,7 @@ import {
 import { add, drop, global, globalSet, op, ret, store, trap } from '../runtime.ts';
 import { call, func, get, i32, iff, ins, type Instruction as I } from '../syntax.ts';
 import { Builder } from './builder.ts';
-import { type WasmLowering, layout, unsupported } from './module.ts';
+import { builderList, type WasmLowering, layout, unsupported } from './module.ts';
 import { disposer, printer } from './values.ts';
 import {
     bridgeFrame,
@@ -192,9 +192,15 @@ function addMain(low: WasmLowering, base: I): void {
         if (options.dispatch) b.emit(iff(op('i32.eq', get('p0'), i32(n)), body));
         else body.forEach((one) => b.emit(one));
     }
-    main.body.unshift(globalSet('heap', base), globalSet('error', i32(0)));
+    main.body.unshift(...emptyArena(low, base), globalSet('error', i32(0)));
     main.body.push(globalSet('heap', base));
 }
+
+/** Gives back all that a run allocated. */
+const emptyArena = (low: WasmLowering, base: I): I[] => [
+    globalSet('heap', base),
+    ...(low.builders ? [globalSet(builderList, i32(0))] : []),
+];
 
 /**
  * The loader calls reset before it allocates the argument frame, and again after copying an
@@ -203,7 +209,7 @@ function addMain(low: WasmLowering, base: I): void {
 function addReset(low: WasmLowering, base: I): void {
     const reset = func('reset', 0, []);
     reset.body = [
-        globalSet('heap', base),
+        ...emptyArena(low, base),
         globalSet('error', i32(0)),
         globalSet('scratch_cursor', global('scratch_base')),
     ];

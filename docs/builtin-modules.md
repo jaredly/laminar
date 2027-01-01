@@ -12,6 +12,8 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 | `Map` | `empty`, `size`, `isEmpty`, `contains`, `get`, `getOr`, `insert`, `remove`, `clear`, `keys`, `values`, `entries`, `fromList` | none |
 | `Set` | `empty`, `size`, `isEmpty`, `contains`, `insert`, `remove`, `clear`, `toList`, `fromList`, `union`, `intersection`, `difference` | none |
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` | `charList` |
+| `String` | `toUtf8`, `fromUtf8` | none |
+| `StringBuilder` | `empty`, `append`, `take`, `byteCount` | none |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` | `charCode`, `charFromCode` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` | `toFloat`, `round`, `floor`, `ceil`, `trunc` |
 | `Float` | `fromInteger`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` | none |
@@ -158,6 +160,46 @@ definitions (`src/frontend/char-library.ts`, stable module identity `laminar:cha
 `Char.code`, with the same loader-free checking, tooltips and reachability pruning as the `List`
 library. All are also method calls where the owner is the first argument (`text.charCount()`,
 `text.split(",")`, `text.stripPrefix("pre-")`, `ch.isAsciiAlpha()`).
+
+### String builders and UTF-8 bytes
+
+`StringBuilder` is a builtin type: a mutable buffer that text is appended to. All of its members are natives.
+The reference evaluator, TypeScript, C, Go and direct Wasm have them and the two UTF-8 conversions;
+`linear`/`js` and Lean reject them. The runnable example is
+[`examples/language/string-builder.lm`](../examples/language/string-builder.lm).
+
+| Member | Type | Cost |
+| --- | --- | --- |
+| `StringBuilder.empty` | `() => mut StringBuilder` | allocates nothing |
+| `StringBuilder.append` | `(mut ~StringBuilder, a) => ()` where `Display(a)` | in proportion to the appended text, amortized |
+| `StringBuilder.take` | `(mut ~StringBuilder) => String` | at most one copy of the text |
+| `StringBuilder.byteCount` | `(~StringBuilder) => Int` | constant |
+| `String.toUtf8` | `(String) => mut Vector(U8)` | one copy |
+| `String.fromUtf8` | `(~Vector(U8)) => Result(String, {offset: Int})` | one copy |
+
+None of them throws a checked error.
+
+- `StringBuilder.append(~out, x)` adds exactly what `"${x}"` shows, so it takes strings, characters, numbers,
+  `Bool`, `()` and tuples of these. It consumes `x`. The value is evaluated before the builder is borrowed, so
+  `StringBuilder.append(~out, StringBuilder.byteCount(~out))` is right.
+- `StringBuilder.take(~out)` returns the text and leaves the builder empty, to use again. To read the text and keep
+  it, take from a copy made with `dup(~out)`.
+- A builder is an ordinary owned value. Reading it moves it, `dup` copies its text, and it can be dropped or be
+  a field or an element. It has no equality, hash, display, schema or host boundary form, and its capacity
+  cannot be seen or set.
+- Call the members by their qualified names. `out.append(x)` does not work, because a method call
+  does not borrow its receiver for a lens parameter.
+- `String.toUtf8(text)` gives the bytes as an ordinary `Vector(U8)`; there is no separate type for bytes.
+- `String.fromUtf8(~bytes)` is strict. Overlong forms, surrogates, values above U+10FFFF, stray continuation bytes
+  and truncated sequences give `Result.Err({offset})`, where `offset` is the index of the first byte of the first
+  ill-formed sequence. Nothing is replaced. A byte order mark and NUL are ordinary characters, and are kept.
+- The decoded string never shares storage with the vector. To decode a part, pass a slice:
+  `String.fromUtf8(~Vector.slice(start, end, ~bytes))`. Its `offset` counts from the start of the slice.
+
+`text = "${text}${piece}"` in a loop copies the whole text on every pass. A builder does not. The difference is
+measured in [`bench/string-builder/`](../bench/string-builder/README.md).
+
+### Globals and host services
 
 The previous global spellings have been removed. An unbound `size` suggests `Vector.size`;
 a user declaration or exposed source import named `size` works normally. `not false` remains

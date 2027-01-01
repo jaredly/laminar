@@ -5,10 +5,8 @@
 // the host and an invalid one is a 500. Bodies are bytes.
 //
 // The helpers below are ordinary Laminar code over those records (UTF-8 encoding and decoding,
-// header lookup, failure responses). UTF-8 decoding copies its accumulated string, which is fine
-// for the small bodies a handler shapes as text; a handler that moves large bodies passes the
-// bytes through untouched. Header lookup splits and strips prefixes with the built-in text
-// operations.
+// header lookup, failure responses). A handler that moves large bodies passes the bytes through
+// untouched. Header lookup splits and strips prefixes with the built-in text operations.
 type Http = []
 
 impl Http {
@@ -110,39 +108,9 @@ impl Http {
     // truncated sequences, values above U+10FFFF) are `BadRequest`.
     decode :: (mut ~Vector(U8)) ={Error}> String
     fn decode(mut ~bytes) {
-        try {
-            decodeFrom(0, ~bytes, "")
-        } catch {
-            _ -> throw BadRequest("body is not valid UTF-8")
-        }
-    }
-
-    fn byteAt(i: Int, mut ~bytes: mut ~Vector(U8)): Int { Int.fromInteger(dup(~bytes[i])) }
-
-    fn continuation(i: Int, mut ~bytes: mut ~Vector(U8)): Int {
-        let b = byteAt(i, ~bytes)
-        if b >= 128 && b < 192 { b - 128 } else { panic("not a continuation byte") }
-    }
-
-    fn decodeFrom(i: Int, mut ~bytes: mut ~Vector(U8), acc: String): String {
-        if i == Vector.size(~bytes) { acc } else {
-            let b0 = byteAt(i, ~bytes)
-            if b0 < 128 {
-                decodeFrom(i + 1, ~bytes, "${acc}${Char.fromCode(b0)}")
-            } else if b0 >= 194 && b0 < 224 {
-                let code = (b0 - 192) * 64 + continuation(i + 1, ~bytes)
-                decodeFrom(i + 2, ~bytes, "${acc}${Char.fromCode(code)}")
-            } else if b0 >= 224 && b0 < 240 {
-                let code = (b0 - 224) * 4096 + continuation(i + 1, ~bytes) * 64 + continuation(i + 2, ~bytes)
-                if code < 2048 { panic("overlong") } else {
-                    decodeFrom(i + 3, ~bytes, "${acc}${Char.fromCode(code)}")
-                }
-            } else if b0 >= 240 && b0 < 245 {
-                let code = (b0 - 240) * 262144 + continuation(i + 1, ~bytes) * 4096 + continuation(i + 2, ~bytes) * 64 + continuation(i + 3, ~bytes)
-                if code < 65536 { panic("overlong") } else {
-                    decodeFrom(i + 4, ~bytes, "${acc}${Char.fromCode(code)}")
-                }
-            } else { panic("not a leading byte") }
+        match String.fromUtf8(~bytes) {
+            Result.Ok(text) -> text
+            Result.Err(_) -> throw BadRequest("body is not valid UTF-8")
         }
     }
 

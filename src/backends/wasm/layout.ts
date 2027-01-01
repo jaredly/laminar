@@ -29,6 +29,8 @@ export const wasmHeaderBytes = 8;
 export const unionBox = { tag: 0, payload: 4, size: 8 } as const;
 export const vectorBox = { data: 0, length: 4, size: 8 } as const;
 export const stringBox = { bytes: 0, length: 4, size: 8 } as const;
+/** A `StringBuilder`: a buffer with room for `capacity` bytes, of which `length` are its text. */
+export const builderBox = { data: 0, length: 4, capacity: 8, size: 16 } as const;
 export const tableBox = { data: 0, capacity: 4, count: 8, size: 16 } as const;
 
 export type LayoutLookup = (id: string) => ConcreteLayout | undefined;
@@ -188,6 +190,16 @@ export function wasmLayout(
         return {
             kind: layout.kind,
             size: tableBox.size,
+            alignment: 8,
+            offsets,
+            fields: offsets.map((offset) => referenceField(layout.id, offset)),
+        };
+    }
+    if (layout.kind === 'string_builder') {
+        const offsets = [builderBox.data, builderBox.length, builderBox.capacity];
+        return {
+            kind: layout.kind,
+            size: builderBox.size,
             alignment: 8,
             offsets,
             fields: offsets.map((offset) => referenceField(layout.id, offset)),

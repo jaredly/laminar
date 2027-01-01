@@ -57,7 +57,8 @@ const int = con('Int'),
     float = con('Float'),
     char = con('Char'),
     bool = con('Bool'),
-    string = con('String');
+    string = con('String'),
+    builder = con('StringBuilder');
 const all = ['reference', 'c', 'go'] as const;
 /** An operator on two values of one numeric or ordered type; the result is that type, or `result`. */
 const operator = (
@@ -148,6 +149,9 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
 /** One receiver-first Map/Set contract, with the key always quantified first. */
 export const isHashCollectionNative = (name: string): boolean =>
     /^(map|set)(New|Size|Contains|Get|Insert|Remove|Clear|Keys|Values|Entries|ToList)$/.test(name);
+
+/** The natives of `StringBuilder`. */
+export const isStringBuilderNative = (name: string): boolean => name.startsWith('stringBuilder');
 
 const hashCollection = (
     name: string,
@@ -644,6 +648,63 @@ const importDefinitions: readonly RuntimeImport[] = [
             'The rest of a string after a prefix it starts with, in Some; None otherwise; an empty prefix gives the whole string',
     },
     {
+        name: 'stringToUtf8',
+        signature: () => fn([reads(string)], plain(con('Vector', con('U8')))),
+        arguments: ['owned'],
+        result: 'owned',
+        backends: all,
+        semantics: 'Consumes a string and gives a new vector of its UTF-8 bytes',
+    },
+    {
+        name: 'stringFromUtf8',
+        signature: () => {
+            const bytes = con('Vector', con('U8'));
+            const error = record([{ name: 'offset', type: int }]);
+            return fn([flow(bytes, bytes, FIXED, READ_LENS)], plain(con('Result', string, error)));
+        },
+        arguments: ['lens'],
+        result: 'owned',
+        backends: all,
+        semantics:
+            'Decodes the focused bytes, which are restored unchanged, as strict UTF-8: Ok with a new string, or Err with the index of the first byte of the first ill-formed sequence',
+    },
+    {
+        name: 'stringBuilderNew',
+        signature: () => fn([], plain(builder)),
+        arguments: [],
+        result: 'owned',
+        backends: ['reference', 'c', 'go'],
+        semantics: 'A new empty string builder, with no buffer yet',
+    },
+    {
+        name: 'stringBuilderAppend',
+        // The type parameters are whether the builder can be replaced, and then the value's type.
+        signature: (s) => fn([flow(builder, builder, s.fresh()), reads(s.fresh())], plain(tuple())),
+        arguments: ['lens', 'owned'],
+        result: 'owned',
+        bounds: [{ predicate: 'Display', parameter: 1 }],
+        backends: ['reference', 'c', 'go'],
+        semantics:
+            'Adds to the end of the focused builder the text that interpolating the consumed value gives',
+    },
+    {
+        name: 'stringBuilderTake',
+        signature: (s) => fn([flow(builder, builder, s.fresh())], plain(string)),
+        arguments: ['lens'],
+        result: 'owned',
+        backends: ['reference', 'c', 'go'],
+        semantics: 'Gives the text of the focused builder, which is left empty and may be reused',
+    },
+    {
+        name: 'stringBuilderByteCount',
+        signature: () => fn([flow(builder, builder, FIXED, READ_LENS)], plain(int)),
+        arguments: ['lens'],
+        result: 'owned',
+        backends: ['reference', 'c', 'go'],
+        semantics:
+            'The number of UTF-8 bytes in the focused builder, which is restored unchanged, without visiting them',
+    },
+    {
         name: 'getInput',
         signature: () => fn([reads(string)], plain(string)),
         arguments: ['owned'],
@@ -934,6 +995,12 @@ const tsImports = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringToUtf8',
+    'stringFromUtf8',
+    'stringBuilderNew',
+    'stringBuilderAppend',
+    'stringBuilderTake',
+    'stringBuilderByteCount',
     'print',
     'getInput',
 ]);
@@ -993,6 +1060,12 @@ const wasmImports = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringToUtf8',
+    'stringFromUtf8',
+    'stringBuilderNew',
+    'stringBuilderAppend',
+    'stringBuilderTake',
+    'stringBuilderByteCount',
     '[::]',
     '[:push:]',
     'array',

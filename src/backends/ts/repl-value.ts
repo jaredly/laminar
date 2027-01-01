@@ -2,7 +2,15 @@ import { OPENED, type SemanticType } from '@/src/frontend/elaborated.ts';
 import { UnsupportedReplValue } from '@/src/runtime-values.ts';
 import { scalarTypes } from '@/src/scalars.ts';
 import { nominalCase, type IRScheme } from '@/src/typed-ir/typed-ir.ts';
-import { Char, HashMap, HashSet, Vector, reportedMarker, type Tagged } from './runtime.ts';
+import {
+    Char,
+    HashMap,
+    HashSet,
+    StringBuilder,
+    Vector,
+    reportedMarker,
+    type Tagged,
+} from './runtime.ts';
 
 type ReplValue =
     | null
@@ -168,6 +176,9 @@ export function tsValueToReplValue(
                     case 'Set':
                         if (value instanceof HashSet)
                             return Array.from(value.table, ({ key }) => decode(key, args[0]));
+                        break;
+                    case 'StringBuilder':
+                        if (value instanceof StringBuilder) return value.text;
                         break;
                     case 'Option':
                         if (tagged(value)) {

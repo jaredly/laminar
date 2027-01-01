@@ -1,0 +1,187 @@
+# Make `laminar check` fast
+
+Goal: a cold `bun laminar check examples/platforms/game-2d/apps/asteroids.lm` (about 1,400 lines
+with its modules) finishes in **under 5 seconds**. "Cold" means an empty item cache.
+
+## What was measured
+
+At `13300269`, Bun 1.5.0, Windows 10. Timings on this machine are noisy (cold runs ranged from
+12 to 19 seconds), so use them as relative sizes.
+
+| Run | Wall time |
+| --- | --- |
+| asteroids, cold | about 12s (the report that started this plan: 14s) |
+| asteroids, warm (498 hits, 0 misses) | 9 to 10s |
+| `apps/empty.lm` (28 lines), cold | 5.5s |
+| `apps/empty.lm`, warm | 4.7s |
+
+The time is mostly not type inference of the application. A 28-line app takes about as long as the
+whole budget, and a fully cached check saves only 2 to 3 seconds.
+
+Where a cold asteroids check goes, from `bun --cpu-prof` (10.3s sampled):
+
+| Cost | Seconds | Cached between runs? |
+| --- | --- | --- |
+| Checking the bundled libraries (`bundledMembers`, mostly `laminar:number`) | 2.0 | no |
+| `verifyTypedProgram` on the lowered program (`src/platform/prepare.ts`) | 1.7 | no (`verified` is in memory only) |
+| Inference of the app and platform modules | 1.6 | yes |
+| Lowering, including constant evaluation (`lowerCheckedProgram`) | 1.0 | no |
+| Encoding and writing 166 item cache entries (18 MB) | 0.8 | — |
+| Loading and parsing modules (`loadModuleGraph`) | 0.8 | no |
+| `Checker` construction, imports, item graph | 0.8 | no |
+| `canonicalElaboration` | 0.3 | yes |
+| Everything else (startup, requirement checks, boundary bindings) | 1.3 | no |
+
+Across these, `freezeTree` and `structuredClone` cost about 1.0s in total.
+
+Two causes explain most of it:
+
+1. **`check` does most of a build.** `checkApplication` → `checkProject` → `preparePlatformProject`
+   type checks, then lowers, evaluates constants, derives the boundary and runs the independent IR
+   verifier. The verifier reports only compiler bugs (`invalid-ir`), never a user's error.
+2. **The bundled libraries are checked from source in every process.**
+
+Decoding an already checked copy of the bundled libraries (definitions, bindings and imports,
+encoded with `src/cache/item-codec.ts`) took **125ms**, against 2 to 3 seconds to check them.
+
+## Design decisions
+
+- **IR verification is off by default everywhere**, in every command and API, and on only with
+  `LAMINAR_VERIFY_IR=1` (which Bun tests set). Most call sites already do this. Two do not:
+  `src/platform/prepare.ts`, which is the 1.7s above and runs for `check`, `build`, `run` and
+  `emit`, and `compileLinearDefinition` in `src/compiler-core.ts` (the Lean path). `check` still
+  lowers and evaluates constants, because those can report errors in user code.
+- **The checked bundled libraries are a generated file in the repository**, like
+  `laminar-parser.ts`. A cache written on first use would avoid the repository churn, but then
+  every cold check (the case this plan is about) and every fresh clone would still pay 2 seconds.
+  The browser playground gains from the checked-in file too. The cost is a large generated file
+  (about 5 MB before phase 3) that changes whenever checker output changes.
+- **No fallback to checking from source when the snapshot is stale.** A test fails if it is stale,
+  and a command regenerates it. Two paths that should agree are a way to hide bugs.
+- **Field paths carry their record types.** Record erasure reads each field's position from the IR
+  instead of running the verifier to recompute it (phase 7). The clean design is preferred over a
+  second flow-tracking pass that would have to agree with the verifier.
+- **Freezing and cloning are assertions.** They run under `LAMINAR_VERIFY_IR`, not in normal runs.
+- **No daemon or server.** A resident process would hide the cold cost, not remove it.
+
+## Expected result
+
+Estimates from the profile, not measurements, except where noted.
+
+| Phase | Saves (cold) |
+| --- | --- |
+| 1. IR verification off by default | 1.7s (measured about 2s, noisy) |
+| 2. Bundled snapshot | 1.8s |
+| 3. Smaller item encoding | 0.4s |
+| 4. Module loading | 0.3s |
+| 5. Freeze and clone gating | 0.6s |
+
+Phases 1 to 5 should bring the cold check from about 12s to about **7s** here, and `empty.lm` to
+under 2.5s. **That does not meet the 5 second goal.** Phase 6 is what has to close the gap, and how
+is not yet known.
+
+## Phase 0: benchmark (simple)
+
+Add `scripts/bench-check.ts` and a `bench:check` script. It runs the CLI `check` on
+`apps/asteroids.lm` and `apps/empty.lm` in a child process, cold (`LAMINAR_CACHE` pointed at a new
+temporary directory) and warm, five times each, and prints the median and the spread. Record the
+numbers here as the baseline.
+
+## Phase 1: verify IR only under `LAMINAR_VERIFY_IR` (simple)
+
+- Guard the `verifyTypedProgram` call in `preparePlatformProject` and the `verifyLinearProgram`
+  call in `compileLinearDefinition` with `verifyIR`. Remove the comment saying assembly relies on
+  the first one.
+- Remove `VerifiedUnits` (`src/typed-ir/verified-units.ts`, `session.verified` and its test). It
+  remembers verified units across edits only to make that unconditional call affordable.
+- Leave the `verifyTypedProgram` call in `src/lowering/erase-records.ts` for now. It is not an
+  assertion: it finds each field's position during specialization, and `check` does not reach it.
+  Phase 7 removes it.
+
+## Phase 2: snapshot the bundled libraries (complex)
+
+- Add a generator (`bun run bundled-members`) that runs `checkLibrary` for the six libraries and
+  writes their bindings, imports and canonical elaborations with the item codec to a generated
+  module under `src/frontend/`.
+- `bundledMembers()` decodes it. Decode definitions on first use, as `decodeItem` does, so a program
+  pays only for what it names.
+- The generator must not import the snapshot it writes (it has to run from an empty or stale one).
+- Check that restored schemes behave like fresh ones: variable and effect ids in a decoded scheme
+  must not collide with ids the process allocates. The item cache already restores schemes, so reuse
+  its restore path rather than writing a second one.
+- Add a test that regenerates in memory and compares byte for byte. This needs deterministic
+  output: if encoding depends on process-global counters, renumber them in the generator.
+- Mark the file `linguist-generated` in `.gitattributes`, exclude it from formatting, and document
+  the command in CLAUDE.md next to `laminar-parser`.
+
+## Phase 3: smaller item encoding (complex)
+
+Entries average about 110 KB, and the largest is 1.2 MB, largely because long URL-encoded source
+paths are repeated inside each one. A warm check spends 0.6s restoring and a cold one 0.8s storing.
+
+- Add a string table to `item-codec.ts`, bump `ITEM_CODEC_VERSION`, and regenerate the snapshot.
+- Measure encode, decode, and entry size before and after. Keep it only if the time improves.
+- The first write of a process lists and stats the whole store to decide on eviction (`#trim`),
+  which costs more as the store grows (here 5,000 entries, 470 MB). Smaller entries help; if it
+  still shows in a profile, keep a size index.
+
+## Phase 4: module loading (simple)
+
+- `createFilesystemModuleHost` reads every parent directory of every import to verify letter case.
+  Remember directory listings for the length of one compilation. The dev server and language server
+  must still see new files, so the memo belongs to a compile, not to the host object's lifetime.
+- Confirm each distinct source text is parsed once per check (`usesDefaultPlatform`,
+  `headerItems`, `resolveRuntimeServices` and the module graph should share the session's
+  `ParseMemo`), and fix any that bypass it.
+
+## Phase 5: freeze and clone only under verification (complex)
+
+- Make the frozen-DTO assertions (`ElaborationBuilder.finish`, `Checker.publish` and `install`,
+  `canonicalElaboration`, `runTypedProgram`'s `structuredClone` + `freezeTree`) conditional on
+  `verifyIR`.
+- First check that nothing relies on them for behavior: `Object.isFrozen` tests, and places where
+  a shared object is mutated after a clone that would be removed. Each removed clone needs an
+  argument that the value is not mutated; keep the clone if there is none.
+
+## Phase 6: reach 5 seconds (complex)
+
+Re-profile after phases 1 to 5 and write down what is left before choosing. Candidates, in the
+order to examine them:
+
+- **Duplicate checking within one run.** A cold `empty.lm` check reports 104 item cache hits, so the
+  same groups are visited several times (provisional then validated service bindings, and the
+  requirement probe). Each visit rebuilds `Checker`, its imports and the item graph.
+- **Lowering (1.0s).** `check` needs it only for the errors it can raise. Find which those are; it
+  may be enough to lower constants and the definitions they reach, plus what method evidence needs.
+- **Type operations.** `free`, `mapType` and printing types in `src/frontend/types.ts` are over a
+  second of self time on a cold check.
+- **Caching across runs** what is still recomputed on a warm check: parsed modules and lowered
+  units. This helps warm checks only, so it does not count toward the goal.
+
+Done when `bench:check` shows a cold asteroids median under 5s on the machine that reported 14s, or
+this plan records why not and what it would take.
+
+## Phase 7: field positions without the verifier (complex)
+
+`eraseRecordForms` turns field names into positions. Laminar is flow typed, so a place can hold
+records with different fields at different points, and today erasure runs `verifyTypedProgram` with
+an `observe` callback to follow that. It took about 0.4s of a roughly 9s native `emit` of asteroids
+(one profiled run). This phase does not count toward the `check` goal.
+
+- Give the IR its own step type: a position, `UNWRAP`, or a field name together with the type of the
+  record it is a field of. The type is on the step, not beside the path, so that a pass which copies,
+  slices or joins paths cannot leave it behind. `UNWRAP` needs no type: it is always position 0.
+  The elaboration's `Step` does not change.
+- Lowering (`src/typed-ir/lower-typed.ts`) fills the types in. **Confirm first** that it knows the
+  record's type at every point where it builds a named step, including cleanups, loans, lens
+  parameters and the paths it joins. If the elaboration does not record enough, add it there.
+- Specialization must substitute type variables and row variables inside steps. Its rewrites that
+  visit only known keys need to learn about this one.
+- Path comparisons (`pathKey`, prefix and overlap tests, direct `step !== other[i]` comparisons)
+  compare field names only.
+- `eraseRecordForms` computes a position from the step's record type. Remove the `observe` option
+  from the verifier.
+- The verifier checks each step's type against the type it tracks, so tests catch a pass that gets
+  one wrong. With `LAMINAR_VERIFY_IR` off, nothing does.
+- Lowering also runs during `check`, so compare `bench:check` before and after.
+

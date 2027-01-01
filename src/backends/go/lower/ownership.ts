@@ -19,6 +19,8 @@ export function duplicate(low: GoLowering, expr: Expr, id: string): Expr {
     const shared = low.reference ? { shared: true as const } : {};
     const l = layout(id);
     if (l.kind === 'map' || l.kind === 'set') return copyTable(low, id, expr);
+    if (l.kind === 'string_builder')
+        return go`${type(id)}{text: append([]byte(nil), ${dot(expr, 'text')}...)}`;
     if (l.kind === 'vector')
         return go`${vectorHelper('dup', id, (name) => ({
             signature: goText`func ${name}(value ${type(id)}) ${type(id)}`,

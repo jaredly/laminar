@@ -2,7 +2,7 @@ import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
-import { stringType, type StringRuntime } from '../strings.ts';
+import { builderMember, stringType, type StringRuntime } from '../strings.ts';
 import { cText } from './code.ts';
 import { counterDeclaration } from './counters.ts';
 import { unsupported } from './layouts.ts';
@@ -67,7 +67,11 @@ export function declareTypes(low: CLowering, strings: StringRuntime | undefined)
     if (strings)
         low.registry.declarations.push(
             '#include <string.h>',
-            ...(layouts.some((l) => l.kind === 'string') ? [strings.string] : []),
+            // The runtime needs the type even if the program has only string builders.
+            ...(layouts.some((l) => l.kind === 'string') ||
+            !low.layouts.program.layouts.some((l) => l.kind === 'string')
+                ? [strings.string]
+                : []),
             ...strings.types,
         );
     if (low.published) low.registry.declarations.push(...publishedAliases(low.published));
@@ -135,6 +139,8 @@ function declareLayout(low: CLowering, l: ConcreteLayout): void {
             type(l.id),
             cText`struct ${type(l.id)} { ${type(element(l.id))} *elements; size_t length; size_t capacity; };`,
         );
+    } else if (l.kind === 'string_builder') {
+        declareType(type(l.id), cText`struct ${type(l.id)} { ${builderMember} };`);
     } else if (isTable(l.kind)) {
         declareType(
             type(l.id),

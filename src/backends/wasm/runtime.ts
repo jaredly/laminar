@@ -295,6 +295,87 @@ function listStep(): WasmFunction {
     return fn;
 }
 
+/**
+ * `utf8_invalid_at(bytes, length)`: the index of the first byte of the first ill-formed UTF-8
+ * sequence, or -1. It agrees with `decodeUtf8` in `src/scalars.ts`.
+ */
+function utf8InvalidAt(): WasmFunction {
+    const fn = func('utf8_invalid_at', 2);
+    fn.locals = ['i', 'end', 'first', 'next', 'low', 'high'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
+    const i = get('i'),
+        first = get('first');
+    const byte = (index: I): I => ins('i32.load8_u', [add(get('p0'), index)]);
+    /** Narrows the second byte after the one lead byte that would allow too much. */
+    const narrow = (lead: number, bound: string, value: number): I =>
+        iff(op('i32.eq', first, i32(lead)), [set(bound, i32(value))]);
+    fn.body = [
+        {
+            op: 'loop',
+            immediate: 'sequence',
+            args: [],
+            then: [
+                iff(op('i32.ge_u', i, get('p1')), [ret(i32(-1))]),
+                set('first', byte(i)),
+                iff(op('i32.lt_u', first, i32(0x80)), [
+                    set('i', add(i, i32(1))),
+                    ins('br', [], 'sequence'),
+                ]),
+                iff(
+                    op(
+                        'i32.or',
+                        op('i32.lt_u', first, i32(0xc2)),
+                        op('i32.gt_u', first, i32(0xf4)),
+                    ),
+                    [ret(i)],
+                ),
+                // `end` is past the sequence. The range of the second byte is what excludes
+                // overlong forms, surrogates and values above U+10FFFF.
+                set(
+                    'end',
+                    add(
+                        add(i, i32(2)),
+                        add(op('i32.ge_u', first, i32(0xe0)), op('i32.ge_u', first, i32(0xf0))),
+                    ),
+                ),
+                iff(op('i32.gt_u', get('end'), get('p1')), [ret(i)]),
+                set('low', i32(0x80)),
+                set('high', i32(0xbf)),
+                narrow(0xe0, 'low', 0xa0),
+                narrow(0xed, 'high', 0x9f),
+                narrow(0xf0, 'low', 0x90),
+                narrow(0xf4, 'high', 0x8f),
+                set('next', add(i, i32(1))),
+                {
+                    op: 'loop',
+                    immediate: 'continuation',
+                    args: [],
+                    then: [
+                        iff(
+                            op(
+                                'i32.or',
+                                op('i32.lt_u', byte(get('next')), get('low')),
+                                op('i32.gt_u', byte(get('next')), get('high')),
+                            ),
+                            [ret(i)],
+                        ),
+                        set('low', i32(0x80)),
+                        set('high', i32(0xbf)),
+                        set('next', add(get('next'), i32(1))),
+                        ins('br_if', [op('i32.lt_u', get('next'), get('end'))], 'continuation'),
+                    ],
+                },
+                set('i', get('end')),
+                ins('br', [], 'sequence'),
+            ],
+        },
+        ins('unreachable'),
+    ];
+    return fn;
+}
+
 export function runtime(module: WasmModule): void {
     // Boundary modules reserve a reusable scratch region at the top of linear memory. The heap
     // grows up from the arena start and the scratch region sits at the top, moving up when the
@@ -671,6 +752,7 @@ export function runtime(module: WasmModule): void {
         },
         get('result'),
     ];
+    const invalidUtf8 = utf8InvalidAt();
     const union = func('make_union', 2);
     union.locals = [{ name: 'value', type: 'i32' }];
     union.body = [
@@ -698,6 +780,7 @@ export function runtime(module: WasmModule): void {
         slice,
         hasPrefix,
         find,
+        invalidUtf8,
         union,
         dispose,
     );

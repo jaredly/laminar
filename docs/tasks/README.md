@@ -79,7 +79,7 @@ It splits into six tasks:
 Beyond the [Map and Set plan](../done/map-and-set.md) and
 [growable vectors plan](../plans/growable-vectors.md):
 
-- [String builders and a Bytes type](string-builder-and-bytes.md): efficient mutable string
+- [String builders and a Bytes type](../done/tasks/string-builder-and-bytes.md) (done): efficient mutable string
   building and UTF-8 byte sequences; independent foundation for parsers, codecs and protocols.
 - [String access, slicing, and search](string-access-and-search.md): character/scalar and substring
   operations without allocating a `List(Char)`, with consistent Unicode behavior across targets.

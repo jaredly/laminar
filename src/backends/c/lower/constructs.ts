@@ -7,6 +7,7 @@ import { appendFunction, cBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
 import { literal } from './literals.ts';
+import type { CLowering } from './module.ts';
 import { drop, duplicate, shareValue } from './ownership.ts';
 import { through } from './projections.ts';
 import {
@@ -40,52 +41,51 @@ export function lowerString(f: FunctionState, i: Of<'string'>, body: Statement[]
     const head = cBytes(i.head);
     if (!i.parts.length) return { expr: cc`${use('string_new')}(${head.literal}, ${head.length})` };
     // Parts were evaluated in source order; appending consumes each one.
-    const builder = fresh(f);
-    cell(f, builder, 'string_builder', undefined, body);
-    appendText(f, builder, i.head, body);
+    const local = fresh(f);
+    cell(f, local, 'string_builder', undefined, body);
+    const builder = cc`&${local}`;
+    appendText(f.low, builder, i.head, body);
     for (const part of i.parts) {
         const { value: id, tail } = part;
-        appendValue(f, builder, f.outputLayouts.get(id)!, value(f, id), false, body);
-        appendText(f, builder, tail, body);
+        appendValue(f.low, builder, f.outputLayouts.get(id)!, value(f, id), false, body);
+        appendText(f.low, builder, tail, body);
     }
-    return { expr: cc`${use('builder_finish')}(&${builder})` };
+    return { expr: cc`${use('builder_finish')}(${builder})` };
 }
 
-function appendText(
-    { low }: FunctionState,
-    builder: string,
-    text: string,
-    body: Statement[],
-): void {
+function appendText(low: CLowering, builder: Expr, text: string, body: Statement[]): void {
     const { literal, length } = cBytes(text);
-    body.push(low.code.cc`${low.names.use('builder_bytes')}(&${builder}, ${literal}, ${length});`);
+    body.push(low.code.cc`${low.names.use('builder_bytes')}(${builder}, ${literal}, ${length});`);
 }
 
-/** Appends a value as text. A string inside a tuple is quoted. */
-function appendValue(
-    f: FunctionState,
-    builder: string,
+/**
+ * Appends a value as text to what `builder` points at, and consumes it. A string inside a tuple
+ * is quoted.
+ */
+export function appendValue(
+    low: CLowering,
+    builder: Expr,
     id: string,
     expr: Expr,
     nested: boolean,
     body: Statement[],
 ): void {
-    const { cc, dot } = f.low.code;
-    const l = f.low.layouts.layout(id);
+    const { cc, dot } = low.code;
+    const l = low.layouts.layout(id);
     if (l.kind === 'unit') {
         body.push(cc`(void)${expr};`);
-        appendText(f, builder, '()', body);
+        appendText(low, builder, '()', body);
     } else if (l.kind === 'record') {
-        appendText(f, builder, '(', body);
+        appendText(low, builder, '(', body);
         l.fields.forEach((field, i) => {
             if (field.kind !== 'value') return unsupported('Invalid tuple display layout');
-            if (i) appendText(f, builder, ', ', body);
-            appendValue(f, builder, field.layout, dot(expr, field.name), true, body);
+            if (i) appendText(low, builder, ', ', body);
+            appendValue(low, builder, field.layout, dot(expr, field.name), true, body);
         });
-        appendText(f, builder, ')', body);
+        appendText(low, builder, ')', body);
     } else {
         const append = nested && l.kind === 'string' ? 'builder_quoted' : appendFunction(l.kind);
-        body.push(cc`${f.low.names.use(append)}(&${builder}, ${expr});`);
+        body.push(cc`${low.names.use(append)}(${builder}, ${expr});`);
     }
 }
 

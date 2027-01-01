@@ -18,10 +18,11 @@ import { unsupported } from './layouts.ts';
 import { tableNative } from './maps.ts';
 import type { GoLowering } from './module.ts';
 import { failure, raises, recordPayload, type NativeFunction } from './native-failures.ts';
-import { simpleNative } from './natives.ts';
+import { simpleNative, stringFromUtf8 } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { appendText, render } from './render.ts';
 import { readLens } from './storage.ts';
+import { builderNative } from './string-builders.ts';
 import {
     chanRecv,
     chanSend,
@@ -205,6 +206,8 @@ function nativeResult(n: NativeFunction): Expr | undefined {
     const { go, zero } = low.code;
     const table = tableNative(n);
     if (table !== undefined) return table;
+    const builder = builderNative(n);
+    if (builder !== undefined) return builder;
     const simple = simpleNative(
         low,
         op,
@@ -229,6 +232,10 @@ function nativeResult(n: NativeFunction): Expr | undefined {
         }
         case 'size':
             return go`int64(len(${vectorArgument(n, 0).source}))`;
+        case 'stringFromUtf8': {
+            const { vector, source } = vectorArgument(n, 0);
+            return stringFromUtf8(low, abi.result, source, vector);
+        }
         case 'dup':
             return duplicate(low, readLens(low, 'arg0', abi.arguments[0]!, abi.result), abi.result);
         case 'fst':

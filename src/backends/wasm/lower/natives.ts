@@ -33,6 +33,7 @@ import {
     type StoragePlan,
 } from './storage.ts';
 import { clone, disposer, equality } from './values.ts';
+import { stringBuilderNatives } from './string-builders.ts';
 import { tableNatives } from './table-natives.ts';
 import {
     errorPayloadRecord,
@@ -52,6 +53,7 @@ import {
     text,
     unit,
     unsupported,
+    variantLayout,
     type WasmLowering,
 } from './module.ts';
 
@@ -531,6 +533,72 @@ function stringJoin({ low, b, a, c, argLayouts, result }: NativeCall): I {
         );
     });
     return headerRecord(low, b, result, data, get(total));
+}
+
+/** Whether a vector keeps each `U8` inline, as one byte. Otherwise it has a boxed slot for each. */
+function inlineBytes(low: WasmLowering, vectorLayout: string): boolean {
+    const plan = vectorPlan(low, vectorLayout);
+    if (!plan) return false;
+    if (plan.kind !== 'scalar' || plan.fields[0]?.kind !== 'u8' || plan.stride !== 1)
+        return unsupported('Inline U8 storage is not one byte for each element');
+    return true;
+}
+
+/** `String.toUtf8`: a new vector of the string's bytes, which shares nothing with the string. */
+function stringToUtf8({ low, b, a, argLayouts, result }: NativeCall): I {
+    const bytes = b.save(loadField(headerField(low, argLayouts[0]!, 0), a)),
+        length = b.save(loadField(headerField(low, argLayouts[0]!, 1), a));
+    const inline = inlineBytes(low, result),
+        stride = inline ? 1 : 4;
+    b.emit(iff(op('i32.gt_u', length, i32(maxPlanLength(stride))), trap(1)));
+    const data = b.save(call('allocate', inline ? length : op('i32.mul', length, i32(stride))));
+    if (inline) b.emit(ins('memory.copy', [data, bytes, length]));
+    else
+        each(b, length, (k) => {
+            const box = b.scalar(ins('i32.load8_u', [add(bytes, k)]), 'i32');
+            b.emit(store(add(data, op('i32.mul', k, i32(stride))), box));
+        });
+    return headerRecord(low, b, result, data, length);
+}
+
+/**
+ * `String.fromUtf8`: `Ok` with a new string, or `Err` with where the focused bytes stop being
+ * UTF-8. Inline bytes are checked where they are, and boxed ones are gathered first.
+ */
+function stringFromUtf8({ low, b, a, argLayouts, result }: NativeCall): I {
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const vector = b.save(call('lens_get', a));
+    const source = b.save(loadField(headerField(low, vectorLayout, 0), vector)),
+        length = b.save(loadField(headerField(low, vectorLayout, 1), vector));
+    const inline = inlineBytes(low, vectorLayout);
+    const bytes = inline ? source : b.save(call('allocate', length));
+    if (!inline)
+        each(b, length, (k) =>
+            b.emit(
+                ins('i32.store8', [
+                    add(bytes, k),
+                    load(load(add(source, op('i32.mul', k, i32(4))))),
+                ]),
+            ),
+        );
+    const invalid = b.save(call('utf8_invalid_at', bytes, length)),
+        made = b.local();
+    const ok = b.into(() => {
+        const text = inline
+            ? call('string_slice', bytes, i32(0), length)
+            : headerRecord(low, b, variantLayout(low, result, 'Ok'), bytes, length);
+        b.emit(set(made, call('make_union', i32(tag(low, 'Ok')), text)));
+    });
+    const err = b.into(() => {
+        const errorLayout = variantLayout(low, result, 'Err'),
+            offset = physicalFields(low, errorLayout)[0];
+        if (offset?.access !== 'inline') return unsupported('A UTF-8 error has no inline offset');
+        const error = b.alloc(physicalLayout(low, errorLayout).size);
+        b.emit(storeField(offset, error, op('i64.extend_i32_u', invalid)));
+        b.emit(set(made, call('make_union', i32(tag(low, 'Err')), error)));
+    });
+    b.emit(iff(op('i32.eq', invalid, i32(-1)), ok, err));
+    return get(made);
 }
 
 /** Writes a standard boxed element value into inline element storage. */
@@ -1269,16 +1337,17 @@ function panic({ low, b, a }: NativeCall): I {
  * declare a raw path shared by their boxed wrapper; the rest declare a boxed implementation.
  */
 export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeEntry>([
-    ...Object.entries(tableNatives).map(([name, native]): [string, NativeEntry] => [
-        name,
-        boxed(native),
-    ]),
+    ...Object.entries({ ...tableNatives, ...stringBuilderNatives }).map(
+        ([name, native]): [string, NativeEntry] => [name, boxed(native)],
+    ),
     ['charList', boxed(charList)],
     ['stringByteCount', boxed(stringByteCount)],
     ['stringCharCount', boxed(stringCharCount)],
     ['stringSplit', boxed(stringSplit)],
     ['stringJoin', boxed(stringJoin)],
     ['stringStripPrefix', boxed(stringStripPrefix)],
+    ['stringToUtf8', boxed(stringToUtf8)],
+    ['stringFromUtf8', boxed(stringFromUtf8)],
     ['[::]', boxed(({ low, b, result }) => headerRecord(low, b, result, i32(0), i32(0)))],
     ['[:push:]', boxed(push)],
     ['[:reverse:]', boxed(reverse)],

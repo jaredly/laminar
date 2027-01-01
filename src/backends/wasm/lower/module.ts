@@ -97,6 +97,8 @@ export type WasmLowering = {
     /** Union case names, sorted. A name's tag is its index here plus one. */
     readonly tagNames: string[];
     readonly descriptors: ReturnType<typeof reportingDescriptors>;
+    /** Whether the program has a `StringBuilder`, whose buffers a rewind has to look at. */
+    readonly builders: boolean;
     /** The first free byte of static data. */
     dataEnd: number;
     /** One helper per layout, named by how many were made before it. */
@@ -125,6 +127,9 @@ export type WasmLowering = {
 export type BridgeHelpers = { id: number; size?: string; write?: string; read?: string };
 
 export const unit = i32(8);
+
+/** The global that heads the list of grown builder buffers: see `string-builders.ts`. */
+export const builderList = 'builders';
 
 export const unsupported = (message: string): never => {
     throw new BackendDiagnostic('unsupported-wasm', message);
@@ -431,6 +436,7 @@ export function startModule(
     maxPages: number,
 ): WasmLowering {
     const boundary = options.boundary;
+    const builders = program.layouts.some((l) => l.kind === 'string_builder');
     const module: WasmModule = {
         imports: [
             { name: 'print_number', params: ['f64'], results: [] },
@@ -460,6 +466,7 @@ export function startModule(
             { name: 'heap', value: 16, mutable: true },
             { name: 'error', value: 0, mutable: true },
             { name: 'rng', value: -1831433054, mutable: true },
+            ...(builders ? [{ name: builderList, value: 0, mutable: true }] : []),
         ],
         memory: { min: 1, max: maxPages },
         table: [],
@@ -528,6 +535,7 @@ export function startModule(
             ),
         ].sort(),
         descriptors: reportingDescriptors(program.semantic.program.nominalTypes),
+        builders,
         dataEnd: 16,
         printerNames: new Map(),
         cloneNames: new Map(),

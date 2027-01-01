@@ -40,7 +40,9 @@ type Executed = { instance: WebAssembly.Instance; status?: number; committed?: s
 function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
     let trapCode: number | undefined, memory: WebAssembly.Memory;
     const string = (p: number, n: number) =>
-        new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(memory.buffer, p, n));
+        new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+            new Uint8Array(memory.buffer, p, n),
+        );
     let module: WebAssembly.Module;
     try {
         module = new WebAssembly.Module(bytes);

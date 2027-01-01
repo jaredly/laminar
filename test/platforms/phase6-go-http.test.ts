@@ -550,6 +550,14 @@ execution('go-http execution: the corpus', () => {
                 expect((await send(server.port, 'POST', '/text')).text()).toBe('0 chars: ');
             });
 
+            it('keeps a byte order mark as a character', async () => {
+                const reply = await send(server.port, 'POST', '/text', {
+                    body: Buffer.from([0xef, 0xbb, 0xbf, 0x61]),
+                });
+                expect(reply.status).toBe(200);
+                expect(reply.text()).toBe('2 chars: \uFEFFa');
+            });
+
             it('answers 400 for a body that is not well-formed UTF-8', async () => {
                 const bad: [string, number[]][] = [
                     ['a lone continuation byte', [0x80]],

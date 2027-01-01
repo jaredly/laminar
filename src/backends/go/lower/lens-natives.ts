@@ -1,6 +1,7 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Statement } from '../syntax.ts';
 import { copyRead } from './copies.ts';
+import { stringFromUtf8 } from './natives.ts';
 import type { Operands } from './operands.ts';
 import {
     declare,
@@ -42,6 +43,7 @@ export function lowerLensNative(
 const lensNatives: ReadonlyMap<string, (call: LensCall) => void> = new Map([
     ['dup', lowerDup],
     ['size', lowerSize],
+    ['stringFromUtf8', lowerFromUtf8],
     ['fst', lowerFst],
     ['[:pop:]', lowerPop],
 ]);
@@ -84,6 +86,16 @@ function lowerSize(call: LensCall): void {
             at.push(f.locals.declaration(name, type, length, { pure: true }));
         }),
     );
+    lens.finish(body);
+}
+
+/** The bytes are read here, before anything that follows can change them. */
+function lowerFromUtf8(call: LensCall): void {
+    const { f, i, body, name } = call;
+    const { lens, vector, source } = vectorLens(call, 0);
+    const { layout, id } = i.out;
+    const decoded = stringFromUtf8(f.low, layout, source(), vector);
+    f.values.set(id, defer(f, layout, () => decoded, body, name).expression);
     lens.finish(body);
 }
 
