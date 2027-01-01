@@ -6,6 +6,7 @@ import {
     joinRelative,
     stageModulePath,
 } from '@/src/boundary/assemble/path.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
 import { compileBoundary, compileReferenceBoundary } from '@/src/backend/boundary-compile.ts';
 import type { AssemblyRecipe, EmitOptions, RecipeInputs } from '@/src/boundary/emit/types.ts';
@@ -34,12 +35,19 @@ const goInputs = (section: AssemblyGoNativeSection): RecipeInputs => ({
     module: section.module,
 });
 
+/**
+ * Where the built Go program goes. The `native-go` triple names no platform, so the host's comes
+ * from `go version`, which ends in `GOOS/GOARCH`.
+ */
+export const goExecutablePath = ({ triple, toolchain }: TargetConfig): string =>
+    executablePathForTriple(triple === 'native-go' ? toolchain.version : triple);
+
 export const goBoundaryTarget: BoundaryTarget = {
     profiles: ['go-native'],
     emit(boundary, ctx): TargetEmission {
         const { options, sharedRecipe: shared } = ctx;
         const assembly = boundary.assemblySection;
-        const executable = executablePathForTriple(boundary.target.triple);
+        const executable = goExecutablePath(boundary.target);
         const reference = isReferenceAbi(boundary.abiVersion)
             ? emitGoReferenceSource(boundary, options)
             : undefined;
