@@ -28,6 +28,7 @@ import { simpleNative, stringFromUtf8 } from './natives.ts';
 import { appendLiteral, render } from './render.ts';
 import { drop, duplicate } from './ownership.ts';
 import { readLens } from './storage.ts';
+import { builderNative } from './string-builders.ts';
 import { swapElements, vectorAt, vectorSlice } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
@@ -58,6 +59,7 @@ export function addNativeWrapper(
             if (abi.error) checkArguments(n);
             const result =
                 tableNative(n) ??
+                builderNative(n) ??
                 nativeResult(n) ??
                 unsupported(cText`Native import ${w.definition}`);
             body.push(cc`return ${returning(abi, result)};`);

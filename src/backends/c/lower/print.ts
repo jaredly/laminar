@@ -30,6 +30,8 @@ export function print(low: CLowering, expr: Expr, id: string, body: Statement[])
     else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);
     else if (l.kind === 'unit') body.push('fputs("null", stdout);');
     else if (l.kind === 'string') body.push(`${use('print_string')}(${expr});`);
+    else if (l.kind === 'string_builder')
+        body.push(`${use('print_builder')}(${dot(expr, 'cell')});`);
     else if (l.kind === 'vector') {
         // Nested vectors nest loops; each needs its own index.
         const i = `i${nextLoop()}`;

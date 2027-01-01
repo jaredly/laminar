@@ -59,6 +59,7 @@ export function equalValues(low: CLowering, left: Expr, right: Expr, id: string)
                 'return 1;',
             );
         })}(${left}, ${right})`;
+    if (l.kind === 'string_builder') return unsupported('Equality of a string builder');
     if (l.fields.some((f) => f.kind !== 'value'))
         return unsupported('Equality of a value holding code');
     return cc`${pairHelper('equal', id, (body) =>

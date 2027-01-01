@@ -150,6 +150,9 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
 export const isHashCollectionNative = (name: string): boolean =>
     /^(map|set)(New|Size|Contains|Get|Insert|Remove|Clear|Keys|Values|Entries|ToList)$/.test(name);
 
+/** The natives of `StringBuilder`. */
+export const isStringBuilderNative = (name: string): boolean => name.startsWith('stringBuilder');
+
 const hashCollection = (
     name: string,
     owner: 'Map' | 'Set',
@@ -670,7 +673,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: () => fn([], plain(builder)),
         arguments: [],
         result: 'owned',
-        backends: ['reference'],
+        backends: ['reference', 'c'],
         semantics: 'A new empty string builder, with no buffer yet',
     },
     {
@@ -680,7 +683,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['lens', 'owned'],
         result: 'owned',
         bounds: [{ predicate: 'Display', parameter: 1 }],
-        backends: ['reference'],
+        backends: ['reference', 'c'],
         semantics:
             'Adds to the end of the focused builder the text that interpolating the consumed value gives',
     },
@@ -689,7 +692,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: (s) => fn([flow(builder, builder, s.fresh())], plain(string)),
         arguments: ['lens'],
         result: 'owned',
-        backends: ['reference'],
+        backends: ['reference', 'c'],
         semantics: 'Gives the text of the focused builder, which is left empty and may be reused',
     },
     {
@@ -697,7 +700,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: () => fn([flow(builder, builder, FIXED, READ_LENS)], plain(int)),
         arguments: ['lens'],
         result: 'owned',
-        backends: ['reference'],
+        backends: ['reference', 'c'],
         semantics:
             'The number of UTF-8 bytes in the focused builder, which is restored unchanged, without visiting them',
     },

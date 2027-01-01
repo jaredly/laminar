@@ -5,13 +5,17 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { requirements } from '../src/frontend/constraints.ts';
 import { builtinInfoByName } from '../src/frontend/builtin-docs.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { emitWasm } from '../src/backends/wasm/emit.ts';
 import { goTarget, wasmTarget, type TargetConfig } from '../src/backend/target.ts';
 import { optimizeTypedProgram } from '../src/optimized-ir/optimize.ts';
 import { formatReplValue, runReplCell } from '../src/repl.ts';
-import { expectRun, type BackendName } from './backend/backends.ts';
+import {
+    backendAvailable,
+    executionEnabled,
+    expectRun,
+    type BackendName,
+} from './backend/backends.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
 import {
     checkSource,
@@ -26,7 +30,6 @@ import {
     interpolationSample,
     reportedBuilder,
 } from './backend/string-builder-samples.ts';
-import { cTestTarget } from './backend/test-target.ts';
 
 const builder: SemanticType = { tag: 'con', name: 'StringBuilder', args: [] };
 /** A block over a builder `out` that holds `a`. */
@@ -38,10 +41,13 @@ const withBuilder = (binding: 'let' | 'let mut', body: string) => `{
 }`;
 
 /** The backends that implement the natives. */
-const backends: readonly BackendName[] = ['reference'];
+const backends: readonly BackendName[] = ['reference', 'native'];
+/** C runs where it is selected, and the others always. */
+const runs = (name: BackendName) =>
+    name === 'native' ? executionEnabled(name) : backendAvailable(name);
 
 for (const backend of backends)
-    describe(`string builders on ${backend}`, () => {
+    describe.skipIf(!runs(backend))(`string builders on ${backend}`, () => {
         it.each(displayable)('appends %s as interpolation shows it', (_, value) =>
             expectRun(backend, interpolationSample(value), { expected: [true, true, true] }),
         );
@@ -207,9 +213,8 @@ describe('a backend without string builders refuses them', () => {
     };
     it.each([
         ['ts', 'unsupported-import', () => compileTs(checkSource(source))],
-        ['c', 'unsupported-layout', () => emitC(concrete(cTestTarget('test')))],
-        ['go', 'unsupported-layout', () => emitGo(concrete(goTarget('test')))],
-        ['wasm', 'unsupported-layout', () => emitWasm(concrete(wasmTarget({})))],
+        ['go', 'unsupported-import', () => emitGo(concrete(goTarget('test')))],
+        ['wasm', 'unsupported-import', () => emitWasm(concrete(wasmTarget({})))],
         ['linear', 'unsupported-linear', () => compileLinear(source)],
     ] as const)('%s', (_, code, compile) => {
         expect(compile).toThrow(

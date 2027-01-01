@@ -2,7 +2,7 @@ import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printableAscii, spellBytes, utf8 } from '@/src/backend/text.ts';
 import { count, countersVariable } from './lower/counters.ts';
-import type { TranslationUnit } from './syntax.ts';
+import type { Statement, TranslationUnit } from './syntax.ts';
 
 /**
  * Laminar strings are owned, immutable UTF-8 byte sequences. A string value is a
@@ -37,11 +37,38 @@ export type StringRuntime = {
     functions: RuntimeFunction[];
 };
 
+/** What the struct of a `StringBuilder` holds: a counted `string_builder`, or NULL if it is empty. */
+export const builderMember = 'void *cell;';
+
+/** Writes the text of `value`, which may be NULL, as JSON. Valid UTF-8 passes through unescaped. */
+const printJson = (value: string): Statement[] => [
+    "putchar('\"');",
+    `size_t n = ${value} ? ${value}->length : 0;`,
+    {
+        head: 'for (size_t i = 0; i < n; i++)',
+        body: [
+            `unsigned char c = ${value}->bytes[i];`,
+            {
+                head: "if (c == '\"' || c == '\\\\')",
+                body: ["putchar('\\\\');", 'putchar(c);'],
+            },
+            { head: 'else if (c < 32)', body: ['printf("\\\\u%04x", c);'] },
+            { head: 'else', body: ['putchar(c);'] },
+        ],
+    },
+    "putchar('\"');",
+];
+
 /**
- * Runtime support emitted only when a program reaches a string layout. `counters` counts the
- * bytes copied into new strings.
+ * Runtime support emitted only when a program reaches a string or string builder layout.
+ * `counters` counts the bytes copied into new strings. With `trackBuffers`, the buffers of builders
+ * are allocations of the platform's instance, which frees them when it is destroyed.
  */
-export function stringRuntime(counters: boolean): StringRuntime {
+export function stringRuntime(
+    counters: boolean,
+    { trackBuffers = false }: { trackBuffers?: boolean } = {},
+): StringRuntime {
+    const freeBuffer = trackBuffers ? 'lm_runtime_free' : 'free';
     const functions: RuntimeFunction[] = [
         {
             name: 'string_new',
@@ -150,11 +177,22 @@ export function stringRuntime(counters: boolean): StringRuntime {
                                 'capacity = capacity > SIZE_MAX / 2 ? b->length + length : capacity * 2;',
                             ],
                         },
-                        'unsigned char *grown = realloc(b->bytes, capacity);',
+                        `unsigned char *grown = ${trackBuffers ? 'lm_runtime_alloc(capacity)' : 'realloc(b->bytes, capacity)'};`,
                         {
                             head: 'if (!grown)',
                             body: ['laminar_out_of_memory("string building");'],
                         },
+                        ...(trackBuffers
+                            ? [
+                                  {
+                                      head: 'if (b->bytes)',
+                                      body: [
+                                          'memcpy(grown, b->bytes, b->length);',
+                                          `${freeBuffer}(b->bytes);`,
+                                      ],
+                                  },
+                              ]
+                            : []),
                         'b->bytes = grown;',
                         'b->capacity = capacity;',
                     ],
@@ -363,32 +401,87 @@ export function stringRuntime(counters: boolean): StringRuntime {
             signature: `${stringType} *builder_finish(string_builder *b)`,
             body: [
                 `${stringType} *s = string_new((const char *)b->bytes, b->length);`,
-                'free(b->bytes);',
+                trackBuffers
+                    ? { head: 'if (b->bytes)', body: [`${freeBuffer}(b->bytes);`] }
+                    : 'free(b->bytes);',
                 'return s;',
             ],
         },
         {
-            // Test protocol: a JSON string. Bytes are valid UTF-8 and pass through unescaped.
+            // The cell to append to: an empty builder may have none yet.
+            name: 'builder_cell',
+            uses: ['allocate_context'],
+            signature: 'string_builder *builder_cell(string_builder *b)',
+            body: [
+                { head: 'if (b)', body: ['return b;'] },
+                'b = allocate_context(sizeof *b);',
+                '*b = (string_builder){0};',
+                'return b;',
+            ],
+        },
+        {
+            // The cell stays, without a buffer.
+            name: 'builder_take',
+            uses: ['builder_finish'],
+            signature: `${stringType} *builder_take(string_builder *b)`,
+            body: [
+                { head: 'if (!b)', body: ['return NULL;'] },
+                `${stringType} *s = builder_finish(b);`,
+                '*b = (string_builder){0};',
+                'return s;',
+            ],
+        },
+        {
+            name: 'builder_byte_count',
+            uses: [],
+            signature: 'int64_t builder_byte_count(string_builder *b)',
+            body: ['return b ? (int64_t)b->length : 0;'],
+        },
+        {
+            name: 'builder_drop',
+            uses: ['unique_context', 'release_context'],
+            signature: 'void builder_drop(string_builder *b)',
+            body: [
+                { head: 'if (!b)', body: ['return;'] },
+                {
+                    head: 'if (b->bytes && unique_context(b))',
+                    body: [`${freeBuffer}(b->bytes);`],
+                },
+                'release_context(b);',
+            ],
+        },
+        {
+            // A shared read of a builder: one more reference to a cell that nothing writes.
+            name: 'builder_share',
+            uses: ['retain_context'],
+            signature: 'string_builder *builder_share(string_builder *b)',
+            body: [{ head: 'if (b)', body: ['retain_context(b);'] }, 'return b;'],
+        },
+        {
+            name: 'builder_dup',
+            uses: ['builder_bytes', 'builder_cell', ...(counters ? [countersVariable] : [])],
+            signature: 'string_builder *builder_dup(string_builder *b)',
+            body: [
+                { head: 'if (!b || !b->length)', body: ['return NULL;'] },
+                'string_builder *copy = builder_cell(NULL);',
+                'builder_bytes(copy, (const char *)b->bytes, b->length);',
+                ...(counters ? [count('copied_bytes', 'b->length')] : []),
+                'return copy;',
+            ],
+        },
+        {
+            // Test protocol: a builder is reported as its text.
+            name: 'print_builder',
+            uses: [],
+            signature: 'void print_builder(string_builder *b)',
+            body: printJson('b'),
+        },
+        {
+            // Test protocol: a JSON string.
             name: 'print_string',
             uses: [],
             signature: `void print_string(${stringType} *s)`,
-            body: [
-                "putchar('\"');",
-                'size_t n = s ? s->length : 0;',
-                {
-                    head: 'for (size_t i = 0; i < n; i++)',
-                    body: [
-                        'unsigned char c = s->bytes[i];',
-                        {
-                            head: "if (c == '\"' || c == '\\\\')",
-                            body: ["putchar('\\\\');", 'putchar(c);'],
-                        },
-                        { head: 'else if (c < 32)', body: ['printf("\\\\u%04x", c);'] },
-                        { head: 'else', body: ['putchar(c);'] },
-                    ],
-                },
-                "putchar('\"');",
-            ],
+            body: printJson('s'),
         },
     ];
     return {
