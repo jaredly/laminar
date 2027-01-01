@@ -437,7 +437,7 @@ Results, measured (Windows 10, Bun 1.5.0, Node 20 not used: vite ran under `bun 
   asked for this check on an edited document. The unprebuilt cold start was not tested here, so
   the watchdog question is still open for that case.
 
-Acceptance list of `docs/tasks/playground-language-server.md`, as verified in this phase:
+Acceptance list of `docs/done/tasks/playground-language-server.md`, as verified in this phase:
 
 - Shared fixtures match across the two transports: passed in Phase 3's test, not rerun.
 - `bun run web:build` succeeds: **not verified, fails** (the size budget, above).
