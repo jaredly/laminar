@@ -466,9 +466,14 @@ export class ReplDriver {
         this.#publish({ output: active.screen });
     }
 
-    /** The compute watchdog runs only while the worker is computing, never while waiting. */
+    /**
+     * The compute watchdog runs only while the worker is computing, never while waiting. It does
+     * not cover preparation: the checker limits its own requests, and a prepare may also wait
+     * behind another one there.
+     */
     #arm(active: Active) {
         clearTimeout(active.computeTimer);
+        if (active.kind === 'prepare') return;
         active.computeTimer = setTimeout(() => {
             if (this.#active !== active) return;
             const seconds = active.timeoutMs / 1000;
