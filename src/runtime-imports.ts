@@ -57,7 +57,8 @@ const int = con('Int'),
     float = con('Float'),
     char = con('Char'),
     bool = con('Bool'),
-    string = con('String');
+    string = con('String'),
+    builder = con('StringBuilder');
 const all = ['reference', 'c', 'go'] as const;
 /** An operator on two values of one numeric or ordered type; the result is that type, or `result`. */
 const operator = (
@@ -663,6 +664,42 @@ const importDefinitions: readonly RuntimeImport[] = [
         backends: all,
         semantics:
             'Decodes the focused bytes, which are restored unchanged, as strict UTF-8: Ok with a new string, or Err with the index of the first byte of the first ill-formed sequence',
+    },
+    {
+        name: 'stringBuilderNew',
+        signature: () => fn([], plain(builder)),
+        arguments: [],
+        result: 'owned',
+        backends: ['reference'],
+        semantics: 'A new empty string builder, with no buffer yet',
+    },
+    {
+        name: 'stringBuilderAppend',
+        // The type parameters are whether the builder can be replaced, and then the value's type.
+        signature: (s) => fn([flow(builder, builder, s.fresh()), reads(s.fresh())], plain(tuple())),
+        arguments: ['lens', 'owned'],
+        result: 'owned',
+        bounds: [{ predicate: 'Display', parameter: 1 }],
+        backends: ['reference'],
+        semantics:
+            'Adds to the end of the focused builder the text that interpolating the consumed value gives',
+    },
+    {
+        name: 'stringBuilderTake',
+        signature: (s) => fn([flow(builder, builder, s.fresh())], plain(string)),
+        arguments: ['lens'],
+        result: 'owned',
+        backends: ['reference'],
+        semantics: 'Gives the text of the focused builder, which is left empty and may be reused',
+    },
+    {
+        name: 'stringBuilderByteCount',
+        signature: () => fn([flow(builder, builder, FIXED, READ_LENS)], plain(int)),
+        arguments: ['lens'],
+        result: 'owned',
+        backends: ['reference'],
+        semantics:
+            'The number of UTF-8 bytes in the focused builder, which is restored unchanged, without visiting them',
     },
     {
         name: 'getInput',

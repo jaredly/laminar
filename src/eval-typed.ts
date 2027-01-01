@@ -121,6 +121,8 @@ type NativeValue = {
 type VectorValue = { kind: 'vector'; items: Data[]; view?: symbol };
 type MapValue = { kind: 'map'; table: OpenTable<Data, Data> };
 type SetValue = { kind: 'set'; table: OpenTable<Data, Data> };
+/** Text and its length in UTF-8 bytes. An append makes a new one, so nothing else sees it. */
+type BuilderValue = { readonly kind: 'builder'; readonly text: string; readonly bytes: number };
 export type ReferenceValue =
     | number
     /** An `Int` too large for a number to hold exactly; any other is reported as a number. */
@@ -149,6 +151,7 @@ export type Data =
     | VectorValue
     | MapValue
     | SetValue
+    | BuilderValue
     | typeof EMPTY;
 type Lens = {
     kind: 'lens';
@@ -338,6 +341,8 @@ export type ReferenceOptions = {
     foreign?: ReadonlyMap<string, ForeignOperation>;
 };
 
+const emptyBuilder: BuilderValue = { kind: 'builder', text: '', bytes: 0 };
+
 const nothing = function* (): Run<void> {};
 
 /** Erased runtime values still carry array shape and constructor identity metadata. */
@@ -386,6 +391,7 @@ const describe = (v: Data): string => {
                 '])'
             );
         if (v.kind === 'set') return 'Set([' + all([...v.table].map(({ key }) => key)) + '])';
+        if (v.kind === 'builder') return `StringBuilder(${displayValue(v.text, true)})`;
         if (v.kind === 'variant')
             return v.items.length
                 ? `${reportingName(v.name)}(${all(v.items)})`
@@ -1129,7 +1135,7 @@ function* runTypedProgram(
             if (v.kind === 'vector') return { kind: 'vector', items: v.items.map(copy) };
             if (v.kind === 'map' || v.kind === 'set')
                 return { kind: v.kind, table: v.table.copy(copy, copy) };
-            if (v.kind === 'char' || v.kind === 'word') return v;
+            if (v.kind === 'char' || v.kind === 'word' || v.kind === 'builder') return v;
             // An import holds nothing.
             if (v.kind === 'native') return v;
             // A closure is consumed by its call, so each copy owns its own captures. A reusable
@@ -1173,6 +1179,18 @@ function* runTypedProgram(
         if (value && typeof value === 'object' && !Array.isArray(value) && value.kind === kind)
             return value.table;
         return error('Expected a ' + kind);
+    };
+    const builder = (v: Data): BuilderValue =>
+        v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'builder'
+            ? v
+            : error('Expected a string builder');
+    /** Put a builder with this text where the focused one was, which is returned. */
+    const updateBuilder = (argument: Argument, next: (old: BuilderValue) => BuilderValue) => {
+        const focus = lens(argument);
+        if (focus.readOnly) return error('A read-only lens was written');
+        const old = builder(owned(focus.peek()));
+        focus.replace(next(old));
+        return old;
     };
     /** The natives that may have to wait for another task or for the host. */
     const ioFailure = (operation: string, resource: string, failure: unknown): Raised => ({
@@ -1784,6 +1802,25 @@ function* runTypedProgram(
                     ? construct('Ok', [decoded.text])
                     : construct('Err', [named([BigInt(decoded.offset)], ['offset'])]);
             }
+            case 'stringBuilderNew':
+                return emptyBuilder;
+            case 'stringBuilderAppend': {
+                const added = interpolated(owned(data(args[1]!)));
+                const length = stringByteCount(added);
+                updateBuilder(args[0]!, ({ text, bytes }) => {
+                    if (bytes + length > maxCollectionBytes)
+                        throw new BackendDiagnostic(
+                            'resource-limit',
+                            'string builder exceeds the supported collection size',
+                        );
+                    return { kind: 'builder', text: text + added, bytes: bytes + length };
+                });
+                return null;
+            }
+            case 'stringBuilderTake':
+                return updateBuilder(args[0]!, () => emptyBuilder).text;
+            case 'stringBuilderByteCount':
+                return BigInt(builder(owned(lens(args[0]!).peek())).bytes);
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':
                 return 0n;
