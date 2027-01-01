@@ -52,7 +52,7 @@ const expected = [
     [104, 195, 169, 108, 108, 111],
 ];
 
-const backends: readonly BackendName[] = ['reference', 'ts', 'native', 'go'];
+const backends: readonly BackendName[] = ['reference', 'ts', 'native', 'go', 'wasm'];
 /** C and Go run where they are selected, and the others always. */
 const runs = (name: BackendName) =>
     name === 'native' || name === 'go' ? executionEnabled(name) : backendAvailable(name);

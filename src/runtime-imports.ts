@@ -1016,6 +1016,8 @@ const wasmImports = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringToUtf8',
+    'stringFromUtf8',
     '[::]',
     '[:push:]',
     'array',

@@ -250,6 +250,8 @@ const PURE_NATIVES = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringToUtf8',
+    'stringFromUtf8',
     '[::]',
     '[:push:]',
     'array',
@@ -314,6 +316,8 @@ const FRESH_OUTPUT_NATIVES = new Set([
     'array',
     '[:push:]',
 ]);
+/** What these give is made of copied bytes, so it can reach nothing that they were given. */
+const COPIED_OUTPUT_NATIVES = new Set(['stringToUtf8', 'stringFromUtf8']);
 const READ_LENS_NATIVES = new Set(['[]', 'slice', 'fst']);
 const SCALAR_RESULT_NATIVES = new Set([
     'size',
@@ -422,7 +426,7 @@ function nativeEffect(
         }
         return;
     }
-    if (SCALAR_RESULT_NATIVES.has(name)) return;
+    if (SCALAR_RESULT_NATIVES.has(name) || COPIED_OUTPUT_NATIVES.has(name)) return;
     if (FRESH_OUTPUT_NATIVES.has(name)) {
         let taint = noTaint();
         for (const arg of args) taint = unionTaint(taint, taintOfValue(state, arg));
