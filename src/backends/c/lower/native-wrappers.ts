@@ -24,7 +24,7 @@ import {
     recordPayload,
     type NativeFunction,
 } from './native-failures.ts';
-import { simpleNative } from './natives.ts';
+import { simpleNative, stringFromUtf8 } from './natives.ts';
 import { appendLiteral, render } from './render.ts';
 import { drop, duplicate } from './ownership.ts';
 import { readLens } from './storage.ts';
@@ -226,6 +226,10 @@ function nativeResult(n: NativeFunction): Expr | undefined {
         }
         case 'size':
             return cc`(int64_t)${dot(vectorArgument(n, 0).source, 'length')}`;
+        case 'stringFromUtf8': {
+            const { vector, source } = vectorArgument(n, 0);
+            return stringFromUtf8(low, abi.result, source, vector);
+        }
         case 'dup':
             return duplicate(low, readLens(low, 'arg0', abi.arguments[0]!, abi.result), abi.result);
         case 'fst':

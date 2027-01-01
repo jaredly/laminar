@@ -648,7 +648,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: () => fn([reads(string)], plain(con('Vector', con('U8')))),
         arguments: ['owned'],
         result: 'owned',
-        backends: ['reference'],
+        backends: all,
         semantics: 'Consumes a string and gives a new vector of its UTF-8 bytes',
     },
     {
@@ -660,7 +660,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['lens'],
         result: 'owned',
-        backends: ['reference'],
+        backends: all,
         semantics:
             'Decodes the focused bytes, which are restored unchanged, as strict UTF-8: Ok with a new string, or Err with the index of the first byte of the first ill-formed sequence',
     },

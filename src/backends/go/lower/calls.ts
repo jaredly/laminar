@@ -98,6 +98,7 @@ const unobserved: ReadonlySet<string> = new Set([
     'not',
     'heapsize',
     'charList',
+    'stringToUtf8',
     '[::]',
     '[:push:]',
 ]);
