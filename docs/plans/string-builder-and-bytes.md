@@ -11,15 +11,15 @@ results on every backend.
 ```laminar
 fn digits(mut ~out, i) {
     if i < 10000 {
-        StringBuilder.append(mut ~out, i)
-        StringBuilder.append(mut ~out, ",")
-        digits(mut ~out, i + 1)
+        StringBuilder.append(~out, i)
+        StringBuilder.append(~out, ",")
+        digits(~out, i + 1)
     }
 }
 
 let mut out = StringBuilder.empty()
-digits(mut ~out, 0)
-let text = StringBuilder.take(mut ~out)      // `out` is empty again
+digits(~out, 0)
+let text = StringBuilder.take(~out)      // `out` is empty again
 
 let mut bytes = String.toUtf8("h\u00e9")     // Vector(U8): [:104u8, 195u8, 169u8:]
 let back = String.fromUtf8(~bytes)           // Result.Ok("h\u00e9")
@@ -93,7 +93,7 @@ None of them throws. Growing a builder past the resource limit fails the way vec
 Nothing here needs [growable vectors](growable-vectors.md). The `growable-vectors` branch has
 changed many of the same tables and has not been merged into `main` at the time of writing, so start
 after it merges if possible. Until dot calls borrow lens receivers (its phase 1), only the qualified
-`StringBuilder.append(mut ~out, x)` form works; the `out.append(x)` form then needs no further work
+`StringBuilder.append(~out, x)` form works; the `out.append(x)` form then needs no further work
 here, only tests.
 
 ## Phases
@@ -136,6 +136,8 @@ Done.
   does not.
 
 ### Phase 4: builder type and reference evaluator (complex)
+
+Done.
 
 - Add `StringBuilder: 0` to `src/frontend/type-names.ts` and its description to `builtin-docs.ts`.
 - Add the four natives. `stringBuilderAppend` requires `Display` of its second argument; use the
