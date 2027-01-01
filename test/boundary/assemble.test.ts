@@ -699,7 +699,7 @@ describe('stage 3 failure paths', () => {
         expect(existsSync(destination)).toBe(false);
     });
 
-    it('retains a failed tool staging directory and never publishes built', () => {
+    it('retains a failed build, marked incomplete, and rebuilds over it', () => {
         if (!backendAvailable('native')) return;
         const emitted = validateRich('c-native', {
             ...assemblyInput('c-native'),
@@ -731,7 +731,15 @@ describe('stage 3 failure paths', () => {
             expect(result.diagnostics.some((entry) => entry.category === 'tool')).toBe(true);
             expect(existsSync(join(result.stagingPath!, 'artifact.json'))).toBe(false);
         }
-        expect(existsSync(destination)).toBe(false);
+        expect(existsSync(join(destination, '.laminar-incomplete'))).toBe(true);
+
+        const rebuilt = writeEmittedArtifact(
+            emitted,
+            { destination, inputs, environment: buildEnvironment() },
+            defaultAssemblyDrivers,
+        );
+        expect(rebuilt.ok).toBe(true);
+        expect(existsSync(join(destination, '.laminar-incomplete'))).toBe(false);
     });
 
     it('rejects non-runnable synthetic inventories and invalid combinations', () => {

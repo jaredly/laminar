@@ -54,14 +54,14 @@ when no declaration is present.
 
 | Field            | Meaning                                                                                         |
 | ---------------- | ----------------------------------------------------------------------------------------------- |
-| `destination`    | Artifact root. Must be absent or an empty directory; never overwritten.                         |
+| `destination`    | Artifact root. Absent, empty, or left by an unfinished build; else never overwritten.           |
 | `inputs`         | `InputMaterializer` (`memoryInputMaterializer` or `diskInputMaterializer`).                     |
 | `resolver`       | `ToolchainResolver`; required for `build`, never called by `emit`.                              |
 | `knownToolchain` | Pre-resolved `{ id, fingerprint, runtime? }` used by `emit` without probing.                    |
 | `environment`    | Build environment. Explicit injection variables are rejected.                                   |
 | `optimization`   | C compiler optimization: `0`, `1`, `2`, `3` or `'s'` (default `0`).                             |
 | `sanitizers`     | C sanitizer list (`address`, `undefined`, `thread`, `memory`). Accepted for Go but not applied. |
-| `cache`          | Opt-in `{ mode: 'enabled', directory, salt? }`; defaults disabled.                                                   |
+| `cache`          | Opt-in `{ mode: 'enabled', directory, salt? }`; defaults disabled.                              |
 | `mode`           | `emit` or `build`; the two exported entrypoints force this.                                     |
 
 `assembleArtifact(emitted, options, drivers)` and `writeEmittedArtifact(emitted, options, drivers)` return:
@@ -79,6 +79,11 @@ type CompletedArtifact = {
     cacheStatus?: 'hit' | 'miss' | 'disabled' | 'bypassed';
 };
 ```
+
+An artifact is built in `destination` itself. The directory holds `.laminar-incomplete`, naming
+the building process, until `artifact.json` has been written. A failed or interrupted build leaves
+the marked directory behind for inspection, and the next build to the same destination clears it.
+`stagingPath` is that directory. A destination whose builder is still running is refused.
 
 `AssemblyDiagnostic` extends the compiler diagnostic with `category`
 (`validation`, `input`, `tool`, `publish`) and the retained `stagingPath`. Boundary/declaration
@@ -117,11 +122,11 @@ field that the declaration omits takes the default of its profile (see
 }
 ```
 
-| Profile | Required         | Optional                                                                                                                          |
-| ------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| C (`c-native`) | `sources` (non-empty; defaults to `["host/c/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
+| Profile                 | Required                                                     | Optional                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| C (`c-native`)          | `sources` (non-empty; defaults to `["host/c/main.c"]`)       | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`)                     |
 | C Android (`c-android`) | `sources` (non-empty; defaults to `["host/android/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `androidLibraries` (default absent; only `sdl2`), `assets` (default `[]`) |
-| Go      | `module` (defaults to `host/go`) | `assets` (default `[]`)                                                                                                           |
+| Go                      | `module` (defaults to `host/go`)                             | `assets` (default `[]`)                                                                                                                                            |
 
 A `ts-browser` declaration may also state `page`, an `.html` file inside `module` that the build copies beside the
 compiled entry. It has no default, and every other profile rejects it. See
