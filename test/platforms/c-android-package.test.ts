@@ -577,7 +577,8 @@ describe('android toolchain resolution and fingerprinting (fake tools)', () => {
             }
         };
         const without = (name: string) => {
-            const env = { ...fake.env };
+            // Keep only bun on PATH: CI runners and many machines have gradle, java or adb.
+            const env: NodeJS.ProcessEnv = { ...fake.env, PATH: dirname(process.execPath) };
             delete env[name];
             return env;
         };
