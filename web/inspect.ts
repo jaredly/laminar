@@ -222,7 +222,7 @@ export function inspectSource(
             error instanceof CompileError &&
             (error.code === 'platform/header-context' ||
                 error.code === 'import-loader-required' ||
-                (!overlay &&
+                (Object.keys(overlay ?? {}).length === 0 &&
                     error.code === 'import-not-found' &&
                     error.diagnostics[0]?.primary?.sourceId === authoredPath)) &&
             missingImportMessage(source, path);

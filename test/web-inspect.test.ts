@@ -565,7 +565,9 @@ describe('compile-only platform applications', () => {
         const missing = inspectApplication('app { pf: platform "./nowhere" }\n1', 'ts');
         expect(missing.error).toContain('not part of the playground');
         expect(missing.error).not.toContain('needs a platform');
-        const imported = inspectApplication('import Stack\n1', 'ts', false);
+        const imported = inspectApplication('import Stack\n1', 'ts', false, undefined, {
+            overlay: {},
+        });
         expect(imported.error).toContain('imports `Stack`');
     });
 });

@@ -401,7 +401,8 @@ function startDocument(request: ReplDocumentRequest) {
         const message =
             error instanceof CompileError
                 ? ((error.code === 'import-loader-required' ||
-                  (!request.overlay && error.code === 'import-not-found')
+                  (Object.keys(request.overlay ?? {}).length === 0 &&
+                      error.code === 'import-not-found')
                       ? missingImportMessage(request.source, request.path)
                       : undefined) ?? remapCompileError(error).render())
                 : error instanceof Error
