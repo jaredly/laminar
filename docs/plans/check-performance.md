@@ -299,7 +299,7 @@ with `LAMINAR_VERIFY_IR` at 1 and at 0 (a second preload, since `test/setup.ts` 
 the failures are those of the base. With 0, the only others are six tests that assert that checker
 results are frozen.
 
-## Phase 6: reach 5 seconds (complex)
+## Phase 6: reach 5 seconds (complex) — done
 
 Re-profile after phases 1 to 5 and write down what is left before choosing. Candidates, in the
 order to examine them:
@@ -316,6 +316,61 @@ order to examine them:
 
 Done when `bench:check` shows a cold asteroids median under 5s on the machine that reported 14s, or
 this plan records why not and what it would take.
+
+Result: the goal is met, so phase 6 changed no source code. A cold asteroids check has a median of
+3.45 s on this machine.
+
+`bun run bench:check` at `c9983bbe` (Bun 1.5.0, Windows 10, five runs each):
+
+| App | Run | Median | Min | Max |
+| --- | --- | --- | --- | --- |
+| asteroids | cold | 3.45 s | 3.42 s | 3.48 s |
+| asteroids | warm | 2.08 s | 2.07 s | 2.11 s |
+| empty | cold | 1.08 s | 1.07 s | 1.09 s |
+| empty | warm | 0.76 s | 0.76 s | 0.79 s |
+
+This machine's timings have varied a lot (the report was 14 s, the cold runs in "What was measured"
+12 to 19 s, and the phase 0 baseline 6.15 s), so the difference from 14 s is not all due to the
+code. To separate the two, the starting point `b66fb506` and `c9983bbe` were run from `git archive`
+copies with paths of equal length, alternating, eight runs each. The long temporary paths make
+these slower than runs in the worktree.
+
+| App | Run | `b66fb506` median | `c9983bbe` median |
+| --- | --- | --- | --- |
+| asteroids | cold | 5.59 s | 3.84 s |
+| asteroids | warm | 4.47 s | 2.46 s |
+| empty | cold | 2.03 s | 1.14 s |
+| empty | warm | 1.81 s | 0.85 s |
+
+So the code accounts for about 1.75 s (31%) of a cold asteroids check as this machine runs now.
+
+Where a cold asteroids check goes, from `bun --cpu-prof` (about 3.4 s sampled; medians of three
+profiles). Each sample is counted in one row only.
+
+| Cost | Seconds |
+| --- | --- |
+| Inference of the app and platform modules | 0.86 |
+| Loading and parsing modules | 0.51 |
+| Per-module checker work outside inference: imports, installing bindings, item graph, dependencies | 0.50 |
+| Encoding and writing item cache entries | 0.45 |
+| SHA-512 hashing (the profiler loses most callers; those it keeps are cache keys) | 0.20 |
+| Other cache work: keys, lookups, restoring, unit cache | 0.21 |
+| Lowering, including constant evaluation | 0.17 |
+| Rest of `checkGroup`, `checkGraph` and platform preparation | 0.28 |
+| `canonicalElaboration` | 0.05 |
+| Startup and everything else | 0.10 |
+
+The candidates above:
+
+- **Duplicate checking** is the one still worth doing. Each group is still visited three times
+  (cold: 332 hits and 166 misses for asteroids, 104 and 52 for `empty.lm`). The two extra visits
+  repeat checker setup and restoring; perhaps 0.3 to 0.5 s, which is a guess that the sampling
+  profile cannot confirm.
+- **Lowering** is not worth it: about 0.3 s including its unit cache keys.
+- **Type operations** are no longer worth it on their own: `src/frontend/types.ts` has about 0.25 s
+  of self time, against over a second before.
+- **Caching across runs** helps warm checks only (now 2.1 s). Worth considering only if warm time
+  becomes a goal; parsing (about 0.5 s) would be the first thing to cache.
 
 ## Phase 7: field positions without the verifier (complex)
 
