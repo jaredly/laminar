@@ -131,9 +131,9 @@ function run(command: string, args: string[], cwd: string) {
 function declaredTypes(header: string) {
     const unions = new Map<string, string>();
     for (const match of header.matchAll(
-        /\/\* wire union ([0-9a-f]+) \*\/\n\/\* cases: ([^\n]*?) \*\//g,
+        /\/\* wire union [0-9a-f]+ \*\/\n\/\* cases: ([^\n]*?) \*\/\n(?:typedef )?struct (lm_u_\w+)/g,
     ))
-        unions.set(match[2]!, `lm_u_${match[1]}`);
+        unions.set(match[1]!, match[2]!);
     const find = (cases: string): string => {
         const name = unions.get(cases);
         if (!name) throw Error(`No union with cases ${cases}`);
@@ -141,7 +141,7 @@ function declaredTypes(header: string) {
     };
     const record = (fieldMap: string): string => {
         const match = new RegExp(
-            `field map: ${fieldMap} \\*/\\ntypedef struct (lm_t_[0-9a-f]+) \\{`,
+            `field map: ${fieldMap} \\*/\\n(?:typedef )?struct (lm_t_\\w+) \\{`,
         ).exec(header);
         if (!match) throw Error(`No record with field map ${fieldMap}`);
         return match[1]!;

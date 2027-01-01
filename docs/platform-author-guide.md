@@ -741,6 +741,41 @@ a missing toolchain is reported as `UNAVAILABLE` and never counted as parity, an
 `LAMINAR_REQUIRE_LIST_CONFORMANCE=1` makes it a failure. The per-profile suites (`lists`, `list-plan`,
 `c-lists`, `go-lists`, `ts-lists`) exercise malformed values, aliasing and cleanup.
 
+### Readable names for nested types
+
+A record, union or checked-error row that has a source name is declared under it in C, Go and
+TypeScript, so a nested type reads the way the Laminar program spells it. The name is built from its
+qualified source name: `Json.Member` is `JsonMember`, and a `Value` declared in module `Db` is `DbValue`
+when that name is free (see the collision rule below). In C the declarations are `lm_t_JsonMember`
+(record), `lm_u_JsonMember` (union, with its `lm_u_JsonMember_<Case>` constructors) and `lm_e_JsonMember`
+(error row). In Go they are `JsonMember`. In TypeScript, a union is `JsonMember` with a constructor
+object and `JsonMember__is` and `JsonMember__tags` companions, and a record is a plain exported type.
+
+The generated names follow these rules, the same in all three backends:
+
+- **Collisions.** A name that is already taken (a language keyword, a name the generated code or its
+  runtime uses, an ECMAScript global in TypeScript such as `Map` or `Error`, or another type's name)
+  is not used as it is. The type takes its module-qualified name, `<Name><Module>` (for example
+  `ValueDb` for `Db.Value`), and if that is also taken, `<Name><Module>2`, `<Name><Module>3`, and so on.
+  An error row whose name a record or union already holds takes `<Name>Row`.
+- **Canonical names and aliases.** Several source names can describe one shape (two modules each
+  declare `Value` with the same fields). One declaration owns the type and its helpers: a nominal
+  declaration if there is one, otherwise the lexicographically first qualified name. The other source
+  names are plain type aliases of it (`export type Other = Canonical;` in TypeScript, `type Other =
+  Canonical` in Go, `typedef Canonical Other;` in C). An alias has no constructors, predicates or tags of
+  its own; use the canonical name for those.
+- **Anonymous shapes.** A union with no source name, such as a structural union at a signature, keeps
+  the per-signature alias (`lm_<op>_arg0`, `Lm<Op>Arg0`, or the TypeScript equivalent) and the fingerprint
+  name underneath it. Recursive types without a name keep their fingerprint names too.
+- **The ABI is unchanged.** Names never enter a wire fingerprint, a field layout or a cache key for the
+  ABI. Renaming a source type (or adding one that collides) changes only the generated spelling, so a
+  host built against the old names must be recompiled, but the bytes crossing the boundary do not change.
+  Generated names are not stable identifiers across renames: copy them from the generated files, not
+  from a fingerprint.
+
+Read the exact spellings from `laminar_generated/bindings.h`, `laminar_generated/bindings/bindings.go` or
+`laminar_generated/bindings.ts`. Do not copy a `<fingerprint>` from them; read the name the header declares.
+
 ### Recursive types and nominal sums at the boundary
 
 A declared nominal sum (`type Msg = [Add(String), Done, Remove(Int)]`) crosses exactly as the structural

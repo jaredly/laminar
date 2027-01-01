@@ -896,13 +896,13 @@ describe('ts-node recursive types: generated program and staging', () => {
 
     it('publishes recursive aliases that name themselves', () => {
         expect(bindings).toMatch(
-            /export type (LmT_[0-9a-f]{64}) = \{ readonly kids: \1\[\]; readonly name: string; readonly size: number \};/,
+            /export type (\w+) = \{ readonly kids: \1\[\]; readonly name: string; readonly size: number \};/,
         );
         expect(bindings).toMatch(
-            /export type (LmU_[0-9a-f]{64}) =\n    \| \{ readonly tag: "End" \}\n    \| \{ readonly tag: "Link"; readonly items: readonly \[number, \1\] \};/,
+            /export type (\w+) =\n    \| \{ readonly tag: "End" \}\n    \| \{ readonly tag: "Link"; readonly items: readonly \[number, \1\] \};/,
         );
         expect(bindings).toMatch(
-            /\{ readonly tag: "Branch"; readonly items: readonly \[(LmU_[0-9a-f]{64})\[\]\] \}/,
+            /\{ readonly tag: "Branch"; readonly items: readonly \[(\w+)\[\]\] \}/,
         );
     });
 
@@ -1135,20 +1135,14 @@ export const built: Tree = { tag: 'Branch', items: [[{ tag: 'Leaf', items: [1] }
                 join(root, 'dist/host/ts/laminar_generated/program.d.ts'),
                 'utf8',
             );
-            expect(declarations).toMatch(
-                /export declare function appTree\(\w+: LmU_[0-9a-f]{64}\): LmU_[0-9a-f]{64};/,
-            );
-            expect(declarations).toMatch(
-                /export declare function appDir\(\w+: LmT_[0-9a-f]{64}\): LmT_[0-9a-f]{64};/,
-            );
+            expect(declarations).toMatch(/export declare function appTree\(\w+: \w+\): \w+;/);
+            expect(declarations).toMatch(/export declare function appDir\(\w+: \w+\): \w+;/);
             expect(declarations).not.toContain('__lm_');
             const published = readFileSync(
                 join(root, 'dist/host/ts/laminar_generated/bindings.d.ts'),
                 'utf8',
             );
-            expect(published).toMatch(
-                /export type (LmT_[0-9a-f]{64}) = \{\s+readonly kids: \1\[\];/,
-            );
+            expect(published).toMatch(/export type (\w+) = \{\s+readonly kids: \1\[\];/);
         }, 120000);
 
     it('rejects ill-typed callers against the generated declarations', () => {

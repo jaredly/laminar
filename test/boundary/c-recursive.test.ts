@@ -186,9 +186,10 @@ function run(command: string, args: string[], cwd: string, env?: NodeJS.ProcessE
 
 /** The C type names the host needs, read from the generated header. */
 function declaredTypes(header: string) {
-    const alias = (name: string): string => {
-        const match = new RegExp(`typedef (lm_u_[0-9a-f]+) ${name};`).exec(header);
-        if (!match) throw Error(`No alias ${name}`);
+    // The type of an echo function's parameter: a union is declared under its readable name.
+    const argument = (fn: string): string => {
+        const match = new RegExp(`typedef struct lm_app_${fn}_args \\{\\s+(\\w+) a0;`).exec(header);
+        if (!match) throw Error(`No argument of ${fn}`);
         return match[1]!;
     };
     const list = (element: string): string => {
@@ -200,22 +201,24 @@ function declaredTypes(header: string) {
     };
     const unionByCases = (cases: string): string => {
         const match = new RegExp(
-            `/\\* wire union ([0-9a-f]+) \\*/\\n/\\* cases: ${cases} \\*/`,
+            `/\\* cases: ${cases} \\*/\\n(?:typedef )?struct (lm_u_\\w+)`,
         ).exec(header);
         if (!match) throw Error(`No union with cases ${cases}`);
-        return `lm_u_${match[1]}`;
+        return match[1]!;
     };
-    const tree = alias('lm_app_echoTree_arg0');
-    const chain = alias('lm_app_echoChain_arg0');
-    const a = alias('lm_app_echoMutual_arg0');
-    const named = alias('lm_app_echoNamed_arg0');
-    const node = alias('lm_app_echoView_arg0');
+    const tree = argument('echoTree');
+    const chain = argument('echoChain');
+    const a = argument('echoMutual');
+    const named = argument('echoNamed');
+    const node = argument('echoView');
     const dirMatch =
-        /field map: f_6b696473=kids, f_6e616d65=name \*\/\nstruct (lm_t_[0-9a-f]+) \{/.exec(header);
+        /field map: f_6b696473=kids, f_6e616d65=name \*\/\n(?:typedef )?struct (lm_t_\w+) \{/.exec(
+            header,
+        );
     if (!dirMatch) throw Error('No Dir record');
     const dir = dirMatch[1]!;
     const bMatch = new RegExp(
-        `wire union ${a.slice('lm_u_'.length)} \\*/[\\s\\S]*?const (lm_u_[0-9a-f]+) \\*v0; \\} c2;/\\* Y \\*/`,
+        `cases: 1=X, 2=Y \\*/[\\s\\S]*?const (lm_u_\\w+) \\*v0; \\} c2;/\\* Y \\*/`,
     ).exec(header);
     if (!bMatch) throw Error('No B union');
     return {

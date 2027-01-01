@@ -30,7 +30,7 @@ import type {
     WireUnionPlan,
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
-import { goDeclaredType, tsWireType } from '@/src/backend/boundary-wire.ts';
+import { goDeclaredType, tsWireType, type ClaimedTypeNames } from '@/src/backend/boundary-wire.ts';
 import { needsAdapter, recursiveRecordsIn, toPublic, unionsIn } from '@/src/backends/ts/wire.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 
@@ -70,6 +70,14 @@ const planBoundary = (boundary: ValidatedBoundary) => ({
     ts: planTsBoundary(boundary),
 });
 const plansOf = (body: string, ops?: readonly string[]) => planBoundary(boundaryOf(body, ops));
+
+/** The readable name a backend declares a type under, or its fingerprint name when it has none. */
+const declaredName = (
+    names: ClaimedTypeNames,
+    kind: 'records' | 'unions' | 'errors',
+    fingerprint: string,
+    fallback: string,
+): string => names[kind].get(fingerprint)?.name ?? fallback;
 type Planned = ReturnType<typeof plansOf>;
 
 const signature = (planned: Planned, index = 0): BoundarySignaturePlan =>
@@ -200,9 +208,15 @@ describe('recursive marshalling plan', () => {
             fingerprint: rose.fingerprint,
             target: 'record',
         });
-        expect(tsWireType(rose)).toBe(`LmT_${rose.fingerprint}`);
-        expect(tsWireType(kids.element)).toBe(`LmT_${rose.fingerprint}`);
-        expect(tsWireType(kids)).toBe(`LmT_${rose.fingerprint}[]`);
+        const roseName = declaredName(
+            planned.ts.typeNames,
+            'records',
+            rose.fingerprint,
+            `LmT_${rose.fingerprint}`,
+        );
+        expect(tsWireType(rose, false, planned.ts.typeNames)).toBe(roseName);
+        expect(tsWireType(kids.element, false, planned.ts.typeNames)).toBe(roseName);
+        expect(tsWireType(kids, false, planned.ts.typeNames)).toBe(`${roseName}[]`);
     });
 
     it('expands a recursive nominal reached from outside its component, once', () => {
@@ -425,9 +439,10 @@ describe('recursive generated API spellings', () => {
         const tree = union(signature(planned).parameters[0]!);
         const chain = union(signature(planned).parameters[1]!);
         const rose = signature(planned).parameters[3] as WireRecordPlan;
-        const T = `lm_u_${tree.fingerprint}`;
-        const C = `lm_u_${chain.fingerprint}`;
-        const R = `lm_t_${rose.fingerprint}`;
+        const names = planned.compiled.c.typeNames;
+        const T = declaredName(names, 'unions', tree.fingerprint, `lm_u_${tree.fingerprint}`);
+        const C = declaredName(names, 'unions', chain.fingerprint, `lm_u_${chain.fingerprint}`);
+        const R = declaredName(names, 'records', rose.fingerprint, `lm_t_${rose.fingerprint}`);
         // One forward typedef per recursive record or union, before the first definition.
         for (const name of [T, C, R]) {
             expect(header).toContain(`typedef struct ${name} ${name};`);
@@ -437,9 +452,7 @@ describe('recursive generated API spellings', () => {
             // The definition is a bare struct, not a second typedef.
             expect(header).not.toContain(`typedef struct ${name} {`);
         }
-        expect(header.match(/typedef struct lm_[ut]_[0-9a-f]+ lm_[ut]_[0-9a-f]+;/g)).toHaveLength(
-            5,
-        );
+        expect(header.match(/typedef struct (lm_[ut]_\w+) \1;/g)).toHaveLength(5);
         // A direct ref is a const pointer in the member, the constructor and the getter.
         expect(header).toContain(`struct { int64_t v0; const ${C} *v1; } c2;`);
         expect(header).toContain(`${C}_Link(int64_t v0, const ${C} *v1)`);
@@ -453,7 +466,7 @@ describe('recursive generated API spellings', () => {
             .fingerprint;
         expect(header).toContain(`const ${R} *data; uint64_t length; } lm_l_${roseKids};`);
         // A non-recursive aggregate keeps the old typedef form.
-        expect(header).not.toMatch(/forward declarations[^]*typedef struct lm_t_[0-9a-f]+ \{/);
+        expect(header).not.toMatch(/forward declarations[^]*typedef struct lm_t_\w+ \{/);
     });
 
     it('spells a Go ref as a pointer slot and a slice element as itself', () => {
@@ -478,16 +491,35 @@ describe('recursive generated API spellings', () => {
         const tree = union(signature(planned).parameters[0]!);
         const chain = union(signature(planned).parameters[1]!);
         const rose = signature(planned).parameters[3] as WireRecordPlan;
-        expect(bindings).toContain(
-            `export type LmT_${rose.fingerprint} = { readonly kids: LmT_${rose.fingerprint}[]; readonly value: number };`,
+        const tsNames = planned.ts.typeNames;
+        const roseName = declaredName(
+            tsNames,
+            'records',
+            rose.fingerprint,
+            `LmT_${rose.fingerprint}`,
+        );
+        const treeName = declaredName(
+            tsNames,
+            'unions',
+            tree.fingerprint,
+            `LmU_${tree.fingerprint}`,
+        );
+        const chainName = declaredName(
+            tsNames,
+            'unions',
+            chain.fingerprint,
+            `LmU_${chain.fingerprint}`,
         );
         expect(bindings).toContain(
-            `{ readonly tag: "Branch"; readonly items: readonly [LmU_${tree.fingerprint}[]] }`,
+            `export type ${roseName} = { readonly kids: ${roseName}[]; readonly value: number };`,
         );
         expect(bindings).toContain(
-            `{ readonly tag: "Link"; readonly items: readonly [number, LmU_${chain.fingerprint}] }`,
+            `{ readonly tag: "Branch"; readonly items: readonly [${treeName}[]] }`,
         );
-        expect(planned.ts.records.map((entry) => entry.name)).toEqual([`LmT_${rose.fingerprint}`]);
+        expect(bindings).toContain(
+            `{ readonly tag: "Link"; readonly items: readonly [number, ${chainName}] }`,
+        );
+        expect(planned.ts.records.map((entry) => entry.name)).toEqual([roseName]);
         expect(planned.ts.unions.filter((entry) => entry.plan.recursive)).toHaveLength(4);
     });
 
@@ -496,9 +528,12 @@ describe('recursive generated API spellings', () => {
         expect(cAggregateDeclarations(planned.compiled.c.aggregates).join('\n')).toMatchSnapshot(
             'c',
         );
-        expect(goAggregateDeclarations(planned.compiled.go.aggregates).join('\n')).toMatchSnapshot(
-            'go',
-        );
+        expect(
+            goAggregateDeclarations(
+                planned.compiled.go.aggregates,
+                planned.compiled.go.typeNames,
+            ).join('\n'),
+        ).toMatchSnapshot('go');
         expect(generateTsBindings(planned.ts)).toMatchSnapshot('typescript');
     });
 });
@@ -559,10 +594,16 @@ describe('recursive declarations compile', () => {
                 join(root, 'laminar_generated/bindings.h'),
                 generateC(planned.boundary, planned.compiled.c).header,
             );
-            const C = `lm_u_${chain.fingerprint}`;
-            const T = `lm_u_${tree.fingerprint}`;
+            const cNames = planned.compiled.c.typeNames;
+            const C = declaredName(
+                cNames,
+                'unions',
+                chain.fingerprint,
+                `lm_u_${chain.fingerprint}`,
+            );
+            const T = declaredName(cNames, 'unions', tree.fingerprint, `lm_u_${tree.fingerprint}`);
             const listOfTree = (caseOf(tree, 'Branch').payload[0] as WireListPlan).fingerprint;
-            const R = `lm_t_${rose.fingerprint}`;
+            const R = declaredName(cNames, 'records', rose.fingerprint, `lm_t_${rose.fingerprint}`);
             const roseKids = (rose.fields.find((f) => f.name === 'kids')!.plan as WireListPlan)
                 .fingerprint;
             writeFileSync(
@@ -613,13 +654,20 @@ int main(void) {
             writeFileSync(join(root, 'go.mod'), 'module host\n\ngo 1.24\n');
             writeFileSync(
                 join(bindings, 'bindings.go'),
-                `package bindings\n\n${goAggregateDeclarations(planned.compiled.go.aggregates).join(
-                    '\n',
-                )}\n`,
+                `package bindings\n\n${goAggregateDeclarations(
+                    planned.compiled.go.aggregates,
+                    planned.compiled.go.typeNames,
+                ).join('\n')}\n`,
             );
-            const C = `LmU_${chain.fingerprint}`;
-            const T = `LmU_${tree.fingerprint}`;
-            const R = `Lm_${rose.fingerprint}`;
+            const goNames = planned.compiled.go.typeNames;
+            const C = declaredName(
+                goNames,
+                'unions',
+                chain.fingerprint,
+                `LmU_${chain.fingerprint}`,
+            );
+            const T = declaredName(goNames, 'unions', tree.fingerprint, `LmU_${tree.fingerprint}`);
+            const R = declaredName(goNames, 'records', rose.fingerprint, `Lm_${rose.fingerprint}`);
             writeFileSync(
                 join(root, 'main.go'),
                 `package main
@@ -662,10 +710,11 @@ func main() {
         const { planned, tree, chain, a, rose } = fixtureNames();
         const root = scratch();
         writeFileSync(join(root, 'bindings.ts'), generateTsBindings(planned.ts)!);
-        const T = `LmU_${tree.fingerprint}`;
-        const C = `LmU_${chain.fingerprint}`;
-        const A = `LmU_${a.fingerprint}`;
-        const R = `LmT_${rose.fingerprint}`;
+        const tsNames = planned.ts.typeNames;
+        const T = declaredName(tsNames, 'unions', tree.fingerprint, `LmU_${tree.fingerprint}`);
+        const C = declaredName(tsNames, 'unions', chain.fingerprint, `LmU_${chain.fingerprint}`);
+        const A = declaredName(tsNames, 'unions', a.fingerprint, `LmU_${a.fingerprint}`);
+        const R = declaredName(tsNames, 'records', rose.fingerprint, `LmT_${rose.fingerprint}`);
         writeFileSync(
             join(root, 'use.ts'),
             `import { ${T}, ${T}__is, type ${C}, type ${A}, type ${R} } from './bindings.ts';

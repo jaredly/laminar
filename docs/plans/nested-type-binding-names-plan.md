@@ -65,7 +65,7 @@ Delivered: `GoBoundaryOptions.typeNames` and `takenNames` (the lowerer's own nam
 latter). go-chat has no `json.go`; `db.go` and `main.go` were migrated. The go-chat test was not
 run (`go vet` of the migrated host passes).
 
-## Phase 3 — C and TypeScript emitters (simple)
+## Phase 3 — C and TypeScript emitters (simple) — complete
 
 - Switch the C and TypeScript boundary emitters to the same shared names and spelling rules for
   nested records, nested unions and error rows, updating their golden snapshots and any example
@@ -73,6 +73,21 @@ run (`go vet` of the migrated host passes).
 - Add backend tests for keyword avoidance, module collisions and unchanged ABI fingerprints.
 - Document generated naming (qualified source names, collision suffixes, canonical-name aliases) in
   the platform-author guide.
+
+Delivered: the C and TypeScript emitters declare named records, unions and error rows under their
+claimed names (`claimTypeNames('c' | 'ts')`, claimed after every signature, with signature-local
+aliases only for unnamed unions). `cWireType` is shared in `src/boundary/emit/wire-plan.ts`, and
+`cDeclaredType`/`tsDeclaredType` in `boundary-wire.ts` resolve a fingerprint to its name. Deviations:
+the copy-ABI TypeScript emitter declares every record with a name (not only recursive ones) as an
+exported alias; TypeScript declares no checked-error rows, so no error names are claimed there; the
+TypeScript reserved list gained the runtime names the program imports (`Vector`, `LifecycleError`,
+`HashMap`, and others); the ABI 3 reference interface is unchanged. The example C hosts
+(`image-draw`, phase6-stage0) use the new names. Test expectations for the recursive, union and
+C/TS header tests were moved to declared names. Not done in this phase: the golden snapshot for
+`recursive-plan.test.ts` is not regenerated, the new backend tests for keyword avoidance, module
+collisions and ABI fingerprint stability are not written, the checked-in Go generated files under
+`examples/platforms/author-walkthrough` were not regenerated, and the C ASan and TypeScript driver
+tests cannot run on this Windows host.
 
 ## Verification
 

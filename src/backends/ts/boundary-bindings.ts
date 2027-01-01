@@ -34,6 +34,7 @@ import {
 } from '@/src/backend/boundary-reference.ts';
 import {
     commentSafe,
+    type ClaimedTypeNames,
     tsPropertyKey,
     tsRecordTypeText,
     tsWireType,
@@ -44,7 +45,7 @@ const q = JSON.stringify;
 const caseType = (union: TsUnionPlan, name: string): string =>
     `Extract<${union.name}, { readonly tag: ${q(name)} }>`;
 
-function declareUnion(union: TsUnionPlan): string {
+function declareUnion(union: TsUnionPlan, names: ClaimedTypeNames): string {
     const lines: string[] = [];
     lines.push(
         `/** Wire union ${union.fingerprint.slice(0, 16)}: ${commentSafe(
@@ -57,7 +58,7 @@ function declareUnion(union: TsUnionPlan): string {
     lines.push(`export const ${union.name} = {`);
     union.plan.cases.forEach((entry) => {
         const parameters = entry.payload
-            .map((item, index) => `v${index}: ${tsWireType(item)}`)
+            .map((item, index) => `v${index}: ${tsWireType(item, false, names)}`)
             .join(', ');
         const value = entry.payload.length
             ? `{ tag: ${q(entry.name)}, items: [${entry.payload.map((_, index) => `v${index}`).join(', ')}] }`
@@ -77,6 +78,8 @@ function declareUnion(union: TsUnionPlan): string {
     lines.push(
         `export const ${union.tags} = [${union.plan.cases.map((entry) => q(entry.name)).join(', ')}] as const;`,
     );
+    // The other source names of the union: plain types, with no helpers of their own.
+    for (const alias of union.aliases) lines.push(`export type ${alias} = ${union.name};`);
     return lines.join('\n');
 }
 
@@ -85,9 +88,12 @@ function declareUnion(union: TsUnionPlan): string {
  * recursive union is already a named alias). Aliases of mutually recursive types may refer to
  * each other in any order.
  */
-const declareRecord = (record: TsRecordPlan): string =>
-    `/** Recursive wire record ${record.fingerprint.slice(0, 16)}. */\n` +
-    `export type ${record.name} = ${tsRecordTypeText(record.plan)};`;
+const declareRecord = (record: TsRecordPlan, names: ClaimedTypeNames): string =>
+    [
+        `/** Wire record ${record.fingerprint.slice(0, 16)}. */`,
+        `export type ${record.name} = ${tsRecordTypeText(record.plan, false, names)};`,
+        ...record.aliases.map((alias) => `export type ${alias} = ${record.name};`),
+    ].join('\n');
 
 /**
  * Source of `laminar_generated/bindings.ts`, or undefined when the boundary carries no union and
@@ -100,8 +106,8 @@ export function generateTsBindings(plan: TsBoundaryOptions): string | undefined 
         '// Import these from a host module; the program converts them at the boundary.',
         '',
     ];
-    for (const record of plan.records) lines.push(declareRecord(record), '');
-    for (const union of plan.unions) lines.push(declareUnion(union), '');
+    for (const record of plan.records) lines.push(declareRecord(record, plan.typeNames), '');
+    for (const union of plan.unions) lines.push(declareUnion(union, plan.typeNames), '');
     if (plan.unionAliases.length) {
         lines.push('// Readable aliases for the unions in each signature.');
         for (const alias of plan.unionAliases)

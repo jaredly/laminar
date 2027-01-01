@@ -28,6 +28,7 @@ import type {
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import {
+    cDeclaredType,
     cUnionNames,
     encodeCaseIdentifier,
     goDeclaredType,
@@ -457,8 +458,38 @@ export const goWireType = (plan: WireValuePlan, names?: ClaimedTypeNames): strin
 export const goErrorType = (plan: BoundaryErrorPlan, names?: ClaimedTypeNames): string =>
     plan.cases.length ? goDeclaredType(names, 'error', plan.fingerprint) : 'struct{}';
 
-export const cErrorType = (plan: BoundaryErrorPlan): string | null =>
-    plan.cases.length ? `lm_e_${plan.fingerprint}` : null;
+/** The C spelling of a wire value: `lm_view` for strings and bytes, records and unions by name. */
+export const cWireType = (plan: WireValuePlan, names?: ClaimedTypeNames): string => {
+    switch (plan.kind) {
+        case 'unit':
+        case 'bool':
+        case 'u8':
+            return 'uint8_t';
+        case 'u32':
+            return 'uint32_t';
+        case 'int':
+            return 'int64_t';
+        case 'u64':
+            return 'uint64_t';
+        case 'float':
+            return 'double';
+        case 'string':
+        case 'bytes':
+            return 'lm_view';
+        case 'resource':
+            return 'uint64_t';
+        case 'record':
+        case 'union':
+            return cDeclaredType(names, plan.kind, plan.fingerprint);
+        case 'ref':
+            return cDeclaredType(names, plan.target, plan.fingerprint);
+        case 'list':
+            return `lm_l_${plan.fingerprint}`;
+    }
+};
+
+export const cErrorType = (plan: BoundaryErrorPlan, names?: ClaimedTypeNames): string | null =>
+    plan.cases.length ? cDeclaredType(names, 'error', plan.fingerprint) : null;
 
 /** A signature position whose wire value is directly a union. */
 export type AliasSite = {

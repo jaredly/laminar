@@ -72,6 +72,7 @@ export type CUnionNames = {
 
 export const cUnionTypeName = (fingerprint: string): string => `lm_u_${fingerprint}`;
 export const cRecordTypeName = (fingerprint: string): string => `lm_t_${fingerprint}`;
+export const cErrorTypeName = (fingerprint: string): string => `lm_e_${fingerprint}`;
 
 export function cUnionNames(
     plan: WireUnionPlan,
@@ -169,6 +170,22 @@ export const goDeclaredType = (
     names?.[`${kind}s`].get(fingerprint)?.name ??
     { record: goRecordTypeName, union: goUnionTypeName, error: goErrorTypeName }[kind](fingerprint);
 
+/** The C type of a record, union or checked-error row: its readable name, if it has one. */
+export const cDeclaredType = (
+    names: ClaimedTypeNames | undefined,
+    kind: 'record' | 'union' | 'error',
+    fingerprint: string,
+): string =>
+    names?.[`${kind}s`].get(fingerprint)?.name ??
+    { record: cRecordTypeName, union: cUnionTypeName, error: cErrorTypeName }[kind](fingerprint);
+
+/** The TypeScript type of a record or union: its readable name, if it has one. */
+export const tsDeclaredType = (
+    names: ClaimedTypeNames | undefined,
+    kind: 'record' | 'union',
+    fingerprint: string,
+): string | undefined => names?.[`${kind}s`].get(fingerprint)?.name;
+
 /**
  * Exported names that generated code or its language already uses. Source names are capitalized,
  * so they cannot be Go or TypeScript keywords, and C names carry an `lm_` prefix.
@@ -200,11 +217,15 @@ const RESERVED_TYPE_NAMES: Record<TypeNameBackend, readonly string[]> = {
         'StatusLifecycleError',
         'StatusOk',
     ],
+    // The ECMAScript globals a declaration would shadow, then the names the generated program and
+    // its runtime import or declare in the same module (`LifecycleError`, `Vector`, ...).
     ts: [
         'Array',
         'ArrayBuffer',
         'BigInt',
         'Boolean',
+        'Channel',
+        'Char',
         'DataView',
         'Date',
         'Error',
@@ -212,9 +233,16 @@ const RESERVED_TYPE_NAMES: Record<TypeNameBackend, readonly string[]> = {
         'Extract',
         'Function',
         'Generator',
+        'HashMap',
+        'HashSet',
         'Iterable',
         'Iterator',
         'JSON',
+        'LaminarUncaught',
+        'LifecycleError',
+        'LmList',
+        'LmOnce',
+        'LmPublic',
         'Map',
         'Math',
         'Number',
@@ -231,6 +259,7 @@ const RESERVED_TYPE_NAMES: Record<TypeNameBackend, readonly string[]> = {
         'String',
         'Symbol',
         'Uint8Array',
+        'Vector',
     ],
 };
 
@@ -477,11 +506,13 @@ export function wireDeep(plan: WireValuePlan): boolean {
  * union uses this public form throughout; in particular bytes are a `Uint8Array` there, copied
  * to and from the program's internal `Vector` of numbers at the boundary. Values without a union
  * keep the TypeScript profile's existing representation (a bytes value is still the runtime
- * `Vector`), so ordinary hosted operations and exports are unchanged.
+ * `Vector`), so ordinary hosted operations and exports are unchanged. A record or union with a
+ * readable name (`names`) is spelled by that name.
  */
 export function tsWireType(
     plan: import('./boundary-plan.ts').WireValuePlan,
     readOnly = false,
+    names?: ClaimedTypeNames,
 ): string {
     switch (plan.kind) {
         case 'unit':
@@ -502,33 +533,42 @@ export function tsWireType(
             return 'Uint8Array';
         case 'ref':
             return plan.target === 'union'
-                ? tsUnionTypeName(plan.fingerprint)
-                : tsRecordTypeName(plan.fingerprint);
-        case 'record':
+                ? (tsDeclaredType(names, 'union', plan.fingerprint) ??
+                      tsUnionTypeName(plan.fingerprint))
+                : (tsDeclaredType(names, 'record', plan.fingerprint) ??
+                      tsRecordTypeName(plan.fingerprint));
+        case 'record': {
+            const named = tsDeclaredType(names, 'record', plan.fingerprint);
+            if (named) return named;
             return plan.recursive
                 ? tsRecordTypeName(plan.fingerprint)
-                : tsRecordTypeText(plan, readOnly);
+                : tsRecordTypeText(plan, readOnly, names);
+        }
         case 'union':
-            return tsUnionTypeName(plan.fingerprint);
+            return (
+                tsDeclaredType(names, 'union', plan.fingerprint) ??
+                tsUnionTypeName(plan.fingerprint)
+            );
         case 'list': {
             // Parameters are `readonly T[]` (the host's array is only read); results are `T[]`.
             // Union payloads are shared across signatures, so they always spell `T[]`.
-            const element = tsWireType(plan.element, readOnly);
+            const element = tsWireType(plan.element, readOnly, names);
             return `${readOnly ? 'readonly ' : ''}${element.startsWith('readonly ') ? `(${element})` : element}[]`;
         }
     }
 }
 
-/** The inline object type of a record (the right-hand side of a recursive record's alias). */
+/** The inline object type of a record (the right-hand side of a named or recursive record). */
 export function tsRecordTypeText(
     plan: import('./boundary-plan.ts').WireRecordPlan,
     readOnly = false,
+    names?: ClaimedTypeNames,
 ): string {
     return plan.fields.length
         ? `{ ${plan.fields
               .map(
                   (field) =>
-                      `readonly ${tsPropertyKey(field.name)}: ${tsWireType(field.plan, readOnly)}`,
+                      `readonly ${tsPropertyKey(field.name)}: ${tsWireType(field.plan, readOnly, names)}`,
               )
               .join('; ')} }`
         : '{}';
@@ -537,6 +577,7 @@ export function tsRecordTypeText(
 export function tsUnionNames(
     plan: WireUnionPlan,
     name = tsUnionTypeName(plan.fingerprint),
+    names?: ClaimedTypeNames,
 ): TsUnionNames {
     return {
         name,
@@ -546,21 +587,21 @@ export function tsUnionNames(
             name: entry.name,
             discriminator: entry.discriminator,
             key: tsPropertyKey(entry.name),
-            objectType: tsCaseObjectType(entry),
+            objectType: tsCaseObjectType(entry, names),
         })),
     };
 }
 
 /** `{ readonly tag: "Found"; readonly items: readonly [string] }`; `items` is absent when nullary. */
-export function tsCaseObjectType(entry: WireCasePlan): string {
+export function tsCaseObjectType(entry: WireCasePlan, names?: ClaimedTypeNames): string {
     const tag = `readonly tag: ${JSON.stringify(entry.name)}`;
     if (!entry.payload.length) return `{ ${tag} }`;
-    return `{ ${tag}; readonly items: readonly [${entry.payload.map((item) => tsWireType(item)).join(', ')}] }`;
+    return `{ ${tag}; readonly items: readonly [${entry.payload.map((item) => tsWireType(item, false, names)).join(', ')}] }`;
 }
 
 /** The union's public TS type text: the discriminated union of its case objects. */
-export const tsUnionTypeText = (plan: WireUnionPlan): string =>
-    plan.cases.map(tsCaseObjectType).join(' | ');
+export const tsUnionTypeText = (plan: WireUnionPlan, names?: ClaimedTypeNames): string =>
+    plan.cases.map((entry) => tsCaseObjectType(entry, names)).join(' | ');
 
 /**
  * How one public case sits in a concrete (compiler-erased) union layout. Found by case NAME:

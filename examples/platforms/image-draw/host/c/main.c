@@ -17,7 +17,7 @@
 #include <string.h>
 #include <stdint.h>
 
-typedef lm_t_e3b365e75d0f0ab84e665918972c8b8c0e59177c507d1427c3ec9a5150914011 lm_rgb;
+typedef lm_t_Rgb lm_rgb;
 
 typedef struct {
     int width;

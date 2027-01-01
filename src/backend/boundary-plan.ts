@@ -220,6 +220,8 @@ export type CBoundaryOptions = {
     readonly aggregates: readonly WireAggregatePlan[];
     /** Distinct error declarations, sorted by fingerprint; declared after all aggregates. */
     readonly errors: readonly BoundaryErrorPlan[];
+    /** Readable names of the records, unions and error rows that have a source name. */
+    readonly typeNames: ClaimedTypeNames;
     /** Readable per-signature union aliases, in export-then-host signature order. */
     readonly unionAliases: readonly WireUnionAlias[];
     /** Concrete layout id of `Vector(U8)` when any signature uses bytes. */
@@ -284,6 +286,8 @@ export type TsUnionPlan = {
     readonly tags: string;
     /** TS type text of the discriminated union. */
     readonly typeText: string;
+    /** Further source names of the union: plain type aliases of `name`, with no helpers. */
+    readonly aliases: readonly string[];
     readonly cases: readonly {
         readonly name: string;
         readonly discriminator: number;
@@ -297,8 +301,10 @@ export type TsUnionPlan = {
 export type TsRecordPlan = {
     readonly fingerprint: string;
     readonly plan: WireRecordPlan;
-    /** Exported type alias (`LmT_<fingerprint>`). */
+    /** Exported type alias: its readable name, or `LmT_<fingerprint>` for an unnamed recursive one. */
     readonly name: string;
+    /** Further source names of the record: plain type aliases of `name`. */
+    readonly aliases: readonly string[];
 };
 
 /** A readable TS alias (type and constant) for a signature-local union. */
@@ -314,10 +320,13 @@ export type TsBoundaryOptions = {
     /** One entry per wire union, in the same dependency order as `aggregates`. */
     readonly unions: readonly TsUnionPlan[];
     /**
-     * Recursive records, which need a named alias (`LmT_<fingerprint>`) because a structural
-     * object type cannot name itself. Non-recursive records stay inline.
+     * Records declared by name: every record with a source name, and every recursive record
+     * (which needs a named alias because a structural object type cannot name itself). Other
+     * records stay inline.
      */
     readonly records: readonly TsRecordPlan[];
+    /** Readable names of the records and unions that have a source name. */
+    readonly typeNames: ClaimedTypeNames;
     readonly unionAliases: readonly TsUnionAlias[];
     readonly hosts: readonly {
         readonly definition: string;

@@ -66,7 +66,7 @@ static char *dup_view(lm_view v) {
 #define ERR_MISUSE 4
 #define ERR_SYNTAX 5
 
-typedef lm_e_62b2775265ee14710f06b09fa2ce4574b1396cb43aae6a14ab00ec08f400dcc3 dberr;
+typedef lm_e_DbError dberr;
 
 static void set_err(dberr *e, lm_owner *owner, int tag, const char *fmt, const char *arg) {
     e->tag = tag;

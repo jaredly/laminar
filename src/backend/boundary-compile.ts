@@ -13,6 +13,7 @@ import type {
     BoundaryErrorPlan,
     BoundarySignaturePlan,
     CBoundaryExportPlan,
+    CBoundaryCallPlan,
     CBoundaryHostPlan,
     CBoundaryOptions,
     CrossingTypes,
@@ -451,14 +452,16 @@ export function compileBoundary(
         [base, `${base}Outcome`, `${base}Args`].forEach((n) => goReserved.add(n));
     reserveUnionNames(cReserved, aggregates, cDerived, cUnionTypeName);
     reserveUnionNames(goReserved, aggregates, goDerived, goUnionTypeName);
+    // Readable names of the records, unions and error rows, claimed after every signature and
+    // before any alias. A named union is declared under its source name, so it needs no alias.
+    const cTypeNames = claimTypeNames('c', { aggregates, errors: [...errors.values()] }, cReserved);
     const cAliases = claimAliases(
-        cSites,
+        cSites.filter((site) => !site.plan.sourceNames),
         cReserved,
         (site) => `_${aliasSuffix(site, 'arg', 'result')}`,
         '_',
         cDerived,
     );
-    // A named union is declared under its source name, so it needs no signature-local alias.
     const goTypeNames = claimTypeNames(
         'go',
         { aggregates, errors: [...errors.values()] },
@@ -472,6 +475,12 @@ export function compileBoundary(
         goDerived,
     );
 
+    // The C error spellings of signatures, now that the error rows have names.
+    const cNamed = <T extends CBoundaryCallPlan>(call: T): T => ({
+        ...call,
+        errorType: cErrorType(call.signature.errors, cTypeNames),
+    });
+
     // The Go spellings of signature types, now that the types have names.
     const goNamed = <T extends GoBoundaryCallPlan>(call: T): T => ({
         ...call,
@@ -484,10 +493,11 @@ export function compileBoundary(
         concrete,
         c: {
             headers: ['bindings.h', 'bindings_internal.h'],
-            exports: cExports,
-            hosts: cHosts,
+            exports: cExports.map(cNamed),
+            hosts: cHosts.map(cNamed),
             aggregates,
             errors: [...errors.values()].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1)),
+            typeNames: cTypeNames,
             unionAliases: cAliases,
             ...(bytesLayout ? { bytesLayout } : {}),
         },

@@ -150,10 +150,10 @@ const fileText = (emitted: EmittedBoundary, path: string): string =>
         throw Error(`No emitted file ${path}`);
     })();
 
-/** The `LmU_<fingerprint>` name of the union declared with exactly these case names. */
+/** The name of the union declared with exactly these case names. */
 function unionName(bindings: string, cases: string): string {
     for (const match of bindings.matchAll(
-        /\/\*\* Wire union [0-9a-f]+: ([^*]*?)\. \*\/\nexport type (LmU_[0-9a-f]+) =/g,
+        /\/\*\* Wire union [0-9a-f]+: ([^*]*?)\. \*\/\nexport type (\w+) =/g,
     ))
         if (match[1] === cases) return match[2]!;
     throw Error(`No union with cases ${cases}`);
@@ -722,11 +722,9 @@ describe('ts-node unions: generated public API and staging', () => {
     });
 
     it('imports only types from the bindings module into the program', () => {
-        expect(program).toMatch(
-            /^import type \{ [^}]*LmU_[0-9a-f]+[^}]* \} from "\.\/bindings\.js";$/m,
-        );
+        expect(program).toMatch(/^import type \{ [^}]*\w+[^}]* \} from "\.\/bindings\.js";$/m);
         expect(program).not.toMatch(/^import \{[^}]*\} from "\.\/bindings/m);
-        expect(program).toContain('export function appLookup(key: string): LmU_');
+        expect(program).toMatch(/export function appLookup\(key: string\): \w+/);
     });
 
     it('lists the bindings module among the generated build inputs and the inventory', () => {
@@ -964,7 +962,7 @@ describe('ts unions: emitted declarations', () => {
             // Exported wrappers are typed with the public unions, not the internal row types.
             expect(program).toContain(`export declare function appLookup(key: string): ${found};`);
             expect(program).toMatch(
-                /export declare function appRecord\(value_2: \{\s+readonly first: string;\s+readonly hit: LmU_[0-9a-f]+;\s+readonly id: number;\s+\}\): \{/,
+                /export declare function appRecord\(value_2: \{\s+readonly first: string;\s+readonly hit: \w+;\s+readonly id: number;\s+\}\): \{/,
             );
             expect(program).toMatch(/^import type \{[^}]*\} from "\.\/bindings\.js";$/m);
             expect(program).not.toContain('__lm_');

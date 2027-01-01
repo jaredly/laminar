@@ -28,6 +28,8 @@ import type {
     TsUnionPlan,
 } from '@/src/backend/boundary-plan.ts';
 import {
+    claimTypeNames,
+    tsDeclaredType,
     tsRecordTypeName,
     tsUnionNames,
     tsUnionTypeName,
@@ -69,9 +71,19 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
     }));
     // After every signature: a recursive nominal's entry is its first expansion at a position.
     const aggregates = wires.aggregates();
+    // Readable names come after every signature, and never move a fingerprint name. The copy ABI
+    // declares no checked-error rows, so only records and unions take names here.
+    const reserved = new Set<string>(taken);
+    reserveUnionNames(reserved, aggregates, tsDerived, tsUnionTypeName);
+    const typeNames = claimTypeNames('ts', { aggregates, errors: [] }, reserved);
     const unions: TsUnionPlan[] = aggregates.flatMap((aggregate) => {
         if (aggregate.kind !== 'union') return [];
-        const names = tsUnionNames(aggregate);
+        const declared = tsDeclaredType(typeNames, 'union', aggregate.fingerprint);
+        const names = tsUnionNames(
+            aggregate,
+            declared ?? tsUnionTypeName(aggregate.fingerprint),
+            typeNames,
+        );
         return [
             {
                 fingerprint: aggregate.fingerprint,
@@ -79,7 +91,8 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
                 name: names.name,
                 is: names.is,
                 tags: names.tags,
-                typeText: tsUnionTypeText(aggregate),
+                typeText: tsUnionTypeText(aggregate, typeNames),
+                aliases: typeNames.unions.get(aggregate.fingerprint)?.aliases ?? [],
                 cases: names.cases.map((entry) => ({
                     name: entry.name,
                     discriminator: entry.discriminator,
@@ -89,24 +102,26 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
             },
         ];
     });
-    const records: TsRecordPlan[] = aggregates.flatMap((aggregate) =>
-        aggregate.kind === 'record' && aggregate.recursive
-            ? [
-                  {
-                      fingerprint: aggregate.fingerprint,
-                      plan: aggregate,
-                      name: tsRecordTypeName(aggregate.fingerprint),
-                  },
-              ]
-            : [],
-    );
-    const reserved = new Set<string>(taken);
-    reserveUnionNames(reserved, aggregates, tsDerived, tsUnionTypeName);
+    const records: TsRecordPlan[] = aggregates.flatMap((aggregate) => {
+        if (aggregate.kind !== 'record') return [];
+        const claimed = typeNames.records.get(aggregate.fingerprint);
+        // A record is declared by name when it has one, or when it recurs and needs an alias.
+        if (!claimed && !aggregate.recursive) return [];
+        return [
+            {
+                fingerprint: aggregate.fingerprint,
+                plan: aggregate,
+                name: claimed?.name ?? tsRecordTypeName(aggregate.fingerprint),
+                aliases: claimed?.aliases ?? [],
+            },
+        ];
+    });
     const sites = [...exports, ...hosts].flatMap((entry) =>
         aliasSites(entry.symbol, entry.base, entry.signature),
     );
+    // A union with a source name is spelled by that name, so only unnamed unions get an alias.
     const unionAliases: TsUnionAlias[] = claimAliases(
-        sites,
+        sites.filter((site) => !site.plan.sourceNames),
         reserved,
         (site) => aliasSuffix(site, 'Arg', 'Result'),
         '',
@@ -116,6 +131,7 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
         aggregates,
         unions,
         records,
+        typeNames,
         unionAliases,
         hosts: hosts.map(({ definition, symbol, signature }) => ({
             definition,
