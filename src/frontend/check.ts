@@ -2,7 +2,7 @@ import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
 import { decodeDeclarationIdentity, definitionIdentity } from './identity.ts';
 import { impliesPredicate, type Bound } from './constraints.ts';
-import { freezeTree } from './elaborated.ts';
+import { freezeChecked, freezeTree } from './elaborated.ts';
 import { type Decl, type Linear, type TestItem, type TypeDecl } from './ast.ts';
 import {
     Group,
@@ -121,8 +121,9 @@ export type GroupDelta =
 
 /**
  * Every scheme and type definition a checker has published. Each is a copy that no caller holds,
- * deeply frozen, so a checker, its forks and the interfaces it returns share the same object. A
- * missed mutation then throws instead of changing another definition.
+ * so a checker, its forks and the interfaces it returns share the same object, and none of them
+ * changes it. Under `LAMINAR_VERIFY_IR` it is also deeply frozen, so that a missed mutation
+ * throws instead of changing another definition.
  */
 const published = new WeakSet<object>();
 /** The copy of each published declaration whose effect limits were moved to `NOWHERE`. */
@@ -140,9 +141,9 @@ const importedConstructors = new WeakMap<
 /** A published copy of `declared`, which is itself if it was published already. */
 export function publish<T extends object>(declared: T): T {
     if (published.has(declared)) return declared;
-    // Detached before freezing: the caller's object, and any source syntax in an alias, stay theirs.
+    // Detached: the caller's object, and any source syntax in an alias, stay theirs.
     const copy = structuredClone(declared);
-    published.add(freezeTree(copy));
+    published.add(freezeChecked(copy));
     return copy;
 }
 
@@ -159,7 +160,7 @@ function elsewhere<T extends object>(declared: T): T {
     const copy = structuredClone(declared);
     for (const entry of (copy as { effects: EffectEntry[] }).effects)
         for (const limit of entry.limits) limit.loc = NOWHERE;
-    published.add(freezeTree(copy));
+    published.add(freezeChecked(copy));
     if (shared) relocated.set(declared, copy);
     return copy;
 }
@@ -1163,7 +1164,7 @@ export class Checker {
                     bounds.unshift({ predicate: 'Droppable', parameter });
             const scheme = bounds.length ? { ...member.scheme, bounds } : member.scheme;
             const elaboration = bounds.length
-                ? freezeTree({
+                ? freezeChecked({
                       ...member.elaboration,
                       signature: {
                           ...member.elaboration.signature,

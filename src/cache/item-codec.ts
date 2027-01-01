@@ -17,7 +17,7 @@
 // `REF` followed by the index. A short string is written where it is, unless it starts with
 // `REF` itself, which would read as a reference.
 import type { AnalysisDefinition } from '../frontend/elaborated.ts';
-import { freezeTree } from '../frontend/elaborated.ts';
+import { freezeChecked } from '../frontend/elaborated.ts';
 import type { GroupDelta } from '../frontend/check.ts';
 
 /**
@@ -258,8 +258,8 @@ export function decodeValue(text: string, kind = 'value'): { value: unknown } | 
 }
 
 /**
- * One checked definition. Elaborations are frozen when the checker makes them, so decoding
- * freezes them as well: a restored definition is as immutable as a fresh one.
+ * One checked definition. Elaborations are frozen under verification when the checker makes
+ * them, and decoding treats them the same: a restored definition is like a fresh one.
  */
 export function encodeDefinition(definition: AnalysisDefinition): string {
     return encodeValue(definition, 'definition');
@@ -267,7 +267,7 @@ export function encodeDefinition(definition: AnalysisDefinition): string {
 
 export function decodeDefinition(text: string): AnalysisDefinition | undefined {
     const decoded = decodeValue(text, 'definition');
-    return decoded && freezeTree(decoded.value as AnalysisDefinition);
+    return decoded && freezeChecked(decoded.value as AnalysisDefinition);
 }
 
 /**

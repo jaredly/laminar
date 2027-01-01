@@ -30,6 +30,7 @@ import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
+import { verifyIR } from '../verification.ts';
 
 /** Compile-time member selection, or a forwarded clause of the enclosing definition. */
 export type MethodEvidence<T, V = string> = {
@@ -355,7 +356,16 @@ export function freezeTree<T>(value: T): T {
     return value;
 }
 
-/** Mutable construction is internal; finish emits a detached, frozen, serializable DTO. */
+/**
+ * Freezes a checker DTO only under `LAMINAR_VERIFY_IR`, so that a write to one fails in tests.
+ * Nothing may rely on the value being frozen: a normal run leaves it as it is.
+ */
+export const freezeChecked = <T>(value: T): T => (verifyIR ? freezeTree(value) : value);
+
+/**
+ * Mutable construction is internal; finish emits a detached, serializable DTO, which is frozen
+ * under verification.
+ */
 export class ElaborationBuilder {
     private ids = new WeakMap<object, NodeId>();
     private nodes: (ElaboratedNode & { type?: FlowTy })[] = [];
@@ -847,7 +857,7 @@ export class ElaborationBuilder {
         // Keep the indexed source objects used by the legacy occurrence-type map.
         detached.source = source;
         detached.declaration = declaration;
-        return freezeTree(detached);
+        return freezeChecked(detached);
     }
 }
 

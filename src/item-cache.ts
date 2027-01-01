@@ -12,7 +12,7 @@
 // `test/item-cache.test.ts` compares the two over every example.
 import type { Checker, GroupDelta } from './frontend/check.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
-import { freezeTree, isElaboration } from './frontend/elaborated.ts';
+import { freezeChecked, isElaboration } from './frontend/elaborated.ts';
 import { markCanonical } from './frontend/canonical-elaboration.ts';
 import {
     refId,
@@ -541,7 +541,7 @@ export class UnitItems {
                           rebase === 'same' ? (n) => n : rebase,
                           rename,
                       ).map((d) =>
-                          isElaboration(d) ? markCanonical(freezeTree(d)) : freezeTree(d),
+                          isElaboration(d) ? markCanonical(freezeChecked(d)) : freezeChecked(d),
                       ),
                       delta: rebaseValue(
                           found.delta,

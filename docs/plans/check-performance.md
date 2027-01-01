@@ -248,7 +248,7 @@ needs re-recording where it passes (`--update-snapshots`).
   `headerItems`, `resolveRuntimeServices` and the module graph should share the session's
   `ParseMemo`), and fix any that bypass it.
 
-## Phase 5: freeze and clone only under verification (complex)
+## Phase 5: freeze and clone only under verification (complex) — done
 
 - Make the frozen-DTO assertions (`ElaborationBuilder.finish`, `Checker.publish` and `install`,
   `canonicalElaboration`, `runTypedProgram`'s `structuredClone` + `freezeTree`) conditional on
@@ -256,6 +256,48 @@ needs re-recording where it passes (`--update-snapshots`).
 - First check that nothing relies on them for behavior: `Object.isFrozen` tests, and places where
   a shared object is mutated after a clone that would be removed. Each removed clone needs an
   argument that the value is not mutated; keep the clone if there is none.
+
+Result: `freezeChecked` (`src/frontend/elaborated.ts`) freezes only under verification. It is used
+by `ElaborationBuilder.finish`, `publish` and `elsewhere` in `check.ts`, the rebuilding of an
+elaboration with bounds, `canonicalElaboration`, and the two places that restore definitions
+(`decodeDefinition` and the item cache restore), so restored and fresh definitions stay alike.
+
+Safety:
+
+- Removing these freezes changes no behavior. Every normal run so far had them, and a write to a
+  frozen object throws in a module, so no run that succeeded wrote to one. Nothing uses
+  `Reflect.set` or asks `isFrozen` of these objects. The `isFrozen` uses are `factsOf` and the
+  optimized verifier, on program bodies, whose freezing in lowering is unchanged, and the
+  freezing code emitted for constants.
+- The clones in `finish` and `publish` (and `elsewhere`) are kept. `finish`'s detaches the result
+  from the builder's and the scheme's arrays, and `publish`'s from the checker's caller, who may
+  still change its object. Showing that none does was not worth the 0.02 s and 0.09 s they cost.
+- `runTypedProgram` copies and freezes under verification. Otherwise it copies only a program that
+  is not frozen, or a linked run. The evaluator writes nothing to a program (it has always run a
+  frozen copy). A frozen program cannot be changed by anyone (`freezeTree` is deep). A constant run
+  ends before `evaluateConstants` returns, and `finalizeConstants` freezes what its pool refers to.
+  A linked run is copied because `unitFingerprints` is keyed by unit, and the programs of a hot
+  session share units.
+- The other freezes and clones (lowering, constants, specialization, representations) are not in
+  this phase and are unchanged.
+
+In a cold asteroids profile, `freezeTree` and `structuredClone` went from about 0.58 s to about
+0.11 s.
+
+Benchmark (`bun run bench:check`, five runs each; base `c1618def` and this phase from two copies in
+temp directories of equal path length, alternated):
+
+| App | Run | Base, run 1 / run 2 | Phase 5, run 1 / run 2 |
+| --- | --- | --- | --- |
+| asteroids | cold | 4.25 s / 4.22 s | 3.87 s / 3.81 s |
+| asteroids | warm | 2.80 s / 2.76 s | 2.44 s / 2.46 s |
+| empty | cold | 1.19 s / 1.19 s | 1.14 s / 1.14 s |
+| empty | warm | 0.87 s / 0.87 s | 0.84 s / 0.84 s |
+
+Tests: 34 files around the checker, caches, evaluator, REPL, hot reload and language service, run
+with `LAMINAR_VERIFY_IR` at 1 and at 0 (a second preload, since `test/setup.ts` sets it). With 1,
+the failures are those of the base. With 0, the only others are six tests that assert that checker
+results are frozen.
 
 ## Phase 6: reach 5 seconds (complex)
 

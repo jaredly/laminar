@@ -473,7 +473,14 @@ function* runTypedProgram(
     options: Omit<ReferenceOptions, 'stdin' | 'key'>,
 ): Execution {
     let rng = 0;
-    program = freezeTree(structuredClone(program));
+    // The evaluator writes nothing to the program, so a copy only guards against its holder
+    // changing it during or between runs. None is needed for one that is already frozen
+    // (`freezeTree` is deep), or for a constant run, which ends before it returns to the holder.
+    // A linked run is copied: `unitFingerprints` is keyed by unit, and units are shared between
+    // the programs of a session.
+    if (verifyIR) program = freezeTree(structuredClone(program));
+    else if (options.link || (!options.constants && !Object.isFrozen(program)))
+        program = structuredClone(program);
     // Validate the entire compilation unit before executing any effects.
     if (verifyIR) verifyTypedProgram(program);
     const descriptors = reportingDescriptors(program.nominalTypes);
