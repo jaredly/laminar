@@ -17,6 +17,16 @@ const SRC = join(repoRoot, 'src');
 /** Files allowed to call JSON.stringify, grouped by why. */
 const ALLOWED_GROUPS: readonly { reason: string; files: readonly string[] }[] = [
     {
+        reason: 'Android build tooling: quotes values in diagnostics and writes build configuration',
+        files: [
+            'src/backend/host.ts',
+            'src/backends/c/android-assembly.ts',
+            'src/backends/c/android-config.ts',
+            'src/backends/c/android-package.ts',
+            'src/backends/c/android-run.ts',
+        ],
+    },
+    {
         reason: 'Emitted target source: emitters quote names and literals in generated code, write build records and format backend diagnostics',
         files: [
             'src/backend/boundary-reference.ts',
@@ -36,8 +46,11 @@ const ALLOWED_GROUPS: readonly { reason: string; files: readonly string[] }[] = 
             'src/backends/ts/assembly.ts',
             'src/backends/ts/boundary-bindings.ts',
             'src/backends/ts/boundary-host-adapter.ts',
+            'src/backends/ts/boundary-reuse.ts',
             'src/backends/ts/boundary.ts',
             'src/backends/ts/build.ts',
+            'src/backends/ts/copiers.ts',
+            'src/backends/ts/hashers.ts',
             'src/backends/ts/lower/assemble.ts',
             'src/backends/ts/lower/branches.ts',
             'src/backends/ts/lower/calls.ts',

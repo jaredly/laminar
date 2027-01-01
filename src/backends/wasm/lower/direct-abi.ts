@@ -4,6 +4,7 @@ import {
     type ConcreteCode,
     type ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 import { armPatterns, positions, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import { children, layout, scalarKind, scalarType, type WasmLowering } from './module.ts';
 import { resolveNative } from './natives.ts';
@@ -638,7 +639,7 @@ export function classifyDirectCodes(
                 return { kind: 'boxed', layout: p.layout, lens: false };
             });
             const previous = forms.get(c.id)!;
-            if (JSON.stringify(previous) !== JSON.stringify(derived)) {
+            if (!structuralEqual(previous, derived)) {
                 forms.set(c.id, derived);
                 changed = true;
             }

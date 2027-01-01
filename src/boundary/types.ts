@@ -3,6 +3,7 @@
 // Everything here is produced by `validateBoundary`; the fixture builder and, later, the parent
 // supply the same inputs. Nothing in this module reads files, invokes tools, or selects an
 // adapter: it only describes the boundary that later stages generate.
+import type { SourceName } from '../source-name.ts';
 import type { Diagnostic, Span } from '../diagnostics.ts';
 import type { SourceId, SourceRegistry, SourceUnit } from '../sources.ts';
 import type { TargetConfig } from '../backend/target.ts';
@@ -682,16 +683,9 @@ export type ValidatedWrapper = {
     loc?: SourceMark;
 };
 
-const VALIDATED_BOUNDARY_BRAND: unique symbol = Symbol('ValidatedBoundary');
+export type { SourceName };
 
-/** A source declaration that names a wire type or a checked-error row. */
-export type SourceName = {
-    /** Qualified source name, `Module.Name`. */
-    readonly name: string;
-    /** The source that declares it (empty for the prelude). Only tells colliding names apart. */
-    readonly sourceId: string;
-    readonly declaration: 'nominal' | 'alias';
-};
+const VALIDATED_BOUNDARY_BRAND: unique symbol = Symbol('ValidatedBoundary');
 
 /**
  * The source names of the boundary's types. Every list is nonempty and its first entry is the
