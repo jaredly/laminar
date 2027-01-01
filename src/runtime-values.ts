@@ -177,6 +177,8 @@ export const scalarNativeNames = [
     '>=',
     '<=',
     'not',
+    'intMin',
+    'intMax',
     'toFloat',
     'floatToBits',
     'floatFromBits',
@@ -393,6 +395,11 @@ export function scalarNative(
             return compare((a, b) => a <= b);
         case 'not':
             return !data(0);
+        // Int is 64 bits wherever a value of this file's kind is computed.
+        case 'intMin':
+            return -(1n << 63n);
+        case 'intMax':
+            return (1n << 63n) - 1n;
         case 'toFloat':
             return Number(int(0));
         case 'floatToBits':

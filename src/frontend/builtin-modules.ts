@@ -6,6 +6,7 @@ import { builtinTypes } from './builtins.ts';
 import { builtinSourceInventory, type BuiltinSourceEntry } from './builtin-table.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
+import { unitIdentity } from './identity.ts';
 import { nativeDefinition } from '../definition-names.ts';
 import { listMemberSpellings } from './list-library.ts';
 import { mapMemberSpellings } from './map-library.ts';
@@ -94,16 +95,22 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
     ]);
 }
 
-/** The natives that only the compiler's `Task` library sees, by name. */
-export function libraryBindings(): Map<string, { scheme: Scheme; definition: string }> {
+/** The natives that only the compiler-supplied module checked as `unitId` sees, by name. */
+export function libraryBindings(
+    unitId: string,
+): Map<string, { scheme: Scheme; definition: string }> {
+    const natives = builtinSourceInventory.flatMap((entry) =>
+        entry.visibility === 'library' && unitIdentity(entry.module) === unitId
+            ? [entry.native]
+            : [],
+    );
+    if (!natives.length) return new Map();
     const schemes = builtinTypes();
     return new Map(
-        builtinSourceInventory
-            .filter((entry) => entry.visibility === 'library')
-            .map(({ native }) => [
-                native,
-                { scheme: schemes.get(native)!, definition: nativeDefinition(native) },
-            ]),
+        natives.map((native) => [
+            native,
+            { scheme: schemes.get(native)!, definition: nativeDefinition(native) },
+        ]),
     );
 }
 

@@ -273,6 +273,20 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    intMin: {
+        category: 'other',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    intMax: {
+        category: 'other',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
     floatToBits: {
         category: 'conversion',
         directCall: true,

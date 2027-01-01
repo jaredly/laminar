@@ -66,6 +66,16 @@ export function simpleNative(
               binary('*', constant(-1), args[0]!);
     if (op === 'charCode') return go`${charCode(low)}(${args[0]})`;
     if (op === 'charFromCode') return go`${charFromCode(low)}(${args[0]})`;
+    // A call, because Go would refuse to convert the constant itself to an unsigned type.
+    if (op === 'intMin' || op === 'intMax') {
+        const name = op === 'intMin' ? 'laminarIntMin' : 'laminarIntMax';
+        const value = op === 'intMin' ? '-9223372036854775808' : '9223372036854775807';
+        const helper = low.registry.hostFunction(name, () => ({
+            signature: `func ${name}() int64`,
+            body: [`return ${value}`],
+        }));
+        return go`${helper}()`;
+    }
     if (op === 'toFloat') return go`${toFloat(low)}(${args[0]})`;
     if (op === 'floor' || op === 'ceil' || op === 'trunc' || op === 'round')
         return roundToInt(low, op, args[0]!);

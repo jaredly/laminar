@@ -108,7 +108,7 @@ Check: vectors in `src/backend/runtime-spec.ts` for ±0, ±1, the smallest and l
 smallest and largest normal, ±Infinity, a NaN from `0.0 / 0.0`, and `fromBits` of a non-canonical
 NaN followed by `toBits`. Run `bun test ./test/backend-runtime-spec.test.ts`.
 
-### 2. Integer parsing and formatting (complex)
+### 2. Integer parsing and formatting (complex) — done
 
 - Add `intMin` and `intMax` with `library` visibility, and make the number library able to see them
   the way the `Task` module sees its own natives.

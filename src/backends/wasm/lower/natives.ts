@@ -1227,6 +1227,12 @@ const heapsizeRaw: RawNativeSpec = {
     run: () => i64(0n),
 };
 
+/** `intMin` and `intMax`: the bounds of a 64-bit Int. */
+const intBound = (value: bigint): RawNativeSpec => ({
+    accepts: (kinds, result) => kinds.length === 0 && result === 'i64',
+    run: () => i64(value),
+});
+
 /** `==`, `!=` and `assertEqual` compare with the layout of the first argument. */
 function equalValues({ low, argLayouts, a, c }: NativeCall): I {
     return call(equality(low, argLayouts[0]), a, c);
@@ -1324,6 +1330,8 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['assert', boxed(assert)],
     ['panic', boxed(panic)],
     ['not', raw(not)],
+    ['intMin', raw(intBound(-(1n << 63n)))],
+    ['intMax', raw(intBound((1n << 63n) - 1n))],
     ['toFloat', raw(toFloat)],
     ['floatToBits', raw(floatToBits)],
     ['floatFromBits', raw(floatFromBits)],
