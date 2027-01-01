@@ -756,7 +756,9 @@ export function inferRepresentations(
                     // An earlier pass may have put another function in a place.
                     s.knownPlaces.clear();
                     const pass = clone(s);
-                    if (i.each) {
+                    // Specialization has refused a walk over the slots of a table.
+                    if (i.each?.kind === 'table') fail('A loop over a table was not refused');
+                    else if (i.each) {
                         const { list, element } = i.each;
                         shape(get(s, list));
                         if (element.type.tag !== 'flow') return fail('A loop lends data');

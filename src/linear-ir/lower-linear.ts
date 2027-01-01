@@ -321,7 +321,17 @@ class Lowering {
         const index = (block: IRBlock): void => {
             this.findUsedAtOnce(block);
             block.instructions.forEach((i) => {
-                if (i.op === 'loop' && i.each?.element.type.tag === 'flow')
+                if (i.op === 'loop' && i.each?.kind === 'table')
+                    throw new BackendDiagnostic(
+                        'unsupported-import',
+                        'A loop over a `Map` or a `Set` has no linear implementation, so the linear, JavaScript and Lean targets cannot run one',
+                        i.origin,
+                    );
+                if (
+                    i.op === 'loop' &&
+                    i.each?.kind === 'list' &&
+                    i.each.element.type.tag === 'flow'
+                )
                     this.flows.set(i.each.element.id, i.each.element.type);
                 if (i.op === 'try' && i.caught.type.tag === 'plain')
                     this.types.set(i.caught.id, i.caught.type.value);
@@ -2398,7 +2408,8 @@ class Lowering {
      * so what it leaves fits the next.
      */
     private loop(i: Instruction & { op: 'loop' }): Value {
-        const { each } = i;
+        // The index of the body has refused a walk over the slots of a table.
+        const each = i.each?.kind === 'list' ? i.each : undefined;
         const lens = each && this.lens(each.list);
         const reads = !!each && this.readOnly.has(each.list);
         const seen = lens && reads ? this.seen(lens) : undefined;

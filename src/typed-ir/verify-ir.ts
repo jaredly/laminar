@@ -48,6 +48,8 @@ import {
     nominalCase,
     nestedBlocks,
     operands,
+    eachElements,
+    eachSource,
     subpatterns,
     armPatterns,
     patternBinders,
@@ -1269,7 +1271,8 @@ export function verifyTypedProgram(
                             b.instructions.forEach((v) => {
                                 if ('out' in v) emitted.delete(v.out.id);
                                 if (v.op === 'try') emitted.delete(v.caught.id);
-                                if (v.op === 'loop' && v.each) emitted.delete(v.each.element.id);
+                                if (v.op === 'loop' && v.each)
+                                    eachElements(v.each).forEach((e) => emitted.delete(e.id));
                                 nestedBlocks(v).forEach(again);
                             });
                         if (replayed.has(c.cleanup)) again(c.cleanup);
@@ -2704,46 +2707,100 @@ export function verifyTypedProgram(
                         break;
                     case 'loop': {
                         feq(i.out.type, irPlain(irUnit()), i.origin);
-                        const list = i.each && take(s, i.each.list);
+                        const { each } = i;
+                        const source = each && take(s, eachSource(each));
                         const pass = clone(s);
                         // The first pass may rely only on the facts available on every pass.
                         forgetFacts(pass);
-                        if (i.each) {
-                            const { element } = i.each;
-                            const whole = cap(list!);
-                            const { type } = list!;
+                        if (each) {
+                            const whole = cap(source!);
+                            const { type } = source!;
                             if (type.tag !== 'flow' || whole.kind !== 'place')
-                                return fail('A loop goes over a list in a place', i.origin);
+                                return fail('A loop goes over a source in a place', i.origin);
                             eq(read(s, whole), type.read);
                             if (!full(s, whole.slot)) fail('Use after move', i.origin);
-                            if (emitted.has(element.id))
-                                fail('Duplicate temporary identity', i.origin);
-                            emitted.add(element.id);
-                            if (element.type.tag !== 'flow')
-                                return fail('A loop gives a lens on each element', i.origin);
-                            const { read: held, write: left } = element.type;
-                            eq(type.read, irCon('List', held), i.origin);
-                            eq(type.write, irCon('List', left), i.origin);
-                            // Ending it puts it back in the list, as ending `v[i]` does in `v`.
-                            pass.values.set(element.id, {
-                                type: element.type,
+                            for (const { id } of eachElements(each)) {
+                                if (emitted.has(id)) fail('Duplicate temporary identity', i.origin);
+                                emitted.add(id);
+                            }
+                            // Ending a part puts it back in the source, as ending `v[i]` does in `v`.
+                            const part = (
+                                lent: SemanticFlow & { tag: 'flow' },
+                                guarded = true,
+                            ): Value => ({
+                                type: lent,
                                 cap: {
                                     kind: 'call',
-                                    read: held,
-                                    write: left,
+                                    read: lent.read,
+                                    write: lent.write,
                                     effects: [{ cap: whole, type: type.write }],
-                                    guards: [
-                                        {
-                                            place: whole.slot.place,
-                                            path: [...whole.slot.path],
-                                            version: revision(
-                                                access(pass, whole.slot).version,
-                                                whole.slot.path,
-                                            ),
-                                        },
-                                    ],
+                                    guards: guarded
+                                        ? [
+                                              {
+                                                  place: whole.slot.place,
+                                                  path: [...whole.slot.path],
+                                                  version: revision(
+                                                      access(pass, whole.slot).version,
+                                                      whole.slot.path,
+                                                  ),
+                                              },
+                                          ]
+                                        : [],
                                 },
                             });
+                            if (each.kind === 'list') {
+                                const { element } = each;
+                                if (element.type.tag !== 'flow')
+                                    return fail('A loop gives a lens on each element', i.origin);
+                                eq(type.read, irCon('List', element.type.read), i.origin);
+                                eq(type.write, irCon('List', element.type.write), i.origin);
+                                pass.values.set(element.id, part(element.type));
+                            } else {
+                                const table = type.read;
+                                const map = table.tag === 'con' && table.name === 'Map';
+                                if (
+                                    table.tag !== 'con' ||
+                                    !(map || table.name === 'Set') ||
+                                    table.args.length !== (map ? 2 : 1)
+                                )
+                                    return fail('A loop walks the slots of no table', i.origin);
+                                // A table has no holes while it is borrowed, so its type stays.
+                                eq(type.write, table, i.origin);
+                                if (each.value && !map) fail('A set has no values', i.origin);
+                                if (each.take) {
+                                    const { place, path, permit } = whole.slot;
+                                    if (
+                                        permit ||
+                                        path.length ||
+                                        shared.has(place) ||
+                                        focusPlaces.has(place) ||
+                                        s.slots.get(place)!.borrowed
+                                    )
+                                        fail('A loop takes from a table it does not own', i.origin);
+                                    if (!each.key || (map && !each.value))
+                                        fail('A move takes all that a slot holds', i.origin);
+                                } else if (!each.key && !each.value)
+                                    fail('A loop is given nothing of a slot', i.origin);
+                                [each.key, each.value].forEach((given, at) => {
+                                    if (!given) return;
+                                    const of = table.args[at]!;
+                                    if (each.take) {
+                                        if (given.type.tag !== 'plain')
+                                            return fail('A move gives values', i.origin);
+                                        eq(given.type.value, of, i.origin);
+                                        pass.values.set(given.id, { type: given.type });
+                                    } else {
+                                        if (given.type.tag !== 'flow')
+                                            return fail('A loop lends parts of a slot', i.origin);
+                                        eq(given.type.read, of, i.origin);
+                                        eq(given.type.write, of, i.origin);
+                                        // The key and the value are lent at once, and ending one
+                                        // puts the table back at its type, which must not count
+                                        // as a change under the other.
+                                        pass.values.set(given.id, part(given.type, false));
+                                    }
+                                });
+                            }
                         }
                         const again = verifyBlock(i.body, pass);
                         if (!i.body.diverges) {

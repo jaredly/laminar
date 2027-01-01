@@ -49,7 +49,14 @@ export function readOnlyLenses(
     const step = (i: Instruction): void => {
         if (i.op === 'case-focus' && lenses.has(i.value))
             i.cases.forEach((c) => places.add(c.place));
-        if (i.op === 'loop' && i.each && lenses.has(i.each.list)) lenses.add(i.each.element.id);
+        if (i.op === 'loop' && i.each?.kind === 'list' && lenses.has(i.each.list))
+            lenses.add(i.each.element.id);
+        if (i.op === 'loop' && i.each?.kind === 'table') {
+            const { table, key, value, take } = i.each;
+            // A key is never written, whatever the table lets a lens do with its value.
+            if (!take && key) lenses.add(key.id);
+            if (!take && value && lenses.has(table)) lenses.add(value.id);
+        }
         nestedBlocks(i).forEach(visit);
         if (i.op === 'bind') return;
         if (i.op === 'borrow') {

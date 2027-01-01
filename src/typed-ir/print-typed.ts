@@ -3,6 +3,7 @@ import { displayChar } from '../frontend/display.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import {
     armPatterns,
+    eachSource,
     nestedBlocks,
     type TypedProgram,
     type IRUnit,
@@ -348,10 +349,17 @@ export function ltyped(program: TypedProgram): Node {
                     expression = i.each
                         ? words(
                               'loop',
-                              'each',
-                              typed(value(i.each.element.id), flow(i.each.element.type)),
+                              ...(i.each.kind === 'table' && i.each.take ? ['take'] : ['each']),
+                              ...(i.each.kind === 'list'
+                                  ? [typed(value(i.each.element.id), flow(i.each.element.type))]
+                                  : (['key', 'value'] as const).flatMap((name) => {
+                                        const part = i.each!.kind === 'table' && i.each![name];
+                                        return part
+                                            ? [name, typed(value(part.id), flow(part.type))]
+                                            : [];
+                                    })),
                               'of',
-                              value(i.each.list),
+                              value(eachSource(i.each)),
                               block(i.body),
                           )
                         : words('loop', block(i.body));

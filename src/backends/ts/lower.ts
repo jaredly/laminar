@@ -1,4 +1,5 @@
 import { verifyIR } from '@/src/verification.ts';
+import { refuseTableLoops } from '@/src/typed-ir/place-semantics.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
@@ -9,6 +10,7 @@ import { lowerExports } from './lower/exports.ts';
 import { prepareModule, type TsLowered, type TsOptions } from './lower/module.ts';
 
 export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLowered {
+    refuseTableLoops(program.units, options.javascript ? 'JavaScript' : 'TypeScript');
     return lowerOptimizedTs(
         prepareProgram(program, options.optimization, options.optimizationMemo),
         options,

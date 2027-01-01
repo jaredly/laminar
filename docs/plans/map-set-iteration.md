@@ -137,7 +137,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   element), a write through a read loop, a write loop over a shared map, use of a consumed source, and
   a throw in a move loop over linear values.
 
-### Phase 5: Table loops in typed IR and the reference evaluator (complex)
+### Phase 5: Table loops in typed IR and the reference evaluator (complex) — done
 
 - `typed-ir.ts`: the `each` union. Update every reader: `expand-arms.ts`, `read-only.ts`,
   `print-typed.ts`, `verify-ir.ts`, `cancellation.ts` if it needs it.
@@ -150,6 +150,13 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   against `entries()`/`toList()`; empty and never-allocated tables; a table after several growths;
   collision clusters, including one that wraps around the end; a throw part way in each mode; nested
   loops over two maps.
+
+As built: a move loop (`take`) is given every part of a slot, also a key that the header does not
+bind, which the IR then drops, so a backend moves out what it is given and drops nothing itself.
+`refuseTableLoops` (`typed-ir/place-semantics.ts`) is what the concrete and TypeScript backends
+refuse with, from `specializeOptimizedProgram` (C, Go, Wasm; phases 7, 8 and 10) and `lowerTs`
+(phase 9). The concrete IR lowering, its verifiers and representation inference also fail on a table
+`each` (phase 7). The linear, JavaScript and Lean rejection is in `lower-linear.ts` and is final.
 
 ### Phase 6: Map and Set walkers and generic functions (complex)
 

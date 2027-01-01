@@ -20,6 +20,7 @@ import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { stableHash } from '../stable-hash.ts';
 import { printSemanticType } from '../typed-ir/print-typed.ts';
 import {
+    eachElements,
     armPatterns,
     flowKey,
     mapSemantic,
@@ -341,7 +342,7 @@ function collectTypeUniverse(
                 flow(i.caught.type);
                 break;
             case 'loop':
-                if (i.each) flow(i.each.element.type);
+                if (i.each) eachElements(i.each).forEach((e) => flow(e.type));
                 break;
             case 'case':
                 i.cases.forEach((arm) => {

@@ -5,7 +5,20 @@ import { analyzeProgram } from './backend/checked-source.ts';
 import { OpenTable } from '../src/open-table.ts';
 import { formatReplValue } from '../src/repl.ts';
 import type { SemanticType } from '../src/core/semantic.ts';
-import { checkSource, firstCode } from './backend/checked-source.ts';
+import {
+    checkSource,
+    compileLeanSource,
+    compileLinear,
+    compileSource,
+    compileWasmSource,
+    firstCode,
+} from './backend/checked-source.ts';
+import { expectRun } from './backend/backends.ts';
+import { tableLoopSamples } from './backend/table-loop-samples.ts';
+import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
+import { compileTs } from '../src/compiler.ts';
+import { detectTarget } from '../src/backend/host.ts';
+import { goTarget } from '../src/backend/target.ts';
 
 const run = (source: string) => executeTypedProgram(checkSource(source));
 const some = (item: number) => ({ kind: 'variant' as const, name: 'Some', items: [item] });
@@ -372,10 +385,41 @@ fn f(mut m: Map(Int, Ticket)) { for mut t in m { ${body} } }`;
     accepts(`fn f(mut m: Map(Int, Int)) { for mut t in m { throw Stop } }`);
 });
 
-test('does not lower a loop over a table yet', () => {
-    for (const source of [
-        'fn f(m: Map(Int, Int)) { for x in m { () } }',
-        'fn f(s: Set(Int)) { for x in s { () } }',
+for (const sample of tableLoopSamples)
+    test(`reference: ${sample.name}`, () => expectRun('reference', sample.source, sample));
+
+test('lowers a loop over a table to a `loop` that walks its slots', () => {
+    const program = checkSource(`fn f(mut ~m: mut ~Map(Int, Int), mut s: Set(Int)) {
+    for k, mut ~v in ~m { v = dup(~v) + k }
+    for mut x in s { () }
+}`);
+    const text = printTypedProgram(program);
+    expect(text).toMatch(/loop each key .* value .* of/);
+    expect(text).toMatch(/loop take key .* of/);
+});
+
+// No compiled target walks the slots of a table yet. Each says so, naming itself.
+const walk = `{ let mut m = Map.empty()
+  let _ = Map.insert(~m, 1, 2)
+  for mut ~v in ~m { v = dup(~v) + 1 }
+  Map.size(~m) }`;
+const parameterWalk = 'fn f(s: Set(Int)) { for x in s { () } }';
+
+for (const [backend, compile] of [
+    ['C', () => compileSource(walk, { target: detectTarget('native') })],
+    ['Go', () => compileSource(walk, { target: goTarget('go1.22') })],
+    ['Wasm', () => compileWasmSource(walk)],
+    ['TypeScript', () => compileTs(checkSource(walk))],
+] as const)
+    test(`the ${backend} backend refuses a loop over a table`, () => {
+        expect(compile).toThrow(`The ${backend} backend does not yet compile a loop over a`);
+    });
+
+test('the linear and Lean backends refuse a loop over a table', () => {
+    for (const compile of [
+        () => compileLinear(walk),
+        () => compileLinear(parameterWalk),
+        () => compileLeanSource(parameterWalk, 'f'),
     ])
-        expect(() => checkSource(source)).toThrow('are checked, but cannot be run or compiled yet');
+        expect(compile).toThrow(/has no linear implementation/);
 });

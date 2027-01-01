@@ -58,6 +58,7 @@ import {
     type IRArmPattern,
     type IRValue,
     type Instruction,
+    type LoopEach,
     type IRFunction,
     type SlotRef,
     type Instance,
@@ -1242,11 +1243,6 @@ export function lowerTypedUnit(
     const forLoop = (n: For, b: IRBlock): IRValue => {
         const loop = e.loops?.find((l) => l.node === id(n)) ?? fail('Missing loop metadata', n);
         const builtIn = loop.builtIn ?? builtIns?.get(loop.node);
-        if (builtIn === 'Map' || builtIn === 'Set')
-            return fail(
-                `Loops over a \`${builtIn}\` are checked, but cannot be run or compiled yet`,
-                n,
-            );
         return builtIn ? builtInLoop(n, loop, builtIn, b) : walkerLoop(n, loop, b);
     };
     /**
@@ -1478,8 +1474,15 @@ export function lowerTypedUnit(
                 native(into, '+', [read(into, counter), literal(into, 1n)], irPlain(int), int),
                 int,
             );
-        /** The source of a loop that does not name its type has a variable for one. */
-        const type = irCon(builtIn, ...(builtIn === 'Range' ? [] : [element]));
+        /** The type of the source, which has more to it than the element where it is a table. */
+        const tableType = (): SemanticType & { tag: 'con' } => {
+            const flow = source.type;
+            const found = flow.tag === 'flow' ? flow.read : flow.value;
+            return found.tag === 'con' && found.name === builtIn
+                ? found
+                : fail(`Not a ${builtIn}`, n);
+        };
+        const table = builtIn === 'Map' || builtIn === 'Set';
         /** Set up what the loop goes over, giving how a pass gets at it, whole. */
         const hold = (value: IRValue): { slot: SlotRef; lens: (into: IRBlock) => IRValue } => {
             if (!lent) {
@@ -1503,11 +1506,50 @@ export function lowerTypedUnit(
         };
         const source =
             n.source.type === 'lens' ? lens(n.source.lens, setup) : linear(n.source, setup);
-        const run = (into: IRBlock, each?: (Instruction & { op: 'loop' })['each']): IRValue => {
+        /** The source of a loop that does not name its type has a variable for one. */
+        const slots = table ? tableType() : undefined;
+        const type = slots ?? irCon(builtIn, ...(builtIn === 'Range' ? [] : [element]));
+        const run = (into: IRBlock, each?: LoopEach): IRValue => {
             const op = { op: 'loop' as const, body: into, ...(each ? { each } : {}) };
             setup.result = emit(setup, n, op, irPlain(irUnit())).id;
             return emit(b, n, { op: 'scope', body: setup });
         };
+
+        if (slots) {
+            // The slots are walked in place, and a move loop takes what is in each.
+            const map = builtIn === 'Map';
+            const keyType = slots.args[0]!;
+            const held = hold(source);
+            const take = mode === 'owned';
+            if (mode === 'shared') madeShared.push(held.slot.place);
+            const part = (of: SemanticType): IRValue => {
+                const given = take ? irPlain(of) : lensOf(of);
+                const item: IRValue = { id: `${e.id}/v${next++}`, type: given };
+                types.set(item.id, given);
+                return item;
+            };
+            // A lens loop asks for what its header binds. A move takes all that a slot holds.
+            const key = !map || take || n.key ? part(keyType) : undefined;
+            const value = map ? part(element) : undefined;
+            const whole = held.lens(setup);
+            if (map && key) {
+                keyOn(body, () => (take ? key : shareOf(n, key, keyType, body)));
+                if (!n.key) bind(body, n, key, { kind: 'drop', type: keyType });
+            }
+            // The elements of a set are its keys.
+            const item = value ?? key!;
+            if (take) passOn(body, item);
+            else if (lent) lendOn(body, item);
+            else passOn(body, shareOf(n, item, element, body));
+            answer(body, true);
+            return run(body, {
+                kind: 'table',
+                table: whole.id,
+                ...(key ? { key } : {}),
+                ...(value ? { value } : {}),
+                take,
+            });
+        }
 
         if (builtIn === 'List') {
             const list = hold(source);
@@ -1526,7 +1568,7 @@ export function lowerTypedUnit(
                 else passOn(body, shareOf(n, item, element, body));
                 if (n.key) count(body);
                 answer(body, true);
-                return run(body, { list: whole.id, element: item });
+                return run(body, { kind: 'list', list: whole.id, element: item });
             }
             // Each pass takes the list apart, and puts the rest of it back before the body.
             const test = block(n);

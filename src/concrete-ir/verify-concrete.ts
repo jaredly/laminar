@@ -810,6 +810,9 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     walk(i.body, o.body, storage(reps.get(i.out.id)!));
                 } else if (i.op === 'loop') {
                     if (o.op !== 'loop') return fail('Loop operation changed');
+                    // Specialization has refused a walk over the slots of a table.
+                    if (i.each?.kind === 'table')
+                        return fail('A loop over a table was not refused');
                     eq(
                         { ...o, out: undefined, body: undefined },
                         {

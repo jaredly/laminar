@@ -1,5 +1,6 @@
 import { onePattern } from '@/src/typed-ir/expand-arms.ts';
 import {
+    type LoopEach,
     armPatterns,
     focusViewType,
     type FocusArm,
@@ -58,6 +59,8 @@ export function returnScope(b: BlockState, i: Of<'scope'>, lowerBlock: LowerBloc
 export function lowerLoop(b: BlockState, i: Of<'loop'>, lowerBlock: LowerBlock): Outcome {
     const { f } = b;
     const { js, hot } = f.m;
+    // `lowerTs` has refused a walk over the slots of a table.
+    if (i.each?.kind === 'table') return fail('A loop over a table was not refused');
     const next = i.each && listWalk(b, i.each);
     // The answer has a variable only where a pass has to choose one.
     const { instructions, result, diverges } = i.body;
@@ -89,7 +92,7 @@ const isTrue = (i: Instruction | undefined, id: string): boolean =>
  * A pointer along the cells of the list that `list` is a lens on. A pass starts by lending the
  * element where it is, in its cell, and ends by going on to the next one.
  */
-function listWalk(b: BlockState, { list, element }: NonNullable<Of<'loop'>['each']>) {
+function listWalk(b: BlockState, { list, element }: LoopEach & { kind: 'list' }) {
     const { f } = b;
     const { flow, type, js, typeArgs, cast } = f.m;
     const lens = f.plan.values.get(list)!;

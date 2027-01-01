@@ -631,13 +631,16 @@ export function lowerConcreteProgram(
                         body: lower(i.body, values.get(i.out.id) ?? divergentResult),
                         ...(each
                             ? {
-                                  each: {
-                                      list: each.list,
-                                      element: {
-                                          ...each.element,
-                                          layout: layout(values.get(each.element.id)!),
-                                      },
-                                  },
+                                  each:
+                                      each.kind === 'table'
+                                          ? fail('A loop over a table was not refused')
+                                          : {
+                                                list: each.list,
+                                                element: {
+                                                    ...each.element,
+                                                    layout: layout(values.get(each.element.id)!),
+                                                },
+                                            },
                               }
                             : {}),
                     };

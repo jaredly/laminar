@@ -605,7 +605,9 @@ export function verifyRepresentations(
                     case 'loop': {
                         s.knownPlaces.clear();
                         const pass = clone(s);
-                        if (i.each) {
+                        // Specialization has refused a walk over the slots of a table.
+                        if (i.each?.kind === 'table') fail('A loop over a table was not refused');
+                        else if (i.each) {
                             const { list, element } = i.each;
                             // `List` holds itself, so no lens on one is scattered.
                             if (lens(get(s, list)).kind !== 'thin')
