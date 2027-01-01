@@ -116,6 +116,8 @@ Done.
 
 ### Phase 2: UTF-8 natives in C and Go (simple)
 
+Done.
+
 - C: move the validator now in `backends/c/boundary-marshal.ts` (`lm_utf8_valid`) into the string
   runtime, have it return the offset, and use it from both places.
 - Go: a `utf8.DecodeRune` loop, which reports ill-formed input as `(RuneError, 1)`.
@@ -123,6 +125,8 @@ Done.
 - Tests: the phase 1 vectors on C and Go, with leak counters.
 
 ### Phase 3: UTF-8 natives in direct Wasm (complex)
+
+Done.
 
 - A `Vector(U8)` is either inline bytes or one boxed slot per byte, depending on the storage plan
   (`lower/storage.ts`, and see the same split in `lower/wire.ts`). Both natives must work with both,
