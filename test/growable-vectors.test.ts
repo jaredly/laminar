@@ -1,5 +1,5 @@
 /**
- * Phases 3 and 4 of docs/plans/growable-vectors.md: the mutable vector natives in the reference
+ * Phases 3 and 4 of docs/done/growable-vectors.md: the mutable vector natives in the reference
  * evaluator, TypeScript and the value-passing `js` backend, then in C and Go. Direct Wasm gains
  * them in the later phase; the borrow and sharing rules already apply to every target.
  */

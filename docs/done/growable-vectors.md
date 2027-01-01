@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: phases 1–5 complete; phases 6 and 7 written without tests or measurements.
+Status: complete.
 
 ## Goal
 
@@ -160,7 +160,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: the phase 3 tests, `test/wasm/vector-storage.test.ts` with resizes, and a long
   push/shift loop whose `heapsize` stays bounded.
 
-### Phase 6: the `laminar:vector` library (simple) — implemented, not tested
+### Phase 6: the `laminar:vector` library (simple) — complete
 
 - Add `src/frontend/vector-library.ts` beside `list-library.ts`: `pop`, `unshift`, `shift`,
   `insert`, `remove`, `append`, `truncate` and `clear`.
@@ -171,7 +171,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: every member on every backend, empty and boundary indexes, first-class use
   (`let f = Vector.pop`), dead code elimination for programs that use none.
 
-### Phase 7: docs and measurement (simple) — docs and example written; not measured
+### Phase 7: docs and measurement (simple) — complete
 
 - Language guide ("Lists and vectors", the errors table), cheatsheet, `builtin-modules.md`, the
   backend feature matrix, and the `Vector` rows in `spikes/self-hosting.md`.
@@ -185,3 +185,20 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - `reserve`, shrinking, and `map`, `filter` or `sort` on vectors.
 - Method calls on a receiver whose type is not yet known. `fn f(mut ~x) { x.push(1) }` needs an
   annotation or a `where` clause, as today.
+
+## Outcome
+
+- `append` drains `other` with a `for mut` loop, which also consumes the emptied vector, so it takes
+  linear elements.
+- `insert` does not take linear elements: it can throw while it holds the new one. Its error, and
+  those of `truncate` and `clear`, name the member.
+
+## Measurements
+
+Windows 10, comparing `main` at `7307d4d7` with this work. Medians of 9 runs; timings on this
+machine varied by about 30% either way.
+
+- Vector benchmarks (`heap`, `heap-swap`, `mergesort`, `hash-map`, `ring-queue`, `crc32`,
+  `adler32-view`) at size 4096, on direct Wasm and C: same output, and no consistent change in time.
+- Wasm module size grew by 1 to 24 bytes.
+- 50,000 pushes then 50,000 shifts on C: 1690 ms, against 1726 ms for a hand-written `memmove` loop.

@@ -1,5 +1,5 @@
 /**
- * Phase 6 of docs/plans/growable-vectors.md: the `Vector` members written in the bundled
+ * Phase 6 of docs/done/growable-vectors.md: the `Vector` members written in the bundled
  * `laminar:vector` library, on every backend.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
@@ -269,6 +269,16 @@ fn unwrap(mut t: Ticket): String { let mut Ticket.{name} = t
  name }
 `;
 
+const linearProgram = () =>
+    checkedEntry(`${ticket}{let mut v = [::]
+ v.unshift(Ticket.{name: "a"})
+ v.append([:Ticket.{name: "b"}, Ticket.{name: "c"}:])
+ let first = try { unwrap(v.remove(1)) } catch { _ -> "none" }
+ let mut names = [::]
+ for mut t in v { names.push(unwrap(t)) }
+ (first, names)}`);
+const linearExpected = ['b', ['a', 'c']];
+
 describe('laminar:vector checking', () => {
     it('infers no errors for pop and shift', () => {
         expect(
@@ -311,19 +321,55 @@ describe('laminar:vector checking', () => {
     }
 
     it('moves linear elements through the library at run time', () => {
-        const source = checkedEntry(`${ticket}{let mut v = [::]
- v.unshift(Ticket.{name: "a"})
- v.append([:Ticket.{name: "b"}, Ticket.{name: "c"}:])
- let first = try { unwrap(v.remove(1)) } catch { _ -> "none" }
- let mut names = [::]
- for mut t in v { names.push(unwrap(t)) }
- (first, names)}`);
-        const expected = ['b', ['a', 'c']];
+        const source = linearProgram();
+        const expected = linearExpected;
         const run = executeTypedProgram(checkSource(source));
         expect(canonical(successfulValue(run))).toEqual(expected);
         expect(canonical(successfulValue(runJs(compileLinear(source))))).toEqual(expected);
         const bytes = compileWasmSource(source).bytes;
         expect(canonical(successfulValue(runWasm(bytes).results[0]))).toEqual(expected);
+    });
+
+    for (const backend of ['native', 'go'] as const) {
+        (executionEnabled(backend) ? it : it.skip)(
+            `moves linear elements through the library on ${backend}`,
+            async () => {
+                const source = linearProgram();
+                const target =
+                    backend === 'native'
+                        ? detectTarget('native')
+                        : goTarget(
+                              spawnSync('go', ['version'], { encoding: 'utf8' }).stdout.trim(),
+                          );
+                const { code } = compileProgram(checkSource(source), source, { target });
+                const wanted = [returned(linearExpected)];
+                if (backend === 'go') await buildAndRunGo(code, { target, expected: wanted });
+                else
+                    await buildAndRun(code, {
+                        compiler: 'clang',
+                        sanitize: true,
+                        target,
+                        expected: wanted,
+                    });
+            },
+        );
+    }
+
+    it('moves linear elements through the library in compiled TypeScript', () => {
+        const sample = {
+            name: 'library_linear',
+            source: compileTs(checkSource(linearProgram()), { debug: true }).code,
+            expected: linearExpected,
+        };
+        const build = buildTs([sample], ['bun']);
+        try {
+            for (const run of build.runs)
+                expect(canonical((run.result as { result?: unknown }).result)).toEqual(
+                    canonical(returned(linearExpected)),
+                );
+        } finally {
+            build.cleanup();
+        }
     });
 
     it('leaves the library out of a program that does not use it', () => {

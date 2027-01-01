@@ -1,7 +1,7 @@
 # Plan: builtin Map and Set
 
 Status: complete. Written 2026-12-30, alongside the
-[growable vectors plan](../plans/growable-vectors.md).
+[growable vectors plan](../done/growable-vectors.md).
 
 ## Goal
 
@@ -26,7 +26,7 @@ backend.
 
 `Map` and `Set` are mutable collections. Their methods take the collection first and follow the
 same receiver-first, lens-first conventions as the
-[growable vectors plan](../plans/growable-vectors.md): `m.insert(k, v)` is `Map.insert(~m, k, v)`, and
+[growable vectors plan](../done/growable-vectors.md): `m.insert(k, v)` is `Map.insert(~m, k, v)`, and
 modifying members require a writable receiver. The method-call forms depend on phase 1 of the
 growable vectors plan (dot calls borrow lens receivers); qualified calls work before it lands.
 
@@ -182,7 +182,7 @@ Status: complete.
   `src/frontend/builtin-modules.ts`.
 - Ensure inferred/printed bounds on bundled members include `Hashable`, `Copyable`, and
   `Droppable` where required, and that only reachable bundled definitions are lowered.
-- Once [growable vectors](../plans/growable-vectors.md) phase 1 (dot-call borrowing) is present,
+- Once [growable vectors](../done/growable-vectors.md) phase 1 (dot-call borrowing) is present,
   add method-call tests (`scores.insert(...)`, `seen.contains(...)`, `scores.keys()`), including
   fields and index places as receivers. Before that phase lands, test qualified calls and keep
   the receiver-first signatures unchanged.
