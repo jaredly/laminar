@@ -88,6 +88,37 @@ export function assemblePromptRoot(
     };
 }
 
+/**
+ * Where the authored parts of an assembled root came from: the document around the inserted
+ * imports. The imports are generated; the prompt body and any appended link are left unmapped.
+ */
+export function promptSourceRegions(
+    application: SourceUnit,
+    layout: PromptLayout,
+): SourceOriginRegion[] {
+    const { insertionAt, insertionLength, documentLength } = layout;
+    const inserted = insertionAt + insertionLength;
+    const regions: SourceOriginRegion[] = [];
+    if (insertionAt > 0)
+        regions.push({
+            kind: 'source',
+            start: 0,
+            end: insertionAt,
+            source: application,
+            sourceStart: 0,
+        });
+    if (insertionLength > 0) regions.push({ kind: 'generated', start: insertionAt, end: inserted });
+    if (documentLength + insertionLength > inserted)
+        regions.push({
+            kind: 'source',
+            start: inserted,
+            end: documentLength + insertionLength,
+            source: application,
+            sourceStart: insertionAt,
+        });
+    return regions;
+}
+
 /** An authored platform always takes precedence over the caller's fallback policy. */
 export function usesDefaultPlatform(
     text: string,
@@ -203,33 +234,9 @@ ${entry}()
     });
     const config = source('platform.json', JSON.stringify(platformConfig));
     const profile = options.profile ?? 'ts-node';
-    const layout = assembled.layout;
-    const originRegions: SourceOriginRegion[] = [];
-    if (layout.insertionAt > 0)
-        originRegions.push({
-            kind: 'source',
-            start: 0,
-            end: layout.insertionAt,
-            source: application,
-            sourceStart: 0,
-        });
-    if (layout.insertionLength > 0)
-        originRegions.push({
-            kind: 'generated',
-            start: layout.insertionAt,
-            end: layout.insertionAt + layout.insertionLength,
-        });
-    const documentEnd = layout.documentLength + layout.insertionLength;
-    if (documentEnd > layout.insertionAt + layout.insertionLength)
-        originRegions.push({
-            kind: 'source',
-            start: layout.insertionAt + layout.insertionLength,
-            end: documentEnd,
-            source: application,
-            sourceStart: layout.insertionAt,
-        });
-    const sourceOrigins: SourceOriginMap | undefined = originRegions.length
-        ? { hostId: application.id, regions: originRegions }
+    const regions = promptSourceRegions(application, assembled.layout);
+    const sourceOrigins: SourceOriginMap | undefined = regions.length
+        ? { hostId: application.id, regions }
         : undefined;
     const input = {
         root,

@@ -115,12 +115,13 @@ function readInlayHints(value: unknown): false | InlayHintsConfiguration | undef
 }
 
 function readSettings(value: unknown): WorkspaceConfiguration {
-    const { application, sourceRoot, profile, defaultPlatform, inlayHints } = record(value);
+    const { application, sourceRoot, profile, defaultPlatform, pure, inlayHints } = record(value);
     return {
         application: typeof application === 'string' ? application : undefined,
         sourceRoot: typeof sourceRoot === 'string' ? sourceRoot : undefined,
         profile: profiles.find((candidate) => candidate === profile),
         defaultPlatform: typeof defaultPlatform === 'boolean' ? defaultPlatform : undefined,
+        pure: typeof pure === 'boolean' ? pure : undefined,
         inlayHints: readInlayHints(inlayHints),
     };
 }

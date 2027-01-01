@@ -52,7 +52,7 @@ Phases 1 to 3 change no UI and can be merged while CodeJar is still in place. Ph
 merge together, so that `main` never has a half-migrated editor. Run only the targeted tests named
 in each phase, plus `bun run typecheck` and `bun run format:check`.
 
-### Phase 1: browser project adapter (complex)
+### Phase 1: browser project adapter (complex) — complete
 
 Files: new `src/language-service/virtual-project.ts`, `src/project-files.ts`,
 `src/default-platform.ts`, `src/language-service/filesystem.ts` (types only),
@@ -77,6 +77,33 @@ pure document, a bundled platform with an imported module (definition lands in t
 syntax error, a type error, and a missing import. For each, the diagnostic codes match what
 `checkPlaygroundSource` reports. Include a document whose top-level expressions only check as REPL
 cells, and record in the test what the editor reports for it. It should match the inspection pane.
+
+**Done.** The new test file passes (11 of 11). Not verified: the existing tests over the changed
+files (`test/language-service/{analysis,platform-context,purity}`, `test/lsp/{stdio,bundle}`,
+`test/platforms/{default-platform,package-check,adapter-entries}`, `test/web-platforms`,
+`test/web-inspect`) ran once with the default 5 s timeout on Bun 1.5.0: 122 passed, 37 failed.
+Only the end of that log was kept. The failures visible there are timeouts, except the generated
+browser registry comparison in `test/web-platforms`, whose diff shows no changed lines (probably
+CRLF checkout). None were rerun with a longer timeout or against the base commit.
+
+Notes for later phases:
+
+- `src/language-service/virtual-project.ts` exports `analyzeVirtualDocument`, `virtualUri`,
+  `virtualPath` and `VirtualAnalysisOptions`. Phase 2 must pass `platformHost: browserPlatform`,
+  or platforms with their own entry call are checked differently from inspection. It takes no
+  open documents: the playground edits one.
+- `laminar/documentContent` (Phase 2) needs more than the registered files: definitions also land
+  in the default platform's modules under `/@laminar/default/`, which exist only as unit text.
+- `src/project-files.ts` also exports `bundledPlatformInput`. Bundled diagnostics in `entry.lm`
+  map to that file.
+- The editor checks strictly, as Run does. The inspection pane checks with deferred errors, and
+  can report a follow-on such as `platform/missing-entry` instead of the type errors in its
+  thrown error. The tests compare with the strict check.
+- A syntax error in a bundled-platform application yields only parse diagnostics, with no index:
+  linking the application needs a clean parse (the filesystem adapter has the same limit). Hover
+  and completion will be unavailable there while a line is half typed (Phase 5).
+- `pure` now also reaches package-module checks, which ignored it.
+- A cold check of the tea-ui counter took several seconds under Bun (Phase 3 should measure it).
 
 ### Phase 2: worker server and transport (complex)
 

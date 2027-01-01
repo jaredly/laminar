@@ -193,6 +193,7 @@ function packageSplit(
 ): SplitOptions {
     const graph: GraphOptions = {
         ...parts.graph,
+        pure: input.pure,
         compilerLibraries: resolved.compilerLibraries,
         sourceRoot: input.sourceRoot ?? resolved.packages.selected.root,
     };

@@ -11,6 +11,7 @@ import {
     remapDiagnostic as remapOriginDiagnostic,
     type SourceOriginMap,
 } from '../source-origin.ts';
+import type { ResolvedPlatformSelection } from '../runtime-services.ts';
 import type { SourceUnit } from '../sources.ts';
 import { type DocumentSnapshot, LineIndex } from './documents.ts';
 import type { Insertion } from './provenance.ts';
@@ -73,6 +74,10 @@ export type AnalysisInput = {
     sourceRoot?: string;
     session?: CompileSession;
     host?: ModuleHost;
+    /** Read the root as single-file teaching syntax, when no project check says otherwise. */
+    pure?: boolean;
+    /** The platform a file without a project is checked against. */
+    platform?: ResolvedPlatformSelection;
     documentForSource?: (source: SourceUnit) => DocumentSnapshot | undefined;
     /** Maps a checker source unit to the editor-facing identity for the same authored file. */
     displaySourceId?: (source: SourceUnit) => string;
@@ -182,6 +187,8 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
                     host: input.host,
                     sourceRoot: input.sourceRoot,
                     session: input.session,
+                    pure: input.pure,
+                    platform: input.platform,
                 }),
             );
             diagnostics = checked.diagnostics;
