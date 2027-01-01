@@ -311,6 +311,8 @@ export const floatFromBits = (bits: bigint): number => {
     view.setBigUint64(0, BigInt.asUintN(64, bits));
     return view.getFloat64(0);
 };
+/** The high 64 bits of the unsigned 128-bit product of two U64s. */
+export const u64MulHigh = (a: bigint, b: bigint): bigint => (a * b) >> 64n;
 
 export const scalarOrder = (op: string, a: unknown, b: unknown): boolean => {
     const x = a instanceof Char ? a.code : a,

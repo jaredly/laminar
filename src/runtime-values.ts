@@ -180,6 +180,7 @@ export const scalarNativeNames = [
     'toFloat',
     'floatToBits',
     'floatFromBits',
+    'u64MulHigh',
     'charCode',
     'charFromCode',
     'round',
@@ -399,6 +400,8 @@ export function scalarNative(
             return wrapped(floatBits(float(0)), 'U64');
         case 'floatFromBits':
             return floatOfBits(integral(0));
+        case 'u64MulHigh':
+            return wrapped((integral(0) * integral(1)) >> 64n, 'U64');
         case 'charCode':
             return BigInt(char(0));
         case 'charFromCode': {

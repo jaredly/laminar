@@ -91,6 +91,7 @@ const unobserved: ReadonlySet<string> = new Set([
     'toFloat',
     'floatToBits',
     'floatFromBits',
+    'u64MulHigh',
     'charCode',
     ...floatFunctions,
     'not',

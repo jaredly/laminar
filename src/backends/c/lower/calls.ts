@@ -260,6 +260,7 @@ function nativeInPlace(
         floatFunctions.has(op) ||
         op === 'floatToBits' ||
         op === 'floatFromBits' ||
+        op === 'u64MulHigh' ||
         op === 'not';
     return {
         expr:

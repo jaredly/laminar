@@ -44,7 +44,7 @@ export function instanceProgram(
     const live = low.registry.finish(
         {
             packageName,
-            imports: ['context', 'fmt', 'math', 'strconv', 'strings', 'unicode/utf8'],
+            imports: ['context', 'fmt', 'math', 'math/bits', 'strconv', 'strings', 'unicode/utf8'],
             functions: [...functions, low.hot ? hotPanicInfo : panicInfo],
         },
         [...entries, 'lmBoundaryPanicInfo'],

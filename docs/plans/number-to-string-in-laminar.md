@@ -85,7 +85,9 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - A script that runs them on C, Go and Wasm and records time, allocation counters and the size of
   the formatting code. Commit the baseline results.
 
-### 2. Primitives (simple)
+### 2. Primitives (simple) — done
+
+The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the number-parse-and-format branch (commit 03644e83), not redone here.
 
 - If number parsing phase 1 (`Float.toBits`, `Float.fromBits`) has not landed, do it first, exactly
   as written there.

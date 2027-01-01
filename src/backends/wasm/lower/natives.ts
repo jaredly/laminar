@@ -1100,6 +1100,43 @@ const floatFromBits: RawNativeSpec = {
     run: ({ values }) => op('f64.reinterpret_i64', values[0]!),
 };
 
+/**
+ * `u64MulHigh`: the high 64 bits of the 128-bit product, from four 32 by 32 bit products. Each
+ * product of two 32-bit halves fits in 64 bits, so `i64.mul` is exact on them. The middle sum
+ * holds three values below 2^32 and cannot overflow.
+ */
+const u64MulHigh: RawNativeSpec = {
+    accepts: (kinds, result) =>
+        kinds.length === 2 && kinds[0] === 'u64' && kinds[1] === 'u64' && result === 'u64',
+    run: ({ b, values }) => {
+        const mask = i64(0xffffffffn),
+            shift = i64(32n);
+        const x = b.save(values[0]!, 'i64'),
+            y = b.save(values[1]!, 'i64');
+        const xl = b.save(op('i64.and', x, mask), 'i64'),
+            xh = b.save(op('i64.shr_u', x, shift), 'i64'),
+            yl = b.save(op('i64.and', y, mask), 'i64'),
+            yh = b.save(op('i64.shr_u', y, shift), 'i64');
+        const low = b.save(op('i64.mul', xl, yl), 'i64'),
+            cross1 = b.save(op('i64.mul', xl, yh), 'i64'),
+            cross2 = b.save(op('i64.mul', xh, yl), 'i64');
+        const high = op('i64.mul', xh, yh);
+        const middle = b.save(
+            op(
+                'i64.add',
+                op('i64.add', op('i64.shr_u', low, shift), op('i64.and', cross1, mask)),
+                op('i64.and', cross2, mask),
+            ),
+            'i64',
+        );
+        return op(
+            'i64.add',
+            op('i64.add', high, op('i64.shr_u', cross1, shift)),
+            op('i64.add', op('i64.shr_u', cross2, shift), op('i64.shr_u', middle, shift)),
+        );
+    },
+};
+
 /** `sin` and `cos`: no instruction computes them, so a module that calls one imports it. */
 function hostMath(name: 'sin' | 'cos'): RawNativeSpec {
     return {
@@ -1327,6 +1364,7 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['toFloat', raw(toFloat)],
     ['floatToBits', raw(floatToBits)],
     ['floatFromBits', raw(floatFromBits)],
+    ['u64MulHigh', raw(u64MulHigh)],
     ['charCode', raw(charCode)],
     ['charFromCode', raw(charFromCode)],
     ['round', raw(rounding('round'))],

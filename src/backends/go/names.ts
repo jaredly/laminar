@@ -77,6 +77,7 @@ const runtime = new Set([
     'time',
     'fmt',
     'math',
+    'bits',
     'strconv',
     'os',
     'bufio',
