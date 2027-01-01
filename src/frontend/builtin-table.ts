@@ -47,6 +47,8 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     { native: 'ceil', visibility: 'member', owner: 'Float', member: 'ceil' },
     { native: 'trunc', visibility: 'member', owner: 'Float', member: 'trunc' },
     { native: 'sqrt', visibility: 'member', owner: 'Float', member: 'sqrt' },
+    { native: 'floatToBits', visibility: 'member', owner: 'Float', member: 'toBits' },
+    { native: 'floatFromBits', visibility: 'member', owner: 'Float', member: 'fromBits' },
     { native: 'sin', visibility: 'member', owner: 'Float', member: 'sin' },
     { native: 'cos', visibility: 'member', owner: 'Float', member: 'cos' },
     { native: 'toInt', visibility: 'member', owner: 'Int', member: 'fromInteger' },

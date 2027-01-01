@@ -151,6 +151,25 @@ export const intRuntime: readonly RuntimeFunction[] = [
     converting('float_ceil', 'ceil(value)'),
     converting('float_trunc', 'trunc(value)'),
     {
+        // Every NaN gives the canonical quiet NaN. A union is how GCC and Clang document a
+        // bit copy between the two types without a library call.
+        name: 'float_to_bits',
+        uses: [],
+        signature: 'uint64_t float_to_bits(double value)',
+        body: [
+            { head: 'if (isnan(value))', body: ['return 0x7FF8000000000000ull;'] },
+            'union { double d; uint64_t u; } bits;',
+            'bits.d = value;',
+            'return bits.u;',
+        ],
+    },
+    {
+        name: 'float_from_bits',
+        uses: [],
+        signature: 'double float_from_bits(uint64_t value)',
+        body: ['union { double d; uint64_t u; } bits;', 'bits.u = value;', 'return bits.d;'],
+    },
+    {
         name: 'char_of_int',
         uses: [],
         signature: 'uint32_t char_of_int(int64_t code)',

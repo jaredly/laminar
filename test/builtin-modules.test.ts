@@ -58,6 +58,8 @@ it('classifies every native exactly once and fixes the agreed member API', () =>
         'Float.floor': 'floor',
         'Float.ceil': 'ceil',
         'Float.trunc': 'trunc',
+        'Float.toBits': 'floatToBits',
+        'Float.fromBits': 'floatFromBits',
         'Float.sqrt': 'sqrt',
         'Float.sin': 'sin',
         'Float.cos': 'cos',
