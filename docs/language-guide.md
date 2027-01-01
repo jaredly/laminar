@@ -156,6 +156,8 @@ empty fields, including leading and trailing ones; an empty separator splits int
 `Char.isAsciiAlpha`, `Char.isAsciiDigit` and `Char.isAsciiAlnum` use the exact ASCII ranges
 `A-Z`, `a-z` and `0-9`. The string members also work as methods (`text.charCount()`,
 `text.split(",")`, `text.stripPrefix("pre-")`) and the character predicates as `ch.isAsciiAlpha()`.
+To build text a piece at a time, or to convert it to and from bytes, see
+[string builders and UTF-8 bytes](#string-builders-and-utf-8-bytes).
 
 ### Operators
 
@@ -1369,7 +1371,8 @@ These are available without imports:
 | `Vector` | `array`, `size`, `swapElements`, `slice` |
 | `Map` | `empty`, `size`, `isEmpty`, `contains`, `get`, `getOr`, `insert`, `remove`, `clear`, `keys`, `values`, `entries`, `fromList` |
 | `Set` | `empty`, `size`, `isEmpty`, `contains`, `insert`, `remove`, `clear`, `toList`, `fromList`, `union`, `intersection`, `difference` |
-| `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
+| `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix`, `toUtf8`, `fromUtf8` |
+| `StringBuilder` | `empty`, `append`, `take`, `byteCount` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
 | `Float` | `fromInt`, `fromInteger`, `round`, `floor`, `ceil`, `trunc`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` |
 | `Float` | `parse`, `toString`, `toBits`, `fromBits` |
@@ -1431,6 +1434,64 @@ transferred across a host boundary, or described with `derive schema`.
 
 See the [collection example](../examples/language/map-set.lm) for Set algebra and a function
 that moves a linear value into and out of a map.
+
+### String builders and UTF-8 bytes
+
+`text = "${text}${piece}"` in a loop copies the whole text on every pass. Append to a `StringBuilder`
+instead. Each append costs in proportion to the piece alone.
+
+```laminar
+fn numbers(n) {
+    let mut out = StringBuilder.empty()
+    for i in 0..n {
+        if i > 0 { StringBuilder.append(~out, ", ") }
+        StringBuilder.append(~out, i)
+    }
+    StringBuilder.take(~out)
+}
+numbers(5)
+```
+
+The result is `"0, 1, 2, 3, 4"`. `append` takes any value that interpolation takes, and adds what `"${x}"`
+would show. `take` returns the text and leaves the builder empty, so it can be used again. To look at the text
+and keep it, take from `dup(~out)`. `StringBuilder.byteCount(~out)` is the length so far in UTF-8 bytes.
+
+A builder is an ordinary owned value, not a linear one: it can be dropped, copied with `dup`, and kept in a field or
+a vector. It cannot be compared, interpolated, sent across a host boundary or described with `derive schema`.
+Write a function that appends to its caller's builder with a lens parameter, and use the qualified names, since
+`out.append(x)` does not work:
+
+```laminar
+fn quoted(mut ~out: mut ~StringBuilder, word: String): () {
+    StringBuilder.append(~out, '"')
+    StringBuilder.append(~out, word)
+    StringBuilder.append(~out, '"')
+}
+{
+    let mut out = StringBuilder.empty()
+    quoted(~out, "yes")
+    StringBuilder.take(~out)
+}
+```
+
+Bytes are a `Vector(U8)`. `String.toUtf8(text)` makes one, and `String.fromUtf8(~bytes)` borrows one and
+returns a `Result`:
+
+```laminar
+fn decoded(bytes: Vector(U8)): String {
+    match String.fromUtf8(~bytes) {
+        Result.Ok(text) -> text
+        Result.Err({offset}) -> "not UTF-8 at byte ${offset}"
+    }
+}
+(decoded(String.toUtf8("h\u{e9}")), decoded([:104, 105, 255:]))
+```
+
+The result is `("hé", "not UTF-8 at byte 2")`. Decoding is strict: anything that is not well-formed UTF-8 is an
+error at the first byte of the first bad sequence, and nothing is replaced. A byte order mark is kept, as an ordinary
+character. To decode part of a buffer, pass a slice: `String.fromUtf8(~Vector.slice(start, end, ~bytes))`.
+The costs and exact rules are in [builtin modules](builtin-modules.md#string-builders-and-utf-8-bytes), and there is a
+[runnable example](../examples/language/string-builder.lm).
 
 ## Dependencies, errors, and effects
 

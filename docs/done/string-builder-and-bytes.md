@@ -1,7 +1,9 @@
 # Plan: string builders and bytes
 
-Status: proposed, 2026-12-31. Task: [String builders and a Bytes
-type](../tasks/string-builder-and-bytes.md).
+Status: done, all nine phases, 2027-01-01. Written 2026-12-31. Task: [String builders and a Bytes
+type](tasks/string-builder-and-bytes.md). The [language guide](../language-guide.md#string-builders-and-utf-8-bytes) and
+[builtin modules](../builtin-modules.md#string-builders-and-utf-8-bytes) document the result. Method calls do not borrow a
+lens receiver yet, so read `b.append(x)` below as `StringBuilder.append(~b, x)`.
 
 ## Goal
 
@@ -69,7 +71,7 @@ None of them throws. Growing a builder past the resource limit fails the way vec
    need its own indexing, slicing, ownership and boundary rules, and conversions to the first.
    Length, indexing (`b[i]`), slicing (`Vector.slice(start, end, ~b)`, a lens that shares storage), `dup`, equality
    and errors (`IndexOutOfBounds`, `InvalidSlice`) are the vector ones. Appending comes from
-   [growable vectors](growable-vectors.md).
+   [growable vectors](../plans/growable-vectors.md).
 8. **Decoding is strict and returns `Result`.** Overlong forms, surrogates, values above U+10FFFF,
    stray continuation bytes and truncated sequences are errors. `offset` is the index of the first
    byte of the first ill-formed sequence. Nothing is replaced with U+FFFD. A byte order mark and NUL
@@ -90,7 +92,7 @@ None of them throws. Growing a builder past the resource limit fails the way vec
 
 ## Relation to growable vectors
 
-Nothing here needs [growable vectors](growable-vectors.md). The `growable-vectors` branch has
+Nothing here needs [growable vectors](../plans/growable-vectors.md). The `growable-vectors` branch has
 changed many of the same tables and has not been merged into `main` at the time of writing, so start
 after it merges if possible. Until dot calls borrow lens receivers (its phase 1), only the qualified
 `StringBuilder.append(~out, x)` form works; the `out.append(x)` form then needs no further work
@@ -157,7 +159,7 @@ Done.
 
 - A `StringBuilder` class in `backends/ts/runtime.ts` that concatenates onto one JavaScript string
   and tracks the UTF-8 byte count. Reserve the name, map the type, and add copying, following what
-  phase 4 of [Map and Set](../done/map-and-set.md) did for its classes.
+  phase 4 of [Map and Set](map-and-set.md) did for its classes.
 - Tests: the phase 4 tests on `ts` and `ts-browser`.
 
 ### Phase 6: concrete layout and C (complex)
@@ -194,6 +196,10 @@ Done.
 - Tests: the phase 4 tests, and a long append and `take` loop with a bounded `heapsize`.
 
 ### Phase 9: documentation, example and benchmark (simple)
+
+Done. The example is [`string-builder.lm`](../../examples/language/string-builder.lm), and the
+[benchmark](../../bench/string-builder/README.md) has the numbers. The builder's time grows linearly on C and direct
+Wasm. On Go an append costs about twice as much at 4 million pieces as at 256,000.
 
 - Language guide, cheatsheet, `docs/builtin-modules.md`, the backend feature matrix, and the
   "Fast string building" and bytes rows of [self-hosting](../spikes/self-hosting.md).
