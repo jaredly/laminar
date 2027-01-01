@@ -17,10 +17,11 @@ export const returnUnit = ({ low, result }: HostCall): Expr =>
 
 /**
  * Handles name host objects (channels, tasks, listeners, connections) in one locked table, so
- * the program only ever holds numbers and the host decides what they mean.
+ * the program only ever holds numbers and the host decides what they mean. Whatever calls one of
+ * these functions names it in its own `uses`, as few programs need all three.
  */
 export function handleTable(low: GoLowering): void {
-    const { hostFunction, hostImports } = low.registry;
+    const { defineHostFunction, hostImports } = low.registry;
     const objects = stateValue(low, 'hostObjects');
     const next = stateValue(low, 'hostNext');
     hostImports.add('sync');
@@ -35,7 +36,7 @@ export function handleTable(low: GoLowering): void {
         initial: 'map[int64]any{}',
     });
     declareState(low, { name: 'hostNext', type: 'int64' });
-    hostFunction('hostRegister', () => ({
+    defineHostFunction('hostRegister', () => ({
         signature: 'func hostRegister(object any) int64',
         uses: ['hostMu', 'hostNext', 'hostObjects'],
         body: [
@@ -46,12 +47,12 @@ export function handleTable(low: GoLowering): void {
             `return ${next}`,
         ],
     }));
-    hostFunction('hostLookup', () => ({
+    defineHostFunction('hostLookup', () => ({
         signature: 'func hostLookup(handle int64) any',
         uses: ['hostMu', 'hostObjects'],
         body: ['hostMu.Lock()', 'defer hostMu.Unlock()', `return ${objects}[handle]`],
     }));
-    hostFunction('hostRelease', () => ({
+    defineHostFunction('hostRelease', () => ({
         signature: 'func hostRelease(handle int64)',
         uses: ['hostMu', 'hostObjects'],
         body: ['hostMu.Lock()', 'defer hostMu.Unlock()', `delete(${objects}, handle)`],
