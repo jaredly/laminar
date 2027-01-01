@@ -89,6 +89,8 @@ const unobserved: ReadonlySet<string> = new Set([
     '%',
     '~-',
     'toFloat',
+    'floatToBits',
+    'floatFromBits',
     'charCode',
     ...floatFunctions,
     'not',

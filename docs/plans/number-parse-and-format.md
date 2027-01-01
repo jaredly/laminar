@@ -89,7 +89,7 @@ The whole string must match. No surrounding whitespace, no `_`, no leading `+`, 
 
 ## Phases
 
-### 1. Float bit natives (simple)
+### 1. Float bit natives (simple) — done
 
 Add `floatToBits` and `floatFromBits` as natives, published as `Float.toBits` and `Float.fromBits`.
 Follow an existing scalar native such as `sqrt` through every table:

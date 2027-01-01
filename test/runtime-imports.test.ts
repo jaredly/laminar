@@ -66,6 +66,8 @@ const probes: Record<string, string> = {
     ceil: 'Float.ceil(1.5)',
     trunc: 'Float.trunc(1.5)',
     sqrt: 'Float.sqrt(2.0)',
+    floatToBits: 'Float.toBits(1.0)',
+    floatFromBits: 'Float.fromBits(Float.toBits(1.0))',
     sin: 'Float.sin(1.0)',
     cos: 'Float.cos(1.0)',
     panic: '{if false { panic("never") } else { () }}',

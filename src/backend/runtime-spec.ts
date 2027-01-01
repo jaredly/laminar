@@ -110,6 +110,13 @@ const fails = (
     ...(output === undefined ? {} : { output }),
 });
 
+/** The high and low 32 bits of a `Float`'s bits, as a tuple of two numbers in a vector. */
+const bitsOf = (float: string): string =>
+    `(bitShiftRight(Float.toBits(${float}), 32), bitAnd(Float.toBits(${float}), U64.fromInteger(4294967295)))`;
+/** A `U64` whose high and low 32 bits are the given numbers. */
+const bitWord = (high: number, low: number): string =>
+    `bitOr(bitShiftLeft(U64.fromInteger(${high}), 32), U64.fromInteger(${low}))`;
+
 export const runtimeHelpers: readonly HelperSpec[] = [
     {
         name: 'string-equality',
@@ -498,6 +505,60 @@ export const runtimeHelpers: readonly HelperSpec[] = [
                 [540302305868, -999360807438],
             ),
             ok('is NaN for an infinity', 'Float.cos(1.0 / 0.0)', NaN),
+        ],
+    },
+    // A word is compared through its halves, each below 2^32, so that every target reports it
+    // exactly; a U64 above the safe integers would otherwise round on the way back.
+    {
+        name: 'float-to-bits',
+        native: 'floatToBits',
+        arguments: [scalar('Float')],
+        result: word,
+        vectors: [
+            ok('of one', bitsOf('1.0'), [1072693248, 0]),
+            ok('of minus one', bitsOf('-1.0'), [3220176896, 0]),
+            ok('of positive zero', bitsOf('0.0'), [0, 0]),
+            ok('of negative zero keeps its sign', bitsOf('-0.0'), [2147483648, 0]),
+            ok('of infinity', bitsOf('1.0 / 0.0'), [2146435072, 0]),
+            ok('of minus infinity', bitsOf('-1.0 / 0.0'), [4293918720, 0]),
+            ok('of a NaN from zero over zero', bitsOf('0.0 / 0.0'), [2146959360, 0]),
+            ok('of a NaN below zero', bitsOf('Float.sqrt(-1.0)'), [2146959360, 0]),
+        ],
+    },
+    {
+        name: 'float-from-bits',
+        native: 'floatFromBits',
+        arguments: [word],
+        result: scalar('Float'),
+        vectors: [
+            ok('of the bits of one', `Float.fromBits(${bitWord(1072693248, 0)}) == 1.0`, true),
+            ok(
+                'keeps the sign of zero',
+                `(1.0 / Float.fromBits(${bitWord(2147483648, 0)}) < 0.0, 1.0 / Float.fromBits(${bitWord(0, 0)}) > 0.0)`,
+                [true, true],
+            ),
+            ok('of the smallest subnormal', bitsOf(`Float.fromBits(${bitWord(0, 1)})`), [0, 1]),
+            ok(
+                'of the largest subnormal',
+                bitsOf(`Float.fromBits(${bitWord(1048575, 4294967295)})`),
+                [1048575, 4294967295],
+            ),
+            ok(
+                'of the smallest normal',
+                bitsOf(`Float.fromBits(${bitWord(1048576, 0)})`),
+                [1048576, 0],
+            ),
+            ok(
+                'of the largest finite',
+                bitsOf(`Float.fromBits(${bitWord(2146435071, 4294967295)})`),
+                [2146435071, 4294967295],
+            ),
+            ok('of infinity', `Float.fromBits(${bitWord(2146435072, 0)}) == 1.0 / 0.0`, true),
+            ok(
+                'of a signalling NaN, which toBits makes canonical',
+                bitsOf(`Float.fromBits(${bitWord(2146435072, 1)})`),
+                [2146959360, 0],
+            ),
         ],
     },
     {

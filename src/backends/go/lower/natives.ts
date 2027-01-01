@@ -73,6 +73,25 @@ export function simpleNative(
         low.registry.pkg('math');
         return go`math.${op[0]!.toUpperCase() + op.slice(1)}(${args[0]})`;
     }
+    if (op === 'floatToBits') {
+        low.registry.pkg('math');
+        const helper = low.registry.hostFunction('laminarFloatBits', () => ({
+            signature: 'func laminarFloatBits(x float64) uint64',
+            body: [
+                { head: 'if math.IsNaN(x)', body: ['return 0x7FF8000000000000'] },
+                'return math.Float64bits(x)',
+            ],
+        }));
+        return go`${helper}(${args[0]})`;
+    }
+    if (op === 'floatFromBits') {
+        low.registry.pkg('math');
+        const helper = low.registry.hostFunction('laminarFloatFromBits', () => ({
+            signature: 'func laminarFloatFromBits(x uint64) float64',
+            body: ['return math.Float64frombits(x)'],
+        }));
+        return go`${helper}(${args[0]})`;
+    }
     if (op === 'not') return go`(!${args[0]})`;
     if (op === '%') return go`${floatRemainder(low)}(${args[0]}, ${args[1]})`;
     if (op === 'charList') return go`${charList(low, result)}(${args[0]})`;

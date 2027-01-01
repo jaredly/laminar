@@ -258,6 +258,8 @@ function nativeInPlace(
         op === 'toFloat' ||
         op === 'charCode' ||
         floatFunctions.has(op) ||
+        op === 'floatToBits' ||
+        op === 'floatFromBits' ||
         op === 'not';
     return {
         expr:

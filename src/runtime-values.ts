@@ -178,6 +178,8 @@ export const scalarNativeNames = [
     '<=',
     'not',
     'toFloat',
+    'floatToBits',
+    'floatFromBits',
     'charCode',
     'charFromCode',
     'round',
@@ -196,6 +198,21 @@ type Scalar = CharValue | WordValue | number | bigint | boolean;
 
 /** An error that a native throws: the case's label, and what it holds. */
 export type Thrown = { label: string; payload: unknown[] };
+
+/** The canonical quiet NaN that every `Float.toBits` of a NaN gives. */
+const CANONICAL_NAN_BITS = 0x7ff8000000000000n;
+const bitView = new DataView(new ArrayBuffer(8));
+/** The IEEE-754 bits of a double; every NaN gives the canonical pattern. */
+export function floatBits(value: number): bigint {
+    if (Number.isNaN(value)) return CANONICAL_NAN_BITS;
+    bitView.setFloat64(0, value);
+    return bitView.getBigUint64(0);
+}
+/** The double whose IEEE-754 bits are `bits`, which are taken modulo 2^64. */
+export function floatOfBits(bits: bigint): number {
+    bitView.setBigUint64(0, BigInt.asUintN(64, bits));
+    return bitView.getFloat64(0);
+}
 
 /**
  * What the scalar native `name` throws for these arguments, if it throws. `data` reads an
@@ -378,6 +395,10 @@ export function scalarNative(
             return !data(0);
         case 'toFloat':
             return Number(int(0));
+        case 'floatToBits':
+            return wrapped(floatBits(float(0)), 'U64');
+        case 'floatFromBits':
+            return floatOfBits(integral(0));
         case 'charCode':
             return BigInt(char(0));
         case 'charFromCode': {

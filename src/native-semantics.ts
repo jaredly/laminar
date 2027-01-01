@@ -273,6 +273,20 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    floatToBits: {
+        category: 'conversion',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    floatFromBits: {
+        category: 'conversion',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
     sqrt: {
         category: 'math',
         directCall: true,

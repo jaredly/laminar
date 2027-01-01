@@ -80,6 +80,10 @@ const descriptions: Readonly<Record<string, string>> = {
     charFromCode: 'The `Char` with a Unicode scalar value; throws on an invalid scalar.',
     toFloat: 'The nearest `Float` to an `Int`.',
     sqrt: 'The square root of a `Float`; NaN below zero.',
+    floatToBits:
+        'The IEEE-754 bits of a `Float` as a `U64`. Every NaN gives 0x7FF8000000000000, so NaN payloads are not preserved.',
+    floatFromBits:
+        'The `Float` whose IEEE-754 bits are the given `U64`. NaN payloads are not preserved.',
     sin: 'The sine of an angle in radians. The last digits may differ between backends.',
     cos: 'The cosine of an angle in radians. The last digits may differ between backends.',
     'Int.abs':
