@@ -6,9 +6,17 @@ import { join } from 'node:path';
 import { detectTarget } from '../src/backend/host.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { nodeHost } from '../src/node-host.ts';
 import { canonical, executionEnabled, expectRun } from './backend/backends.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import { checkSource, compileSource, compileTs } from './backend/checked-source.ts';
+import {
+    checkSource,
+    compileSource,
+    compileTs,
+    compileWasmSource,
+} from './backend/checked-source.ts';
 
 /** A text that a program parses, and what it prints for the result: `none` if it is refused. */
 type Vector = readonly [call: string, printed: string];
@@ -161,8 +169,131 @@ const helpers = `${types
     )
     .join('\n')}`;
 
+/** The bits of a Float, as the programs print them. */
+const bitsOf = (value: number) =>
+    Number.isNaN(value)
+        ? `${0x7ff8000000000000n}`
+        : `${new BigUint64Array(new Float64Array([value]).buffer)[0]}`;
+
+/** A text that \`Float.parse\` reads as JavaScript's \`Number\` does, which is correctly rounded. */
+const float = (text: string): Vector => {
+    const value = Number(text);
+    // A finite token that rounds past the greatest Float is refused.
+    const refused = !Number.isFinite(value) && /^-?[0-9]/.test(text);
+    return [`showFloat(Float.parse("${text}"))`, refused ? 'none' : bitsOf(value)];
+};
+
+const zeros = '0'.repeat(1200);
+const floatTexts = [
+    ...['0', '-0', '-0.0', '0.0e5', '0e999999999999999999999', '1', '-1', '007', '0.1', '2.5e-3'],
+    ...['1E5', '1e+5', '1e-5', '123.456e7', 'NaN', 'Infinity', '-Infinity'],
+    // Halves, which go to the even neighbour, and just off them.
+    ...['9007199254740992', '9007199254740993', '9007199254740995', '-9007199254740993'],
+    ...['9007199254740993.0000001', '9007199254740994.9999999'],
+    // The significand rounds up to 2^53.
+    ...['9007199254740991.9999', '18014398509481983', '0.99999999999999999'],
+    // The subnormal boundaries.
+    ...[
+        '4.9e-324',
+        '2.4703282292062327e-324',
+        '2.4703282292062328e-324',
+        '-2.4703282292062327e-324',
+    ],
+    ...['2.2250738585072009e-308', '2.2250738585072014e-308', '2.2250738585072011e-308'],
+    ...['1e-324', '1e-400', '-1e-400', '1e-999999999999999999999'],
+    // The overflow boundary.
+    ...['1.7976931348623157e308', '1.7976931348623158e308', '1.7976931348623159e308'],
+    ...['-1.7976931348623159e308', '1e309', '1e400', '1e999999999999999999999'],
+    // The ends of the exact path.
+    ...['1e22', '1e23', '999999999999999e22', '123456789012345e-22', '1234567890123456', '1e-22'],
+    ...['1e-23', '0.000000000000000000000000001', '100000000000000000000000000000'],
+    // More digits than are kept.
+    ...[`1.${zeros}1`, `9007199254740993.${zeros}`, `9007199254740993.${zeros}1`],
+    ...[`-0.${zeros}1`, `1${zeros}e-1200`, `0.${zeros}1e1201`],
+];
+
+const refusedFloats = [
+    ...[
+        '',
+        '-',
+        '.',
+        '.5',
+        '-.5',
+        '5.',
+        '5.e1',
+        'e5',
+        '1e',
+        '1e+',
+        '1e-',
+        '1e1.5',
+        '1.5.5',
+        '1..5',
+    ],
+    ...[
+        'inf',
+        '-inf',
+        'nan',
+        '-NaN',
+        '+Infinity',
+        'infinity',
+        'Infinity ',
+        '+1',
+        '--1',
+        ' 1',
+        '1 ',
+    ],
+    ...['1_000', '0x10', '1f', '1.a', '1ea', '١'],
+];
+
+/** Finite and other Floats with bits from a fixed seed (splitmix64). */
+const randomFloats = (count: number) => {
+    let state = 0x1234567n;
+    return Array.from({ length: count }, () => {
+        state = BigInt.asUintN(64, state + 0x9e3779b97f4a7c15n);
+        let z = state;
+        z = BigInt.asUintN(64, (z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
+        z = BigInt.asUintN(64, (z ^ (z >> 27n)) * 0x94d049bb133111ebn);
+        return new Float64Array(new BigUint64Array([z ^ (z >> 31n)]).buffer)[0]!;
+    });
+};
+
+/** What \`Float.toString\` prints, and that it reads back. */
+const printed = (value: number): Vector[] => {
+    const text = Object.is(value, -0) ? '-0' : `${value}`;
+    return [
+        [`Float.toString(showValue(Float.parse("${text}")))`, text],
+        [
+            `showFloat(Float.parse(Float.toString(showValue(Float.parse("${text}")))))`,
+            bitsOf(value),
+        ],
+    ];
+};
+
+const floatVectors = (random: number): readonly Vector[] => [
+    ...floatTexts.map(float),
+    ...refusedFloats.map((text) => parsed('Float', 'parse', text)),
+    ...[0.1 + 0.2, -0, 0, NaN, Infinity, -Infinity, 1, -1.5, 1e21, 1e-7, 5e-324].flatMap(printed),
+    ...randomFloats(random).map((value) => float(String(value))),
+    // As a method and as a value.
+    ['{ let x = 0.1 + 0.2\n x.toString() }', '0.30000000000000004'],
+    ['{ let read = Float.parse\n showFloat(read("2")) }', bitsOf(2)],
+];
+
+const floatHelpers = `fn showFloat(value: Option(Float)): String {
+    match value {
+        Option.Some(number) -> "\${Float.toBits(number)}"
+        Option.None -> "none"
+    }
+}
+fn showValue(value: Option(Float)): Float {
+    match value {
+        Option.Some(number) -> number
+        Option.None -> 12345.0
+    }
+}`;
+
 /** One program that prints a line for each vector. */
-function program(vectors: readonly Vector[]) {
+function program(vectors: readonly Vector[], prelude = helpers) {
     // Vectors go in separate functions, so that no one function is too large for a toolchain.
     const groups: string[] = [];
     for (let at = 0; at < vectors.length; at += 40) {
@@ -172,7 +303,7 @@ function program(vectors: readonly Vector[]) {
 }`);
     }
     return {
-        source: `${helpers}
+        source: `${prelude}
 ${groups.join('\n')}
 String.join([${groups.map((_, i) => `group${i}()`).join(', ')}], "\\n")`,
         expected: vectors.map(([, printed]) => printed).join('\n'),
@@ -182,6 +313,7 @@ String.join([${groups.map((_, i) => `group${i}()`).join(', ')}], "\\n")`,
 const everywhere = [...unsigned, ...refused, ...grammar, ...formatted];
 const wide = program([...everywhere, ...intRange('wide')]);
 const safe = program([...everywhere, ...intRange('safe')]);
+const floating = program(floatVectors(300), floatHelpers);
 
 /**
  * An input of 10^(tens + 1) digits: more than any stack holds if each digit takes a frame. The zeros
@@ -212,6 +344,15 @@ function runTs(ints: 'exact' | undefined, { source, expected }: ReturnType<typeo
     } finally {
         build.cleanup();
     }
+}
+
+/**
+ * Direct Wasm frees no memory before a run ends, and each exact conversion of a Float takes a few
+ * hundred kilobytes, so the float vectors need more than the default 16 MiB.
+ */
+function runDirectWasm({ source, expected }: ReturnType<typeof program>) {
+    const { bytes } = compileWasmSource(checkedEntry(source), { maxMemoryPages: 16384 });
+    expect(canonical(runWasm(bytes).results)).toEqual(canonical([returned(expected)]));
 }
 
 /** Whether clang can link a sanitized program, which some installations of it cannot. */
@@ -247,8 +388,9 @@ describe('number parsing and formatting', () => {
     for (const [name, sample] of [
         ['vectors', wide],
         ['a long input', long],
+        ['float vectors', floating],
     ] as const) {
-        it(`${name} on wasm`, () => expectRun('wasm', sample.source, sample), 120_000);
+        it(`${name} on wasm`, () => runDirectWasm(sample), 120_000);
 
         it(`${name} on TypeScript with exact integers`, () => runTs('exact', sample), 120_000);
 
@@ -269,6 +411,8 @@ describe('number parsing and formatting', () => {
     // whatever it walks.
     it('vectors on linear', () => expectRun('linear', wide.source, wide), 120_000);
 
+    it('float vectors on linear', () => expectRun('linear', floating.source, floating), 120_000);
+
     it('throws nothing', () => {
         const calls = types.flatMap((type) =>
             [...parsers.map((member) => `${type}.${member}("1")`)].concat(
@@ -277,6 +421,7 @@ describe('number parsing and formatting', () => {
                 ),
             ),
         );
+        calls.push('Float.parse("1")', 'Float.toString(1.0)');
         const source = `f :: () ={}> ()
 fn f() {
 ${calls.map((call) => `    let _ = ${call}`).join('\n')}
@@ -296,6 +441,22 @@ f()`;
     }, 120_000);
 
     it('vectors on TypeScript with default integers', () => runTs(undefined, safe), 120_000);
+
+    it(
+        'float vectors on TypeScript with default integers',
+        () => runTs(undefined, floating),
+        120_000,
+    );
+
+    // Exact conversion takes many steps, more than the evaluator allows a program by default.
+    it('float vectors on reference', () => {
+        const sample = program(floatVectors(20), floatHelpers);
+        const run = executeTypedProgram(checkSource(checkedEntry(sample.source)), {
+            ...nodeHost(),
+            maxSteps: 100_000_000,
+        });
+        expect(canonical(run)).toEqual(canonical(returned(sample.expected)));
+    }, 240_000);
 
     it('a long input on TypeScript with default integers', () => runTs(undefined, long), 120_000);
 });

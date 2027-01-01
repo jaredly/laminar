@@ -95,6 +95,10 @@ const descriptions: Readonly<Record<string, string>> = {
     'Float.max': 'The greater of two `Float`s. NaN if either is NaN, and 0.0 is greater than -0.0.',
     'Float.fromInteger':
         'The nearest `Float` to a whole number of any type, a `U64` past the greatest `Int` included.',
+    'Float.parse':
+        'The `Float` that a whole string spells, rounded to nearest with ties to even: a decimal number with an optional `-`, fraction and exponent, or `NaN`, `Infinity` or `-Infinity`. `None` if it is anything else or rounds past the greatest finite `Float`.',
+    'Float.toString':
+        'The text of a `Float` as interpolation prints it, except that `-0.0` is `-0`. `Float.parse` reads it back.',
     ...Object.fromEntries(
         (['Int', 'U8', 'U32', 'U64'] as const).flatMap((type) => {
             const text = type === 'Int' ? 'digits after an optional `-`' : 'digits';

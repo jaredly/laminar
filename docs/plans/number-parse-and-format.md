@@ -126,7 +126,7 @@ and `--ints exact`), C, Go and Wasm: every width's bounds and one past them, emp
 whitespace, `+1`, `1_000`, `0x10`, `-0` for each type, a 100,000-digit input, and
 parse-of-format round trips in all three radices.
 
-### 3. Float parsing and formatting (complex)
+### 3. Float parsing and formatting (complex) — done
 
 - Move `jsonDecimalConvert` and the big-integer helpers into `number-library.ts` as `Float.parse`.
   Add the `NaN` and `Infinity` spellings and the exact fast path. Tighten the grammar where the
