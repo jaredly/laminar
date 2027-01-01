@@ -18,6 +18,7 @@ import {
     type PublishDiagnosticsParams,
     type WorkspaceEdit,
 } from 'vscode-languageserver/browser.js';
+import type { CodeLens } from 'vscode-languageserver-protocol';
 import {
     documentContentMethod,
     exampleMethod,
@@ -27,6 +28,7 @@ import { virtualUri } from '../src/language-service/virtual-project.ts';
 import { LineIndex } from '../src/language-service/documents.ts';
 import { CheckerClient, type CheckerWorkerLike } from '../web/checker-client.ts';
 import type { CheckerMessage, CheckerReply } from '../web/checker-protocol.ts';
+import { codeLensPlugin } from '../web/editor/code-lens.ts';
 import { versionedChanges } from '../web/editor/edits.ts';
 import { createEditorLanguage } from '../web/editor/language.ts';
 
@@ -183,6 +185,14 @@ describe('the browser language server', () => {
             expect(
                 await page.connection.sendRequest(documentContentMethod, { uri: other }),
             ).toBeNull();
+        // A document that does not parse has no answer, rather than no lenses.
+        await page.connection.sendNotification('textDocument/didChange', {
+            textDocument: { uri, version: 2 },
+            contentChanges: [{ text: `${source}fn half\n` }],
+        });
+        expect(
+            await page.connection.sendRequest('textDocument/codeLens', { textDocument: { uri } }),
+        ).toBeNull();
         page.connection.dispose();
     }, 60_000);
 
@@ -247,9 +257,11 @@ describe('the browser language server', () => {
                 plugin.syncedDoc.line(p.line + 1).from + p.character,
             clear() {},
         };
+        let refreshes = 0;
+        const lensRows = { refresh: () => void refreshes++ };
         const view = {
             state: EditorState.create({ doc: source }),
-            plugin: () => plugin,
+            plugin: (spec: unknown) => (spec === codeLensPlugin ? lensRows : plugin),
             dispatch(spec: TransactionSpec) {
                 dispatched.push(spec);
                 wake();
@@ -295,6 +307,26 @@ describe('the browser language server', () => {
         );
         expect(versionedChanges(edit, uri, version + 1, doc)).toBeUndefined();
         expect(versionedChanges(edit, virtualUri('/other.lm'), version, doc)).toBeUndefined();
+
+        // A lens, its command, and the edit the server asks the page to apply.
+        const textDocument = { uri };
+        const lenses = await client.request<object, CodeLens[]>('textDocument/codeLens', {
+            textDocument,
+        });
+        const lens = lenses.find(({ command }) => command?.title.startsWith('add ::'))!;
+        expect(lens.command!.command).toBe('laminar.insertInferredSignature');
+        expect(refreshes).toBeGreaterThan(0);
+        dispatched.length = 0;
+        expect(
+            await client.request<object, boolean>('workspace/executeCommand', {
+                command: lens.command!.command,
+                arguments: lens.command!.arguments,
+            }),
+        ).toBe(true);
+        const applied = dispatched.find((spec) => spec.changes)!;
+        const inserted = EditorState.create({ doc }).update(applied).state.doc.toString();
+        expect(inserted).toContain('add :: (Int, Int)');
+        expect(inserted.replace(/^add :: .*\n/m, '')).toBe(source);
 
         state.crash = true;
         await checker.inspect({ source, backend: 'reference' });

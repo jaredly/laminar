@@ -9,8 +9,10 @@ import {
     InlayHintKind,
     LSPErrorCodes,
     MarkupKind,
+    MessageType,
     PositionEncodingKind,
     ResponseError,
+    ShowMessageNotification,
     SymbolKind,
     TextDocumentSyncKind,
     type CancellationToken,
@@ -627,8 +629,8 @@ export function registerLanguageServer(
     );
 
     connection.onCodeLens(({ textDocument }, token) =>
-        query<CodeLens[]>(textDocument.uri, token, ({ result, unit }) =>
-            definitionTypes(result, unit).map(({ offset, label, signature }) => {
+        query<CodeLens[]>(textDocument.uri, token, ({ result, unit }) => {
+            const lenses = definitionTypes(result, unit).map(({ offset, label, signature }) => {
                 const position = unit.lines.positionAt(offset);
                 const command =
                     canInsertSignature && signature && unit.document
@@ -647,8 +649,12 @@ export function registerLanguageServer(
                     range: { start: position, end: position },
                     command,
                 };
-            }),
-        ),
+            });
+            // A document that does not parse has no types to show, which is not to say that it
+            // has none: answer with nothing, so a client can keep the rows it has.
+            const unparsed = result.diagnostics.some(({ stage }) => stage === 'parse');
+            return lenses.length === 0 && unparsed ? null : lenses;
+        }),
     );
 
     connection.onExecuteCommand(async (params, token) => {
@@ -706,9 +712,12 @@ export function registerLanguageServer(
         await yieldToClient();
         if (token.isCancellationRequested) return null;
         if (!insertion || insertion.generation !== revision) {
-            void connection.window.showWarningMessage(
-                'Laminar could not insert this signature. It may have changed or may not be writable in source.',
-            );
+            // A notification: the server offers no actions, and not every client takes a request.
+            void connection.sendNotification(ShowMessageNotification.type, {
+                type: MessageType.Warning,
+                message:
+                    'Laminar could not insert this signature. It may have changed or may not be writable in source.',
+            });
             return null;
         }
         const applied = await connection.workspace.applyEdit({

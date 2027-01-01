@@ -303,7 +303,7 @@ Deviations and notes for later phases:
   `scripts/checked-examples.ts` and the script's default `--out`). With those worked around, it
   then crashed Bun 1.5.0.
 
-### Phase 6: CodeLens and signature insertion (complex)
+### Phase 6: CodeLens and signature insertion (complex) — complete
 
 Files: new `web/editor/code-lens.ts`, new `web/editor/server-requests.ts`.
 
@@ -322,6 +322,26 @@ Files: new `web/editor/code-lens.ts`, new `web/editor/server-requests.ts`.
 
 Tests: `test/web-editor-server-requests.test.ts` for current, stale and wrong-URI edits; in
 `test/web-language-server.test.ts`, a lens then a command then the applied edit round trip.
+
+**Done.** `bun run typecheck` passes, and `test/web-editor-server-requests.test.ts`,
+`test/web-language-server.test.ts` and `test/web-editor.test.ts` pass (27 of 27). Checked by hand
+in the built-in browser against `vite build web` and `vite preview`, on the hello example: a row
+appears, stays while an unfinished function is typed, a click inserts the signature, Mod-Z takes it
+back, and a finished function gets its own row. Not checked by hand: indented declarations, several
+rows on one line, the refusal warning, bundled platforms. The two tests in `test/lsp/stdio.test.ts`
+matching `ignature|ens` fail to spawn `cli/laminar` on Windows; no stdio server test ran.
+
+Deviations and notes for later phases:
+
+- The rows are requested only on `workspace/codeLens/refresh`, which the server sends after every
+  check (opening, edits, reconnection and settings included). `web/editor/code-lens.ts` holds them
+  in a state field (block decorations cannot come from a view plugin) and a view plugin that
+  fetches them.
+- `textDocument/codeLens` now answers null, not `[]`, for a document that does not parse and has
+  no lenses, and the page then keeps its rows. Otherwise every pause mid-line removed all of them.
+- The refusal to insert is now a `window/showMessage` notification, not a
+  `window/showMessageRequest`, so the client's own handler shows it.
+- `web/editor/server-requests.ts` answers the server's requests inside `portTransport`.
 
 ### Phase 7: production check and documentation (simple)
 

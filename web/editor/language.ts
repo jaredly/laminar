@@ -27,8 +27,10 @@ import {
     type ExampleParams,
 } from '../../src/lsp/browser-protocol.ts';
 import type { CheckerClient } from '../checker-client.ts';
+import { codeLenses } from './code-lens.ts';
 import { editKeymap } from './edits.ts';
 import { renderDocumentation } from './markdown.ts';
+import { answerServerRequest, serverEdits } from './server-requests.ts';
 
 /**
  * Longest a request waits. The first one of a worker waits behind a cold check, and the client
@@ -57,10 +59,16 @@ export type EditorLanguage = {
     extension(document: EditorDocument): Extension;
 };
 
-/** JSON-RPC objects on the port, strings to the client. */
-function portTransport(port: MessagePort): Transport {
+/**
+ * JSON-RPC objects on the port, strings to the client. The server's requests are answered here.
+ */
+function portTransport(port: MessagePort, client: LSPClient): Transport {
     const handlers = new Set<(message: string) => void>();
     port.onmessage = ({ data }) => {
+        // Nothing listens once disconnected.
+        if (!handlers.size) return;
+        const response = answerServerRequest(client, data);
+        if (response) return port.postMessage(response);
         const message = JSON.stringify(data);
         for (const handler of handlers) handler(message);
     };
@@ -194,8 +202,8 @@ export function createEditorLanguage(
         sanitizeHTML,
         workspace: (client) => new PlaygroundWorkspace(client, documents),
         extensions: [
-            // Rename is offered only to a client that takes versioned edits.
-            { clientCapabilities: { workspace: { workspaceEdit: { documentChanges: true } } } },
+            serverEdits,
+            codeLenses(),
             serverDiagnostics(),
             serverCompletion({ override: true }),
             hoverTooltips(),
@@ -210,7 +218,7 @@ export function createEditorLanguage(
         connect() {
             const unsubscribe = checker.onWorker((port) => {
                 client.disconnect();
-                client.connect(portTransport(port));
+                client.connect(portTransport(port, client));
                 client.initializing.catch((error) =>
                     console.error('The language server did not start', error),
                 );
