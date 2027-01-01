@@ -45,7 +45,7 @@ const policy = [
     "worker-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     // CodeMirror draws the squiggle of a diagnostic as a data: SVG background image.
-    "img-src 'self' data:",
+    "img-src 'self' data: blob:",
     "connect-src 'self'",
 ].join('; ');
 
@@ -249,25 +249,219 @@ suite('the production playground runs its editor language features under a restr
         });
     }, 120_000);
 
-    test('switching to another example replaces the document and its diagnostics', async () => {
-        const picker = page.locator('label.select-label', { hasText: 'Example' }).locator('select');
-        const next = await picker.evaluate((select: HTMLSelectElement) => {
-            const group = [...select.querySelectorAll('optgroup')].find(
-                (one) => one.label === 'Examples',
-            );
-            const option = group
-                ? [...group.querySelectorAll('option')].find((one) => one.textContent !== 'hello')
-                : undefined;
-            return option ? { value: option.value, name: option.textContent } : null;
-        });
-        expect(next).not.toBeNull();
-        await picker.selectOption(next!.value);
-        await untilText(page.locator('.source-panel h2'), next!.name!, { timeout: 15_000 });
-        await untilText(page.locator('.cm-content').first(), 'run-marker', {
+    test('the example browser keeps a draft and its run until discard is confirmed', async () => {
+        await page.goto(`${origin}/?example=hello`);
+        await setDocument(page, 'Console.print("draft-marker")\n');
+        await page.getByRole('button', { name: 'Run', exact: true }).first().click();
+        const console = page.getByLabel('Program console');
+        await untilText(console, 'draft-marker', { timeout: 60_000 });
+
+        const browse = page.getByRole('button', { name: 'Browse examples' });
+        const dialog = page.getByRole('dialog', { name: 'Browse examples' });
+        const example = dialog.getByRole('button', { name: 'Asteroids', exact: true });
+        await browse.click();
+        await example.click();
+        const cancel = dialog.getByRole('button', { name: 'Keep editing' });
+        expect(await cancel.evaluate((element) => element === document.activeElement)).toBe(true);
+        await cancel.click();
+        expect(await example.evaluate((element) => element === document.activeElement)).toBe(true);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        expect(await browse.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(new URL(page.url()).searchParams.get('example')).toBe('hello');
+        await untilText(page.locator('.cm-content').first(), 'draft-marker');
+        await untilText(console, 'draft-marker');
+
+        await browse.click();
+        await example.click();
+        await dialog.getByRole('button', { name: 'Discard and open' }).click();
+        await page.waitForURL(
+            (url) =>
+                url.searchParams.get('example') === 'examples/platforms/game-2d/apps/asteroids.lm',
+        );
+        await untilText(page.locator('.cm-content').first(), 'draft-marker', {
             absent: true,
             timeout: 15_000,
         });
     }, 120_000);
+
+    test('the example browser opens a lesson and a benchmark with keyboard navigation', async () => {
+        await page.goto(`${origin}/?example=new`);
+        const browse = page.getByRole('button', { name: 'Browse examples' });
+        const dialog = page.getByRole('dialog', { name: 'Browse examples' });
+        const close = dialog.getByRole('button', { name: 'Close', exact: true });
+        const hello = dialog.locator('[data-example-id="hello"]');
+
+        await browse.focus();
+        await page.keyboard.press('Enter');
+        expect(await close.evaluate((element) => element === document.activeElement)).toBe(true);
+        await page.keyboard.press('Tab');
+        expect(await hello.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(await hello.locator('img').count()).toBe(0);
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'hidden' });
+        await page.waitForURL((url) => url.searchParams.get('example') === 'hello');
+        await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+
+        await page.setViewportSize({ width: 390, height: 740 });
+        try {
+            await browse.click();
+            const groups = dialog.locator('.example-browser-groups');
+            expect(
+                await groups.evaluate((element) => getComputedStyle(element).gridTemplateColumns),
+            ).toMatch(/^\d+(?:\.\d+)?px$/);
+            const benchmark = dialog
+                .getByRole('region', { name: 'Benchmarks' })
+                .locator('[data-example-id="benchmarks/mergesort.lm"]');
+            await benchmark.focus();
+            await page.keyboard.press('Enter');
+            await page.waitForURL(
+                (url) => url.searchParams.get('example') === 'benchmarks/mergesort.lm',
+            );
+            await dialog.waitFor({ state: 'hidden' });
+            await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+
+            await browse.click();
+            await close.click();
+            await dialog.waitFor({ state: 'hidden' });
+            expect(await browse.evaluate((element) => element === document.activeElement)).toBe(
+                true,
+            );
+        } finally {
+            await page.setViewportSize({ width: 1400, height: 900 });
+        }
+    }, 120_000);
+
+    test('Asteroids runs peer and platform edits from the selected platform file and restores them', async () => {
+        const base = 'examples/platforms/game-2d/apps/asteroids.lm';
+        const prefix = '../examples/platforms/game-2d/';
+        const ship = readFileSync(
+            new URL(prefix + 'apps/asteroids/Ship.lm', import.meta.url),
+            'utf8',
+        );
+        const draw = readFileSync(new URL(prefix + 'platform/Draw.lm', import.meta.url), 'utf8');
+        const changedShip = ship
+            .replace('safe: 2.0', 'safe: 0.0')
+            .replace(
+                'fn draw(~ship: ~Ship) {',
+                'fn draw(~ship: ~Ship) {\n        Draw.clear(Draw.red())',
+            );
+        const changedDraw = draw.replace('rgb(255, 0, 0)', 'rgb(19, 39, 59)');
+        const projectFiles = page.getByRole('navigation', { name: 'Files in this project' });
+        const shipButton = projectFiles.getByRole('button', { name: /^asteroids\/Ship\.lm/ });
+        const drawButton = projectFiles.getByRole('button', { name: /^Draw\.lm/ });
+        const editor = page.getByRole('textbox', { name: 'Laminar source code' });
+        const replace = async (text: string) => {
+            await editor.focus();
+            await page.keyboard.press('ControlOrMeta+a');
+            await page.keyboard.insertText(text);
+        };
+        const stop = page.getByRole('button', { name: 'Stop', exact: true });
+        const runAndWait = async (color: number[]) => {
+            await editor.focus();
+            await page.keyboard.press('ControlOrMeta+Enter');
+            await page
+                .waitForFunction(
+                    (color) => {
+                        const canvas = document.querySelector<HTMLCanvasElement>(
+                            'canvas[aria-label="Asteroids game screen"]',
+                        );
+                        const pixel = canvas?.getContext('2d')?.getImageData(4, 4, 1, 1).data;
+                        return pixel && color.every((channel, i) => channel === pixel[i]);
+                    },
+                    color,
+                    { timeout: 60_000 },
+                )
+                .catch(async (error: Error) => {
+                    const status = await page.locator('.workspace-panel').innerText();
+                    const actual = await page
+                        .locator('canvas[aria-label="Asteroids game screen"]')
+                        .evaluate(
+                            (canvas: HTMLCanvasElement) => [
+                                ...(canvas.getContext('2d')?.getImageData(4, 4, 1, 1).data ?? []),
+                            ],
+                            undefined,
+                            { timeout: 2_000 },
+                        )
+                        .catch(() => []);
+                    throw new Error(`Expected pixel ${color}, read ${actual}. ${error.message}
+${status.slice(0, 900)}`);
+                });
+            await stop.click();
+        };
+
+        await page.goto(origin + '/?example=' + encodeURIComponent(base));
+        await shipButton.click();
+        await replace(changedShip);
+        await drawButton.click();
+        await replace(changedDraw);
+        await shipButton.click();
+        await page.keyboard.press('ControlOrMeta+z');
+        await shipButton.getByRole('img', { name: 'Edited' }).waitFor({ state: 'detached' });
+        await replace(changedShip);
+        await drawButton.click();
+        await runAndWait([19, 39, 59]);
+
+        await page.reload();
+        expect(await drawButton.getAttribute('aria-current')).toBe('true');
+        expect(await shipButton.getByRole('img', { name: 'Edited' }).count()).toBe(1);
+        expect(await drawButton.getByRole('img', { name: 'Edited' }).count()).toBe(1);
+        await runAndWait([19, 39, 59]);
+        await page.getByRole('button', { name: 'Revert file', exact: true }).click();
+        await runAndWait([255, 0, 0]);
+        await page.getByRole('button', { name: 'Revert project', exact: true }).click();
+        await runAndWait([8, 8, 18]);
+    }, 240_000);
+
+    test('opens Todo project files on a narrow screen and renders the Mandelbrot bitmap', async () => {
+        await page.goto(origin + '/?example=examples/pure/1-plain-fns.lm');
+        await page.getByRole('heading', { name: 'Plain functions', exact: true }).waitFor();
+        expect(
+            await page
+                .getByRole('button', { name: 'Pure', exact: true })
+                .getAttribute('aria-pressed'),
+        ).toBe('true');
+
+        await page.setViewportSize({ width: 390, height: 740 });
+        try {
+            await page.goto(origin + '/?example=new');
+            const projectFiles = page.getByRole('navigation', { name: 'Files in this project' });
+            const fileList = projectFiles.getByText('Files in this project', { exact: true });
+            const browse = page.getByRole('button', { name: 'Browse examples' });
+            await browse.click();
+            const dialog = page.getByRole('dialog', { name: 'Browse examples' });
+            const todo = dialog.getByRole('button', { name: 'Todo', exact: true });
+            await untilText(todo, 'Compile only in the playground');
+            await todo.click();
+            await fileList.click();
+            await projectFiles.getByRole('button', { name: 'Item.lm', exact: true }).click();
+            await page.waitForFunction(() => {
+                const run = document.querySelector<HTMLButtonElement>('.screen-bar button.primary');
+                return run?.disabled === true;
+            });
+        } finally {
+            await page.setViewportSize({ width: 1400, height: 900 });
+        }
+        await page.goto(
+            origin + '/?example=' + encodeURIComponent('examples/programs/mandelbrot.lm'),
+        );
+        const mandelbrot = readFileSync(
+            new URL('../examples/programs/mandelbrot.lm', import.meta.url),
+            'utf8',
+        )
+            .replace('fn width() { 2050 }', 'fn width() { 320 }')
+            .replace('fn height() { 2020 }', 'fn height() { 240 }');
+        await setDocument(page, mandelbrot);
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        const bitmap = page.getByRole('region', { name: 'Files', exact: true }).getByRole('img', {
+            name: 'Contents of mandelbrot.bmp',
+        });
+        await bitmap.waitFor({ timeout: 60_000 });
+        await page.waitForFunction(
+            () =>
+                document.querySelector<HTMLImageElement>('.file-preview img')?.naturalWidth === 320,
+        );
+    }, 180_000);
 
     test('the production check records what its cold start cost', async () => {
         // Numbers only, for the plan: they are printed, not asserted against a budget.

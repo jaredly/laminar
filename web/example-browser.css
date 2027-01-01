@@ -1,0 +1,114 @@
+.example-browser {
+    width: min(96vw, 90rem);
+    max-width: none;
+    height: 90dvh;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #344154;
+    border-radius: 12px;
+    background: #111a26;
+    color: #e0e7ef;
+    box-shadow: 0 12px 48px #0008;
+}
+.example-browser[open] {
+    display: flex;
+    flex-direction: column;
+}
+.example-browser::backdrop {
+    background: #070b12bb;
+}
+.example-browser-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid #2a3545;
+}
+.example-browser-header h2 {
+    font-size: 20px;
+}
+.example-browser-body {
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 16px 20px 24px;
+}
+.example-browser-groups {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+}
+.example-browser-groups[hidden] {
+    display: none;
+}
+.example-browser-body h3 {
+    margin: 0 0 12px;
+    font-size: 16px;
+}
+.example-browser-groups ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.example-card {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+    padding: 10px 12px;
+    overflow: hidden;
+    text-align: start;
+}
+.example-card[aria-current='true'] {
+    border-color: #83cfb1;
+}
+.example-card img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    margin-bottom: 4px;
+    border-radius: 4px;
+    background: #0b1018;
+    object-fit: contain;
+}
+.example-card-title {
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+.example-card-summary {
+    overflow: hidden;
+    color: #afbed0;
+    font-weight: 400;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.example-card-note {
+    color: #f1b879;
+    font-size: 11px;
+    font-weight: 500;
+}
+.example-discard {
+    max-width: 36rem;
+    margin: 12px auto;
+}
+.example-discard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+@media (max-width: 48rem) {
+    .example-browser-groups {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .example-browser-header,
+    .example-browser-body {
+        padding-inline: 14px;
+    }
+    .example-card-summary {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+}

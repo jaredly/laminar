@@ -60,14 +60,18 @@ export function readExampleFile(
     return undefined;
 }
 
-const featured: Partial<Record<string, { name: string; description: string }>> = {
+const featured: Partial<
+    Record<string, Pick<PlaygroundExample, 'name' | 'description' | 'screenshot'>>
+> = {
     'examples/platforms/game-2d/apps/asteroids.lm': {
         name: 'Asteroids',
+        screenshot: '/example-images/asteroids.jpg',
         description:
             'Fly through an asteroid field, split rocks with your blaster, and dodge flocks of space boids.',
     },
     'examples/programs/mandelbrot.lm': {
         name: 'Mandelbrot',
+        screenshot: '/example-images/mandelbrot.jpg',
         description: 'Render the Mandelbrot set and open the generated bitmap in the Files panel.',
     },
     'examples/platforms/tea-ui/apps/todo/main.lm': {
@@ -235,12 +239,14 @@ export function createExampleCatalog(
             : platformHeader || /^(platforms|programs|servers)\//.test(filename)
               ? 'Complex applications'
               : 'Learn the basics';
+        const card = featured[id];
         catalog[id] = {
-            name: featured[id]?.name ?? filename,
+            name: card?.name ?? filename,
             description:
-                featured[id]?.description ??
+                card?.description ??
                 leadingDescription(authored) ??
                 (benchmark ? 'A Laminar performance benchmark.' : 'An example Laminar program.'),
+            ...(card?.screenshot && { screenshot: card.screenshot }),
             filename,
             pure: !benchmark && filename.startsWith('pure/'),
             path: entryPath,
