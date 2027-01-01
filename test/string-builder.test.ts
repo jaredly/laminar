@@ -9,8 +9,7 @@ import { emitGo } from '../src/backends/go/emit.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { LaminarUncaught, resultProtocol, StringBuilder } from '../src/backends/ts/runtime.ts';
 import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
-import { emitWasm } from '../src/backends/wasm/emit.ts';
-import { goTarget, wasmTarget, type TargetConfig } from '../src/backend/target.ts';
+import { goTarget, type TargetConfig } from '../src/backend/target.ts';
 import { optimizeTypedProgram } from '../src/optimized-ir/optimize.ts';
 import { formatReplValue, runReplCell } from '../src/repl.ts';
 import {
@@ -39,7 +38,7 @@ const withBuilder = (binding: 'let' | 'let mut', body: string) => `{
 }`;
 
 /** The backends that implement the natives. */
-const backends: readonly BackendName[] = ['reference', 'ts', 'native'];
+const backends: readonly BackendName[] = ['reference', 'ts', 'native', 'wasm'];
 /** C runs where it is selected, and the others always. */
 const runs = (name: BackendName) =>
     name === 'native' ? executionEnabled(name) : backendAvailable(name);
@@ -244,7 +243,6 @@ describe('a backend without string builders refuses them', () => {
     };
     it.each([
         ['go', 'unsupported-import', () => emitGo(concrete(goTarget('test')))],
-        ['wasm', 'unsupported-import', () => emitWasm(concrete(wasmTarget({})))],
         ['linear', 'unsupported-linear', () => compileLinear(source)],
     ] as const)('%s', (_, code, compile) => {
         expect(compile).toThrow(

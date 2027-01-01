@@ -33,6 +33,7 @@ import {
     type StoragePlan,
 } from './storage.ts';
 import { clone, disposer, equality } from './values.ts';
+import { stringBuilderNatives } from './string-builders.ts';
 import { tableNatives } from './table-natives.ts';
 import {
     errorPayloadRecord,
@@ -1336,10 +1337,9 @@ function panic({ low, b, a }: NativeCall): I {
  * declare a raw path shared by their boxed wrapper; the rest declare a boxed implementation.
  */
 export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeEntry>([
-    ...Object.entries(tableNatives).map(([name, native]): [string, NativeEntry] => [
-        name,
-        boxed(native),
-    ]),
+    ...Object.entries({ ...tableNatives, ...stringBuilderNatives }).map(
+        ([name, native]): [string, NativeEntry] => [name, boxed(native)],
+    ),
     ['charList', boxed(charList)],
     ['stringByteCount', boxed(stringByteCount)],
     ['stringCharCount', boxed(stringCharCount)],
