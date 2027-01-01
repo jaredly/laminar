@@ -345,31 +345,44 @@ Deviations and notes for later phases:
 
 ### Phase 7: production check and documentation (simple) — not complete
 
-Not complete: the browser test has a failing case, `bun run web:build` and `bun run web:check`
-fail on the precompile size budget, and so the plan stays here and the task is not marked done.
-What was done and measured is below.
+Not complete: `bun run web:build` and `bun run web:check` fail on the precompile size budget, which
+the base commit also exceeds, and parts of the acceptance list are unverified. So the plan stays
+here and the task is not marked done.
 
-Blockers:
+Left to do:
 
-1. **`bun run web:build` exits 1** at the precompile's size budget: chunk
-   `d838a396d91dd20e3e021b7e.json` is 2205 KiB gzipped, over 1536 KiB. The base commit d23dae88
-   fails the same way (`c5b3ac3e1efe243a3b648d6e.json`, 2204 KiB), so this predates the branch. The
-   precompile writes its 117 chunks before the budget check. `bun run web:check` stops at that first
-   build, so its two-build byte comparison was not run. The budget is a decision for the
-   aggressive-caching owners; it was not changed here.
-2. **Ctrl-click into a bundled file fails in `test/web-editor-browser.test.ts`.** The same steps
-   opened `Console.lm` in five hand probes on this build, with and without the CSP header. In the
-   test the view never opens, even with the click repeated and the word measured again before each
-   click. The cause was not found.
+- **`bun run web:build` exits 1** at the precompile's size budget (pre-existing): chunk
+  `d838a396d91dd20e3e021b7e.json` is 2205 KiB gzipped, over 1536 KiB. The base commit d23dae88
+  fails the same way (`c5b3ac3e1efe243a3b648d6e.json`, 2204 KiB). The precompile writes its 117
+  chunks before the budget check. The budget is a decision for the aggressive-caching owners; it
+  was not changed here. `bun run web:check` stops at that first build, so its two-build byte
+  comparison was not run.
+- **Not verified:** switching files, reloading the worker, mounting and unmounting, and the
+  externalized `node:fs` stub at runtime. Phase 3's transport-parity fixtures were not rerun.
+- **Total added JS is over the 180 KB budget** when the checker worker is counted (+197 KiB); the
+  page chunk is within it.
+- **"Exited with status NaN"** shows in the Console after running the hello example. The base
+  commit d23dae88, built with `vite build web`, shows the same, so it is not from this branch. The
+  hosts pass `Number(value)` of the entry's result (`web/browser-platforms.ts`). Not fixed here.
+
+Fixed since the phase first ran:
+
+- The Ctrl-click case of `test/web-editor-browser.test.ts` clicked `Console`, which is a namespace
+  with no definition to go to; the server answered null. The test now clicks `print`, right after
+  an edit and without retries. Probes on the production build also opened `Console.lm` with a
+  Ctrl-click sent as soon as the editor mounted (before the first check) and 0.3, 1.5 and 2.5 s
+  later. No product change was needed.
 
 Other findings:
 
-- **Hover and definition answered nothing in a document with an unbound name** (`Console.print(missingName)`),
-  in the production build. Hover on `greet` in the same document worked once the error was removed.
-  `docs/language-server.md` says definitions keep navigation during errors, so this contradicts it.
-  Not investigated further.
-- **A hover or Ctrl-click sent right after an edit answers nothing.** The test waits 2.5 s after
-  each edit (the client sends after 500 ms, then the check runs).
+- **Hover and definition answer nothing for the top-level statements** of a document when one of
+  them names something unbound (`Console.print(missingName)`). The statements are checked as one
+  unit, so all of them lose their types. Declarations keep theirs, and an unbound name inside a
+  function leaves the rest of the document navigable, which is what `docs/language-server.md`
+  says. The stdio server's filesystem adapter gives the same results on this branch and on
+  d23dae88, so this predates the branch and was left.
+- **The browser test waits 2.5 s after each edit** before it measures where a word is, because the
+  CodeLens rows drawn after the check move the lines.
 - **Content Security Policy.** The test serves the build with
   `default-src 'self'; script-src 'self' 'unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'`.
   Two exceptions were needed beyond the plan's list:
@@ -392,10 +405,14 @@ Results, measured (Windows 10, Bun 1.5.0, Node 20 not used: vite ran under `bun 
 - `bun test ./test/item-cache.test.ts -t "options fingerprint|shares items between the type-error modes|does not keep an item that only deferring accepts"`:
   5 pass, 0 fail. The every-example comparison was not run (it does not run on Windows as committed).
 - `bun test ./test/web-editor-browser.test.ts` (headless Chrome, the installed Google Chrome through
-  `PLAYWRIGHT_CHROMIUM_EXECUTABLE`): 7 of 8 pass. The test was run seven times in this phase while
-  the fixes above were made, not once as asked. The failing case is the Ctrl-click one (blocker 2).
-  The passing cases: the boot and CodeLens row under CSP, the unbound-name diagnostic, hover,
-  completion, Run, and switching examples.
+  `PLAYWRIGHT_CHROMIUM_EXECUTABLE`): 8 of 8 pass, on the build `bun run web:build` left in
+  `dist/web`.
+- By hand, in the built-in browser on `vite preview` with `guess-my-number` (Demo I/O): Run and
+  Mod-Enter start it, program input is read and output shown, Stop ends a program waiting for
+  input, typing in the editor does not reach the input field, and typing or undo in the input field
+  does not change the document. One Stop click, early in the session, had no visible effect and a
+  second one stopped the program; three later tries, one repeating the same steps, stopped at the
+  first click. No console errors.
 - Worker bundle: no `node:` or `bun:` import specifier in any of the four built JS files (grep of
   `dist/web/assets`).
 - Bundle sizes, from `vite build web` on each commit (`kB` is Vite's, 1000 bytes; the second
@@ -423,20 +440,20 @@ Results, measured (Windows 10, Bun 1.5.0, Node 20 not used: vite ran under `bun 
 Acceptance list of `docs/tasks/playground-language-server.md`, as verified in this phase:
 
 - Shared fixtures match across the two transports: passed in Phase 3's test, not rerun.
-- `bun run web:build` succeeds: **not verified, fails** (blocker 1).
+- `bun run web:build` succeeds: **not verified, fails** (the size budget, above).
 - The browser bundle contains no Node or Bun runtime dependencies: verified for import specifiers
   only (above). The externalized `node:fs` stub is not checked at runtime.
 - Switching examples and files, reloading the worker, mounting and unmounting, cursor and undo,
-  keyboard shortcuts, focus isolation: the example switch is verified by the test. Not verified in
-  this phase: switching files, reloading the worker, mounting and unmounting, and focus isolation.
-  Cursor and undo were checked by hand in Phase 4.
-- Run, Stop, program input and output work through the integrated editor: Run is verified by the
-  test. Stop and program input and output are not verified.
+  keyboard shortcuts, focus isolation: the example switch is verified by the test, and focus
+  isolation and Mod-Enter by hand. Not verified: switching files, reloading the worker, mounting
+  and unmounting. Cursor and undo were checked by hand in Phase 4.
+- Run, Stop, program input and output work through the integrated editor: verified, Run by the
+  test and all four by hand.
 
 Documentation: `docs/language-server.md` has the browser server section and the `pure` setting.
 CI: `test/web-editor-browser.test.ts` is added to the `playground-build` job in
-`.github/workflows/backend.yml`, which is the job that runs the other browser tests. It fails
-there until blocker 2 is fixed.
+`.github/workflows/backend.yml`, which is the job that runs the other browser tests. That job has
+not been run.
 
 The steps as the phase wrote them, with their status:
 

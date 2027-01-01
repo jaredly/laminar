@@ -74,8 +74,8 @@ async function setDocument(page: Page, text: string): Promise<void> {
     await page.locator('.cm-content').first().click();
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText(text);
-    // The language client sends the change after 500 ms and the check follows. A hover or a click
-    // sent before that answers nothing, so wait for the page to have caught up with the text.
+    // The language client sends the change after 500 ms and the check follows. The CodeLens rows
+    // drawn after the check move the lines, so wait before a caller measures where a word is.
     await page.waitForTimeout(2500);
 }
 
@@ -195,8 +195,8 @@ suite('the production playground runs its editor language features under a restr
         await page.locator('.cm-lintRange-error').first().waitFor({ timeout: 30_000 });
     }, 120_000);
 
-    // Hover and definition are checked in a document without errors. With an unbound name in the
-    // document they answered nothing in the production build (see the plan, Phase 7).
+    // Hover is checked in a document without errors: an unbound name in a top-level statement
+    // leaves the top-level statements, this call among them, without types or definitions.
     test('hover over a local function shows its inferred type', async () => {
         await setDocument(page, clean);
         const at = await wordCenter(page, 'Console.print(greet', 'greet');
@@ -210,26 +210,16 @@ suite('the production playground runs its editor language features under a restr
         await setDocument(page, clean);
         await page.locator('.cm-code-lens').first().waitFor({ timeout: 30_000 });
         const viewer = page.locator('.source-viewer');
-        // The CodeLens rows above a line are drawn after the check, so they move the line. Measure
-        // the word again before each click. A definition sent while the page is still checking the
-        // text answers nothing, and nothing says so, so click again, a bounded number of times.
-        for (let attempt = 0; attempt < 5 && !(await viewer.isVisible()); attempt++) {
-            const at = await wordCenter(page, 'Console.print(greet', 'Console');
-            await page.keyboard.down('Control');
-            await page.mouse.click(at.x, at.y);
-            await page.keyboard.up('Control');
-            await page.waitForTimeout(2000);
-        }
-        await viewer.waitFor({ state: 'visible', timeout: 5_000 }).catch(async (error: Error) => {
-            const state = await page.evaluate(() => ({
-                focused: document.activeElement?.className,
-                tooltips: [...document.querySelectorAll('.cm-tooltip')].map(
-                    (one) => one.textContent,
-                ),
-                line: document.querySelector('.cm-line')?.textContent,
-            }));
-            throw new Error(`${error.message}\n${JSON.stringify(state)}\n${problems.join('\n')}`);
-        });
+        // Click right after an edit, before the client has sent it: the click must send it first
+        // and wait for the check. The edit is below the clicked line, so that line does not move.
+        await page.keyboard.press('Control+End');
+        await page.keyboard.insertText('// edited\n');
+        // `Console` is a namespace, with no definition to go to; its member has one.
+        const at = await wordCenter(page, 'Console.print(greet', 'print');
+        await page.keyboard.down('Control');
+        await page.mouse.click(at.x, at.y);
+        await page.keyboard.up('Control');
+        await viewer.waitFor({ state: 'visible', timeout: 30_000 });
         expect(await viewer.innerText()).toContain('read only');
         await page.getByRole('button', { name: 'Back', exact: true }).click();
         await viewer.waitFor({ state: 'hidden', timeout: 15_000 });
