@@ -15,10 +15,13 @@ import {
     type Backing,
 } from './representations.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
+import { mapFloatDisplay, type FloatDisplay } from '../specialize/float-display.ts';
 import {
     type IRUnit,
     type IRBlock,
     type ValueId,
+    definedFunction,
+    irCon,
     positions,
     focusViewType,
 } from '../typed-ir/typed-ir.ts';
@@ -124,6 +127,8 @@ export type RepresentationAnalysis = {
     }[];
     /** One for each of `boundaryFunctions` that crosses, in that order. Absent without any. */
     boundary?: BoundaryCall[];
+    /** The variant of each function of `SpecializedProgram.floatDisplay`. Absent without any. */
+    floatDisplay?: FloatDisplay;
     /** Callable types with the members that may occupy their values, in canonical order. */
     callables: { type: string; signature: SemanticType; members: CallableMember[] }[];
     layouts: readonly Layout[];
@@ -921,6 +926,23 @@ export function inferRepresentations(
         });
         queue.add('boundary');
     }
+    let floatDisplay: FloatDisplay | undefined;
+    if (source.floatDisplay) {
+        const units = source.floatDisplay;
+        tasks.set('float-display', () => {
+            floatDisplay = mapFloatDisplay(units, (id) => {
+                const fn = definedFunction(definitions.get(id)!)!;
+                const member: CallableMember = {
+                    kind: 'closure',
+                    unit: id,
+                    function: fn.id,
+                    captures: [],
+                };
+                return invoke(member, [data(irCon('Float'))], []).target;
+            });
+        });
+        queue.add('float-display');
+    }
     let workItems = 0;
     while (queue.size) {
         if (++workItems > workLimit)
@@ -948,6 +970,7 @@ export function inferRepresentations(
     };
     entries.forEach((e) => e.calls.forEach((c) => (c.targets ?? [c.target]).forEach(visit)));
     boundary?.forEach((c) => c.targets.forEach(visit));
+    Object.values(floatDisplay ?? {}).forEach(visit);
     const finalExports = exports.filter(Boolean);
     finalExports.forEach((e) => visit(e.variant));
     const analysis: RepresentationAnalysis = {
@@ -963,6 +986,7 @@ export function inferRepresentations(
             .map((v) => ({ ...v, result: v.result ?? fail('Unsolved variant result') }))
             .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
         ...(boundary ? { boundary } : {}),
+        ...(floatDisplay ? { floatDisplay } : {}),
         callables: [...callableTypes.keys()].sort().map((type) => ({
             type,
             signature: callableTypes.get(type)!.signature,

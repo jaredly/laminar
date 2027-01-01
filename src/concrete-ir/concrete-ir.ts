@@ -3,6 +3,7 @@ import { type ScalarStorage } from '../scalars.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
+import type { FloatDisplay } from '../specialize/float-display.ts';
 import type {
     CallableMember,
     RepresentationAnalysis,
@@ -304,6 +305,33 @@ export type ConcreteProgram = {
     callables: CallableLayout[];
     code: ConcreteCode[];
     entries: string[];
+    /**
+     * The codes that show a Float, for the backend to call where it makes text itself. They are
+     * compiled from `laminar:float-display`, and nothing in the program need call them.
+     *
+     * - `display` is present if some interpolation has a Float, also inside a tuple. For C and Go,
+     *   whose test program prints the result of each entry, it is present if a result holds a Float
+     *   too. It gives what ECMAScript `Number::toString` does, for every Float.
+     * - `literal` is present if the display shape of some `assertEqual` has a Float. It gives the
+     *   Float as source writes it, such as `1.0` and `-0.0`.
+     *
+     * The verifier checks that each is present where it is needed, and that it is called like this:
+     *
+     * - It is an ordinary code of `ConcreteProgram.code`, called by its name and not through a
+     *   wrapper, which it may not have. Its ABI takes one argument, in the layout of `Float`, and
+     *   its result has the layout of `String`. Neither is a lens, and nothing is borrowed.
+     * - The result is the caller's own: it appends it, and then drops it as any String it was given.
+     * - It captures nothing, so its environment is never read: pass a null pointer. It needs
+     *   nothing and throws nothing, so there is no error to test for, and it cannot wait, so a Go
+     *   call is given no task. Go leaves the environment out as well (`Code.callCode`).
+     * - It changes nothing but what it allocates, and its result holds nothing of its caller's.
+     *
+     * A backend drops a function that nothing it emits calls, so a code that it does not call costs
+     * nothing. One that it calls has to be mentioned like any other callee, which keeps it. The
+     * direct ABI of Wasm takes the Float as a raw `f64`, and the boxed one as a pointer to it; both
+     * give a pointer to the String.
+     */
+    floatDisplay?: FloatDisplay;
     /** C emitters declare these names before definitions, including pointer-recursive data. */
     forward: { layouts: string[]; abis: string[]; code: string[] };
     /**

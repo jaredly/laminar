@@ -46,9 +46,9 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
    `-0.0`). `Float.toString` from the [number parsing plan](number-parse-and-format.md) is
    interpolation, so it follows without change.
 4. **The specializer demands it.** When a reached instance displays a layout containing a Float
-   (interpolation, or the assertion renderers), `display` or `literal` becomes a specialization
-   root, and the concrete program records its function ID. A program with no Float display lowers
-   none of it. Backends call the recorded ID instead of naming a runtime helper.
+   (interpolation, or the assertion renderers), `display` or `literal` is specialized and added to
+   the program, and the concrete program records its function ID. A program with no Float display
+   lowers none of it. Backends call the recorded ID instead of naming a runtime helper.
 5. **Digits are built with integer arithmetic and interpolation.** The mantissa is a `U64`. The
    point is placed with `/` and `%` by a power of ten, and zeros come from literal strings. This
    needs neither string slicing nor [string builders](string-builder-and-bytes.md). The formatter
@@ -127,13 +127,32 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
   the gate. Wasm is not, apart from small integers, which are just inside. About 2800 ns of the last
   is the text of integers and the joining of parts, not the digits.
 
-### 4. Demand linking (complex)
+### 4. Demand linking (complex) — done
 
 - Make the bundled library available to every concrete compile without adding it to programs for
   other targets.
 - In `src/specialize/specialize.ts`, add the root of decision 4, and carry its ID through
   `concrete-ir` and the verifier.
-- No backend calls it yet, so the ID must stay alive through pruning.
+- As built, `src/specialize/float-display.ts` says which functions a program needs. The library is
+  checked, prepared and specialized apart from the program, once in a process for each target, so
+  none of the passes over the program can drop its functions or change how they are called. It is not
+  in `bundledMembers`, so it has no spelling, completion or docs.
+- `ConcreteProgram.floatDisplay` holds the IDs, and its comment gives the calling convention that
+  phases 5 to 7 use. `display` is present for interpolation, and `literal` for assertions. C and Go
+  also have `display` if the result of an entry holds a Float, since their test program prints it
+  (decision 9). The verifier rejects a program that shows a Float without the function to show it.
+- No backend calls it yet. The IDs stay alive through the concrete program, and then each backend
+  drops the functions, since nothing it emits calls them: a call in phases 5 to 7 is what keeps them.
+  Until phase 7, Wasm keeps their string literals, about 1 KB, as it does not prune data.
+- C did not prune the prototype of a native wrapper that can fail, and pruned the types it names. The
+  library's use of `Float.trunc` made that an error for every C program that shows a Float. The
+  prototype is now pruned with its function.
+- A program that shows no Float takes as long to compile as before. One that does is slower. For a
+  one-line program to Go, the first compile in a process went from about 1.0 s to 2.4 s, as it checks
+  and prepares the library with nothing warm, and later ones from about 30 ms to 200 to 280 ms. The
+  later cost is inferring representations for the library's functions, lowering them and emitting
+  them, which still happens for every program. Every command line build of such a program pays the
+  first. Keeping the prepared library, or its lowered code, on disk would avoid most of it.
 - Tests: a program that shows a Float only through a generic function has the ID; programs that
   show only Ints, Bools and Strings, or only compute with Floats, contain none of the library.
   Check cached and uncached builds agree, and update the IR snapshots that change.

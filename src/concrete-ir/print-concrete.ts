@@ -134,6 +134,9 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
             tuple([...program.target.features]),
         ),
         words('entries', tuple(program.entries.map(name))),
+        ...Object.entries(program.floatDisplay ?? {}).map(([kind, id]) =>
+            words('float-display', kind, name(id)),
+        ),
         words(
             'forward',
             braces([

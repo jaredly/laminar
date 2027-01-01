@@ -44,6 +44,11 @@ import {
     walkerModuleId,
     walkerModulePath,
 } from './frontend/walker-library.ts';
+import {
+    floatDisplayLibrarySource,
+    floatDisplayModuleId,
+    floatDisplayModulePath,
+} from './frontend/float-display-library.ts';
 import { parseSource } from './parse.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { analyzeUnit } from './frontend/unit-check.ts';
@@ -185,6 +190,23 @@ export function bundledMembers(): BundledMembers {
         }
     cached = { bindings, libraries };
     return cached;
+}
+
+let floatDisplay: BundledLibraryMembers | undefined;
+
+/**
+ * The checked definition of Float display. It is not one of `bundledMembers`, since no source may
+ * name its functions: the specializer adds them to a program that shows a Float
+ * (`src/specialize/float-display.ts`), and nothing checks them before one does. Its bindings are for
+ * the specializer, and are not spellings.
+ */
+export function floatDisplayMembers(): BundledLibraryMembers {
+    return (floatDisplay ??= checkLibrary({
+        id: floatDisplayModuleId,
+        path: floatDisplayModulePath,
+        source: floatDisplayLibrarySource,
+        spellings: ['display', 'literal'],
+    }));
 }
 
 /** The checker interface that installs the bundled members under their source spellings. */

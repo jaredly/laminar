@@ -517,7 +517,7 @@ it('prints all concrete instructions: annotated-generic', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: narrow-contract', () => {
-    const p = compile('id :: (mut Float) => mut Float\nfn id(mut x) x\nid(2)'),
+    const p = compile('id :: (mut Int) => mut Int\nfn id(mut x) x\nid(2)'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -532,7 +532,7 @@ it('prints all concrete instructions: narrow-contract', () => {
       layouts {
           L0 = record environment
           L1 = unit
-          L2 = f64
+          L2 = i64
           L3 = record callable {
               environment: ptr<void>
               dispose: code<abi0>
@@ -545,12 +545,12 @@ it('prints all concrete instructions: narrow-contract', () => {
       }
       wrappers {
           wrap0 : abi0 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi0 env L0 = dispose () drop-captures-and-free
-          wrap2 : abi2 env L0 = invoke id0 transfer-captures-and-free
+          wrap1 : abi2 env L0 = invoke id0 transfer-captures-and-free
+          wrap2 : abi0 env L0 = dispose () drop-captures-and-free
       }
       callables {
-          callable0 : L3 env L0 {dispose wrap0}
-          callable1 : L3 env L0 {dispose wrap1}
+          callable0 : L3 env L0 {dispose wrap2}
+          callable1 : L3 env L0 {dispose wrap0}
       }
       fn id0($x: L2) : abi2 env L0 {
           %0: L2 = scalar-read $x
@@ -560,7 +560,7 @@ it('prints all concrete instructions: narrow-contract', () => {
       fn entry0() : abi1 env L1 {
           %0: L3 = make-callable callable0 {}
           %1: L2 = 2
-          %2: L2 = %0(%1) via wrap2 : abi2
+          %2: L2 = %0(%1) via wrap1 : abi2
           return %2 : L2
       }"
     `);

@@ -8,5 +8,8 @@ export const LOWERING_VERSION = 7;
  * semantics it reads (`src/native-semantics.ts`) does.
  */
 export const OPTIMIZER_VERSION = 4;
-/** Bump when any backend's output for the same optimized program and options changes. */
-export const EMIT_VERSION = 13;
+/**
+ * Bump when any backend's output for the same optimized program and options changes. That output
+ * includes `laminar:float-display`, which no cached program holds, so bump it for a change there too.
+ */
+export const EMIT_VERSION = 14;

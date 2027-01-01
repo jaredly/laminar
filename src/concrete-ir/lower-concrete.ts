@@ -43,6 +43,7 @@ import {
     type SpecializedProgram,
     type SpecializationRoot,
 } from '../specialize/specialize.ts';
+import { mapFloatDisplay } from '../specialize/float-display.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { onePattern } from '../typed-ir/expand-arms.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
@@ -856,6 +857,9 @@ export function lowerConcreteProgram(
         },
         ...(published ? { published } : {}),
         ...(publishedFunctions.length ? { publishedFunctions } : {}),
+        ...(analysis.floatDisplay
+            ? { floatDisplay: mapFloatDisplay(analysis.floatDisplay, codeName) }
+            : {}),
         ...(hostOperations.size ? { hostOperations: [...hostOperations].sort() } : {}),
     };
     if (verifyIR) verifyConcreteProgram(output);

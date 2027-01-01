@@ -1,4 +1,6 @@
-import { checkDisplayShape, displayKey } from '../display-shape.ts';
+import { checkDisplayShape, displayKey, displaysFloat } from '../display-shape.ts';
+import { layoutReportingDescriptor, reportingDescriptors } from '../reporting.ts';
+import { mapFloatDisplay } from '../specialize/float-display.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
@@ -30,7 +32,7 @@ import {
     thinShapeKey,
 } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
-import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
+import { irCon, nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
 import {
     borrowedArguments,
     borrowedParameters,
@@ -45,6 +47,7 @@ import type {
     ValueRepresentation,
     RepresentationVariant,
 } from '../representations/infer-representations.ts';
+import { concreteBlocks } from './concrete-ir.ts';
 import type {
     ConcreteProgram,
     ConcreteLayout,
@@ -1136,6 +1139,59 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     });
     eq(p.entries, expectedEntries, 'Entry code coverage mismatch');
     eq(p.published, p.semantic.published?.map(data), 'Published layout mismatch');
+    eq(
+        p.floatDisplay,
+        p.analysis.floatDisplay && mapFloatDisplay(p.analysis.floatDisplay, codeName),
+        'Float display code mismatch',
+    );
+    for (const id of Object.values(p.floatDisplay ?? {})) {
+        const c = code.get(id) ?? fail('Float display names absent code');
+        const fn = units.get(c.unit)!.functions.find((f) => f.id === c.function)!;
+        if (c.abi !== aid([data(irCon('Float'))], data(irCon('String'))))
+            fail('Float display does not take a Float and give a String');
+        if (c.captures.length || c.parameters[0]!.lensPlace || fn.type.throws || fn.type.needs)
+            fail('Float display cannot be called from outside the program');
+    }
+    const opaque = reportingDescriptors(p.semantic.generic.nominalTypes);
+    /** Whether a value of the layout can hold a Float where its text, or `print`, shows one. */
+    const showsFloat = (id: string, seen = new Set<string>()): boolean => {
+        const l = layout(id);
+        if (seen.has(id) || layoutReportingDescriptor(l, opaque)) return false;
+        seen.add(id);
+        return (
+            l.kind === 'f64' ||
+            l.fields.some(
+                (f) =>
+                    (f.kind === 'value' || f.kind === 'pointer') &&
+                    !!f.layout &&
+                    showsFloat(f.layout, seen),
+            )
+        );
+    };
+    const interpolates = (b: ConcreteBlock, outs: Map<string, string>): boolean =>
+        b.instructions.some((i) => {
+            if (i.op === 'try') outs.set(i.caught.id, i.caught.layout);
+            const inside = concreteBlocks(i).map((nested) => interpolates(nested, outs));
+            if (i.op === 'string' && i.parts.some((x) => showsFloat(outs.get(x.value)!)))
+                return true;
+            if ('out' in i && i.out.layout) outs.set(i.out.id, i.out.layout);
+            return inside.includes(true);
+        });
+    const prints = (id: string): boolean => {
+        const c = code.get(id)!;
+        return c.function === undefined && showsFloat(c.body.layout);
+    };
+    if (
+        !p.floatDisplay?.display &&
+        ((p.target.abi !== 'wasm' && p.entries.some(prints)) ||
+            p.code.some((c) => interpolates(c.body, new Map())))
+    )
+        fail('The program shows a Float and has no code to display it');
+    if (
+        !p.floatDisplay?.literal &&
+        p.wrappers.some((w) => w.kind === 'native' && w.display && displaysFloat(w.display))
+    )
+        fail('An assertion shows a Float and has no code to display it');
     eq(
         p.publishedFunctions ?? [],
         functions.map(({ type }): PublishedFunction => {
