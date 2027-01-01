@@ -50,8 +50,10 @@ Other findings:
 - **One compile serves Run and inspection.** They currently prepare the same boundary separately.
 - **No precompiled Wasm for examples.** It would make unedited examples instant but do nothing for
   an edited one, which is the case that matters.
-- **Keep the checks that assembly relies on.** `preparePlatformProject` verifies the program on
-  purpose. Make verification incremental (`session.verified`) and don't remove it.
+- **IR verification stays off** unless `LAMINAR_VERIFY_IR=1`, including in
+  `preparePlatformProject`. Phase 1 of the [`check` performance plan](check-performance.md) makes
+  that change and removes `session.verified`. This plan does not make verification incremental. If
+  that phase has not landed when phase 3 starts, do it first.
 - The checker answers one request at a time, so a compile delays editor requests while it runs.
   Accept that for this plan; at 2 seconds a second worker isn't worth its memory.
 
@@ -118,5 +120,5 @@ Done when the edited scenario from phase 1 is under 2 seconds.
   lines per second. Worth its own investigation.
 - The TypeScript backend's Run path. Measure it in phase 1; apply phase 3 to it if it has the same
   shape.
-- [Project files](playground-project-files.md) will let a Run include several edited files. Phase
+- [Project files](../done/playground-project-files.md) will let a Run include several edited files. Phase
   3's request and phase 5's key must take all of them, whichever lands second.

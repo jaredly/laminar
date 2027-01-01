@@ -36,6 +36,12 @@ import {
     walkerModuleId,
     walkerModulePath,
 } from './frontend/walker-library.ts';
+import {
+    vectorLibrarySource,
+    vectorMemberSpellings,
+    vectorModuleId,
+    vectorModulePath,
+} from './frontend/vector-library.ts';
 import { mapEffects, type Scheme } from './frontend/types.ts';
 
 export type BundledLibrarySource = {
@@ -81,6 +87,12 @@ export const librarySources: readonly BundledLibrarySource[] = [
         path: walkerModulePath,
         source: walkerLibrarySource,
         spellings: walkerMemberSpellings,
+    },
+    {
+        id: vectorModuleId,
+        path: vectorModulePath,
+        source: vectorLibrarySource,
+        spellings: vectorMemberSpellings,
     },
 ];
 

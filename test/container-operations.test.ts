@@ -19,23 +19,23 @@ const dual = (source: string) => `${source}`;
 // Elements that own buffers move without being copied, within a vector and within a view.
 const swaps = dual(`fn reverse(i, j, mut ~v) {
     if i >= j { () } else {
-        Vector.swapElements(i, j, ~v)
+        Vector.swapElements(~v, i, j)
         reverse(i + 1, j - 1, ~v)
     }
 }
 {
     let mut rows = [:[:1:], [:2, 2:], [:3, 3, 3:], [:4:]:]
     reverse(0, 3, ~rows)
-    Vector.swapElements(1, 1, ~rows)
-    Vector.swapElements(0, 1, ~Vector.slice(2, 4, ~rows))
+    Vector.swapElements(~rows, 1, 1)
+    Vector.swapElements(~Vector.slice(~rows, 2, 4), 0, 1)
     let mut numbers = [:10, 20, 30:]
     // A value read before a swap is the one that was there then.
     let before = dup(~numbers[0])
-    Vector.swapElements(0, 2, ~numbers)
+    Vector.swapElements(~numbers, 0, 2)
     let mut grid = Vector.array(2, [:5, 6:])
-    Vector.swapElements(0, 1, ~grid[1])
+    Vector.swapElements(~grid[1], 0, 1)
     let kept = dup(~grid)
-    Vector.swapElements(0, 1, ~grid)
+    Vector.swapElements(~grid, 0, 1)
     (rows, before, numbers, kept, grid)
 }`);
 const swapsOutput = [
@@ -81,7 +81,7 @@ const programs = [
 ] as const;
 
 const outside = (i: number, j: number) =>
-    dual(`fn swap(i, j, mut ~v) { Vector.swapElements(i, j, ~v) }
+    dual(`fn swap(i, j, mut ~v) { Vector.swapElements(~v, i, j) }
 {
     let mut v = [:1, 2:]
     swap(${i}, ${j}, ~v)
@@ -133,11 +133,11 @@ describe('container operation types', () => {
                 dual(`{
     let mut v = [:[:1:], [:2:]:]
     let first = ~v[0]
-    Vector.swapElements(0, 1, ~v)
+    Vector.swapElements(~v, 0, 1)
     Vector.size(~first)
 }`),
             ),
         ).toBe('use-while-borrowed');
-        expect(code(dual('fn f(v) { Vector.swapElements(0, 1, ~v) }\n1'))).toBe('plain-lens');
+        expect(code(dual('fn f(v) { Vector.swapElements(~v, 0, 1) }\n1'))).toBe('plain-lens');
     });
 });

@@ -3639,9 +3639,9 @@ exports[`printed linear IR a slice, written and swapped through 1`] = `
 {
     let v = [:1, 2, 3, 4:]
     {
-        let s = ~Vector.slice(1, 3, ~v)
+        let s = ~Vector.slice(~v, 1, 3)
         s[0] = 20
-        Vector.swapElements(0, 1, ~s)
+        Vector.swapElements(~s, 0, 1)
     }
     v
 }
@@ -3652,12 +3652,12 @@ entry =
     let t2 = [:push:](t1, 2)
     let t3 = [:push:](t2, 3)
     let v = [:push:](t3, 4)
-    let t4 = match slice(1, 3, v) {
+    let t4 = match slice(v, 1, 3) {
         Ok(s, !back) -> match s[0] {
             Ok(t4, !back1) -> {
                 let s1 = back1(20)
                 drop t4
-                match swapElements(0, 1, s1) {
+                match swapElements(s1, 0, 1) {
                     Ok(r, s2) -> {
                         let v1 = back(s2)
                         drop r

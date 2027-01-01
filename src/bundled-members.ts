@@ -3,7 +3,7 @@
 // decodes it. Nothing is checked from source here.
 //
 // Bundled sources are not loaded through a module host. Each is checked under its stable identity
-// (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`), its schemes become builtin
+// (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`, `laminar:vector`), its schemes become builtin
 // member bindings for every unit, and its lowered definitions join a program only when a unit refers to one of them.
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { markCanonical } from './frontend/canonical-elaboration.ts';

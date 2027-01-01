@@ -3,14 +3,14 @@
 A chatroom server written in Laminar: accounts with passwords, multiple rooms, message history in
 SQLite, clients over WebSockets. The platform `local:go-chat` has one adapter, `go-native`.
 
-| Part | Where | What it does |
-| --- | --- | --- |
-| Application | `apps/chat.lm` | The schema and SQL, authorization, session state |
-| Rows | `apps/Rows.lm` | Named-row alias matching and decoding through derived row schemas |
-| Protocol | `apps/{Command,Event}.lm` | What a client may send and receive, as types with `derive schema` |
-| Wire shape | built-in `Json` and `Schema.encodeJson` / `Schema.decodeJson` (server); `apps/Wire.lm` (browser) | JSON text; a union case is `{"items": [...], "tag": "..."}` |
-| Contract | `platform/*.lm` | `Socket`, `Rooms`, `Db`, `Password`, `Log` |
-| Host | `platform/host/go` | HTTP and WebSocket, text frames with UTF-8 validation and size limits, room fan-out, bcrypt, SQLite (`modernc.org/sqlite`, no cgo) |
+| Part        | Where                                                                                            | What it does                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Application | `apps/chat.lm`                                                                                   | The schema and SQL, authorization, session state                                                                                   |
+| Rows        | `apps/Rows.lm`                                                                                   | Named-row alias matching and decoding through derived row schemas                                                                  |
+| Protocol    | `apps/{Command,Event}.lm`                                                                        | What a client may send and receive, as types with `derive schema`                                                                  |
+| Wire shape  | built-in `Json` and `Schema.encodeJson` / `Schema.decodeJson` (server); `apps/Wire.lm` (browser) | JSON text; a union case is `{"items": [...], "tag": "..."}`                                                                        |
+| Contract    | `platform/*.lm`                                                                                  | `Socket`, `Rooms`, `Db`, `Password`, `Log`                                                                                         |
+| Host        | `platform/host/go`                                                                               | HTTP and WebSocket, text frames with UTF-8 validation and size limits, room fan-out, bcrypt, SQLite (`modernc.org/sqlite`, no cgo) |
 
 ## Running it
 

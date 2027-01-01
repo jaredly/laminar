@@ -1,0 +1,61 @@
+// Building text with a StringBuilder, and converting a String to and from UTF-8 bytes.
+
+// Appending does not copy the text so far, as `text = "${text}${i}"` would.
+fn countdown(n: Int): String {
+    let mut out = StringBuilder.empty()
+    for i in 0..n {
+        StringBuilder.append(~out, n - i)
+        StringBuilder.append(~out, ", ")
+    }
+    StringBuilder.append(~out, "liftoff")
+    StringBuilder.take(~out)
+}
+
+// A function can append to its caller's builder.
+fn hex(byte: U8, mut ~out: mut ~StringBuilder): () {
+    if byte < 16 { StringBuilder.append(~out, '0') }
+    StringBuilder.append(~out, U8.toHex(byte))
+}
+
+fn hexDump(text: String): String {
+    let bytes = String.toUtf8(text)
+    let mut out = StringBuilder.empty()
+    for byte in bytes {
+        if StringBuilder.byteCount(~out) > 0 { StringBuilder.append(~out, ' ') }
+        hex(byte, ~out)
+    }
+    StringBuilder.take(~out)
+}
+
+// Decoding is strict. An error says where the first bad sequence starts.
+fn show(bytes: Vector(U8)): String {
+    match String.fromUtf8(~bytes) {
+        Result.Ok(text) -> "text: ${text}"
+        Result.Err({offset}) -> "not UTF-8 at byte ${offset}"
+    }
+}
+
+Console.print(countdown(5))
+Console.print(hexDump("h\u{e9}!"))
+
+// `append` takes whatever "${...}" takes, and shows it the same way.
+{
+    let mut out = StringBuilder.empty()
+    StringBuilder.append(~out, (1, "two", true))
+    Console.print("${StringBuilder.byteCount(~out)} bytes: ${StringBuilder.take(~out)}")
+    // `take` left the builder empty, so it can be used again.
+    StringBuilder.append(~out, 2.5)
+    Console.print(StringBuilder.take(~out))
+}
+
+Console.print(show([:104, 105:]))
+Console.print(show([:104, 105, 255:]))
+
+// A slice shares the vector's storage, so decoding part of a buffer copies only that part.
+try {
+    let mut bytes = String.toUtf8("key=value")
+    match String.fromUtf8(~Vector.slice(~bytes, 4, 9)) {
+        Result.Ok(value) -> Console.print(value)
+        Result.Err(_) -> Console.print("not UTF-8")
+    }
+} catch { _ -> () }

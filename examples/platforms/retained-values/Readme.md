@@ -15,12 +15,12 @@ reference interface (ABI 3 on `ts-node` and `ts-browser`) does, with no UI and n
   and interleaves them. There is no module-cache busting: each `createProgram` call owns its runtime, entry guard and
   bound operations.
 
-| Path | Contents |
-| --- | --- |
-| `platform/` | `platform.lm` (the contract), `Host` (the callback), `Driver` (the loop), `entry.lm`, `platform.json` |
-| `platform/host/ts/` | `driver.ts` (a terminal host) and `host.ts` (the operations, which import the generated contract as a type only) |
-| `platform/host/ts-browser/` | `index.ts` (a DOM-free module a page or a test imports) and the same `host.ts` |
-| `apps/ledger/` | The application: `State`, `start`, `advance`, `summary` |
+| Path                        | Contents                                                                                                         |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `platform/`                 | `platform.lm` (the contract), `Host` (the callback), `Driver` (the loop), `entry.lm`, `platform.json`            |
+| `platform/host/ts/`         | `driver.ts` (a terminal host) and `host.ts` (the operations, which import the generated contract as a type only) |
+| `platform/host/ts-browser/` | `index.ts` (a DOM-free module a page or a test imports) and the same `host.ts`                                   |
+| `apps/ledger/`              | The application: `State`, `start`, `advance`, `summary`                                                          |
 
 ```sh
 bun run laminar build examples/platforms/retained-values/apps/ledger/main.lm --target ts --optimize -o /tmp/keeper

@@ -622,6 +622,8 @@ function show(value: unknown, type: SemanticType | undefined, depth: number, d: 
             return String(value);
         case 'string':
             if (name === 'Char') return displayChar(value);
+            if (name === 'StringBuilder')
+                return `StringBuilder(${quote(value, d.limits.maxDisplayChars)})`;
             // An opaque type reports as its name in angle brackets, not a string.
             return name === undefined || name === 'String'
                 ? quote(value, d.limits.maxDisplayChars)

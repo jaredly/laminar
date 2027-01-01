@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 // The client side of a persistent hot-reload worker (docs/plans/hot-reload.md, phase 4a). Free of
 // React and of the `Worker` global, so a fake worker can drive it in tests. It owns one worker per
 // running document, streams output, answers terminal suspensions, forwards swap checks and keeps
@@ -62,6 +63,7 @@ export type HotDriverSettle = (end: HotDriverEnd) => void;
 export type HotStartOptions = {
     args?: unknown;
     path?: string;
+    overlay?: ProjectOverlay;
     /** The engine to run; the driver's last engine, or `reference`, when omitted. */
     engine?: HotEngine;
     /** Structured-cloneable platform snapshots; the driver's own state is used when omitted. */
@@ -330,6 +332,7 @@ export class HotDriver {
                 source,
                 engine: this.#engine,
                 ...(options.path !== undefined ? { path: options.path } : {}),
+                ...(options.overlay !== undefined ? { overlay: options.overlay } : {}),
                 args: options.args,
                 ...(options.checked !== undefined ? { checked: options.checked } : {}),
                 snapshots,
@@ -364,6 +367,7 @@ export class HotDriver {
         source: string,
         path: string | undefined,
         accepted: readonly ReplFragment[],
+        overlay?: ProjectOverlay,
     ): Promise<HotSwapCheckResult> => {
         const worker = this.#worker;
         if (!worker) return Promise.resolve({ ok: false, message: 'No running program' });
@@ -378,6 +382,7 @@ export class HotDriver {
                     source,
                     ...(path !== undefined ? { path } : {}),
                     accepted: [...accepted],
+                    ...(overlay !== undefined ? { overlay } : {}),
                 });
             } catch (error) {
                 this.#pendingCheck = undefined;
@@ -453,6 +458,7 @@ export class HotDriver {
                 accepted: [...accepted],
                 engine: this.#engine,
                 ...(options.path !== undefined ? { path: options.path } : {}),
+                ...(options.overlay !== undefined ? { overlay: options.overlay } : {}),
                 args: options.args,
                 ...(options.checked !== undefined ? { checked: options.checked } : {}),
                 snapshots,

@@ -14,16 +14,20 @@ import { key } from '../keys.ts';
  * the destination focused, which is when its indexes are checked. Nothing holds an element
  * across the read, so equal and unequal indexes need no telling apart.
  *
- * A read is `dup(~place)` or `Vector.size(~place)`, which can neither resize, replace nor move what it
- * borrows. Any other use of the destination's root leaves the assignment as written, for the
- * borrow rules to refuse.
+ * A read is `dup(~place)`, `Vector.size(~place)` or its dot form `place.size()`, which can
+ * neither resize, replace nor move what it borrows. Any other use of the destination's root
+ * leaves the assignment as written, for the borrow rules to refuse.
  *
  * An assignment to a field of an element, `v[i].x := e`, is always rewritten: `e` runs before the
  * element is borrowed, whatever it does. If `e` takes `v` away, the destination reports it.
  *
  * The assigned value needs a mutable binding. An index is only read.
  */
-export function normalizeAssignments(source: Linear, readers: ReadonlySet<string>): Linear {
+export function normalizeAssignments(
+    source: Linear,
+    readers: ReadonlySet<string>,
+    methodReaders: ReadonlySet<string> = new Set(),
+): Linear {
     // Under a local that hides a native reader, nothing is known to be a read.
     const hidden = binds(source, readers);
     let next = 0;
@@ -40,7 +44,8 @@ export function normalizeAssignments(source: Linear, readers: ReadonlySet<string
         if (!destination?.indexed) return n;
         if (!destination.part) {
             const reads: Place[] = [];
-            if (hidden || !onlyReads(n.value, destination.root, reads, readers)) return n;
+            if (hidden || !onlyReads(n.value, destination.root, reads, readers, methodReaders))
+                return n;
             // A read of a sibling field never needed the destination's borrow to wait.
             if (!reads.some((read) => overlaps(read.fields, destination.fields))) return n;
         }
@@ -121,9 +126,30 @@ const overlaps = (a: string[], b: string[]) =>
     a.every((field, i) => i >= b.length || field === b[i]);
 
 /** Whether every use of `root` in `n` is inside a read, collecting the places read. */
-function onlyReads(n: any, root: string, reads: Place[], readers: ReadonlySet<string>): boolean {
+function onlyReads(
+    n: any,
+    root: string,
+    reads: Place[],
+    readers: ReadonlySet<string>,
+    methodReaders: ReadonlySet<string>,
+): boolean {
     if (!n || typeof n !== 'object') return true;
-    if (Array.isArray(n)) return n.every((v) => onlyReads(v, root, reads, readers));
+    if (Array.isArray(n)) return n.every((v) => onlyReads(v, root, reads, readers, methodReaders));
+    if (
+        n.type === 'apply' &&
+        n.method &&
+        n.fn?.type === 'field' &&
+        n.args.length === 0 &&
+        methodReaders.has(n.method.name)
+    ) {
+        const read = place(n.fn.target);
+        if (read) {
+            if (read.root === root) reads.push(read);
+            return read.indexes.every((index) =>
+                onlyReads(index, root, reads, readers, methodReaders),
+            );
+        }
+    }
     if (
         n.type === 'apply' &&
         n.fn?.type === 'id' &&
@@ -134,12 +160,14 @@ function onlyReads(n: any, root: string, reads: Place[], readers: ReadonlySet<st
         const read = argument?.type === 'lens' ? place(argument.lens) : undefined;
         if (read) {
             if (read.root === root) reads.push(read);
-            return read.indexes.every((index) => onlyReads(index, root, reads, readers));
+            return read.indexes.every((index) =>
+                onlyReads(index, root, reads, readers, methodReaders),
+            );
         }
     }
     if ((n.type === 'id' || n.type === 'op') && n.text === root) return false;
     return Object.entries(n).every(
-        ([k, v]) => k === 'typ' || k === 'ann' || onlyReads(v, root, reads, readers),
+        ([k, v]) => k === 'typ' || k === 'ann' || onlyReads(v, root, reads, readers, methodReaders),
     );
 }
 

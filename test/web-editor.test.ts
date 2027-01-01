@@ -4,7 +4,7 @@ import { EditorState, Text, type StateCommand, type TransactionSpec } from '@cod
 import { highlightSource } from '../src/highlight.ts';
 import { highlighting, setHighlights } from '../web/editor/highlighting.ts';
 import { highlightedHTML } from '../web/editor/markdown.ts';
-import { createEditorState } from '../web/editor/setup.ts';
+import { createEditorState, saveEditorState } from '../web/editor/setup.ts';
 import { normalizeLineEndings, replaceDocument, ValueSync } from '../web/editor/sync.ts';
 
 const create = (doc: string) => EditorState.create({ doc, extensions: [history(), highlighting] });
@@ -134,6 +134,21 @@ describe("the page's text", () => {
         // The page going back to that text afterwards is a change of its own.
         expect(sync.receive(doc('abc'), 'ab')).toBeDefined();
     });
+});
+
+it('restores a file selection and undo history after changing documents', () => {
+    const onRun = () => {};
+    const edited = createEditorState('first', { onRun }).update({
+        changes: { from: 5, insert: ' edit' },
+        selection: { anchor: 10, head: 6 },
+    }).state;
+    const saved = saveEditorState(edited);
+    const peer = createEditorState('peer', { onRun });
+    expect(run(peer, undo).doc.toString()).toBe('peer');
+
+    const restored = createEditorState(edited.doc.toString(), { onRun, saved });
+    expect(restored.selection.eq(edited.selection)).toBe(true);
+    expect(run(restored, undo).doc.toString()).toBe('first');
 });
 
 describe('a new line', () => {

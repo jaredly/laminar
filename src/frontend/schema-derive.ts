@@ -655,6 +655,7 @@ const isBuiltin = (name: string): boolean =>
     baseName(name) === 'Char' ||
     baseName(name) === 'List' ||
     baseName(name) === 'Vector' ||
+    baseName(name) === 'StringBuilder' ||
     baseName(name) === 'Chan' ||
     baseName(name) === 'World' ||
     baseName(name) === 'Handle';

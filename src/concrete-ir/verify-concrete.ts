@@ -121,7 +121,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             fail('Physical layout key does not match its origin');
         if (
             !isScalarStorage(l.kind) &&
-            !['unit', 'record', 'union', 'vector', 'map', 'set'].includes(l.kind)
+            !['unit', 'record', 'union', 'vector', 'map', 'set', 'string_builder'].includes(l.kind)
         )
             fail('Unknown concrete storage kind');
         unique(l.fields, (f) => f.name, 'layout field');
@@ -369,7 +369,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             descriptor.definition === NATIVE_SLICE &&
             contract.result.kind === 'lens'
         ) {
-            const arg = contract.arguments[2];
+            const arg = contract.arguments[0];
             if (arg?.kind !== 'lens') return undefined;
             const parent = shapes.get(arg.shape)!;
             if (parent.kind !== 'thin') return fail('Invalid native slice argument');

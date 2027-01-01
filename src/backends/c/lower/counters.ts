@@ -11,9 +11,11 @@
  * are loaded are not counted. So for a program that frees everything,
  * `allocations + retains == releases`.
  *
- * Copied bytes are those of string construction, vector growth, `array`, and the vectors and boxes
- * of a deep copy. Not counted: values copied to and from locals, conversions at a platform
- * boundary, and scratch buffers that never become a Laminar value.
+ * Copied bytes are those of string construction, vector growth, `array`, and the vectors, string
+ * builders and boxes of a deep copy, and what a string builder held when an append outgrew its
+ * buffer. The buffer itself is in no other count: a block is counted for the builder's cell alone,
+ * and the two are freed together. Not counted: values copied to and from locals, conversions at a
+ * platform boundary, and scratch buffers that never become a Laminar value.
  *
  * The counters belong to the process and take no lock, so run counted code on one thread.
  */

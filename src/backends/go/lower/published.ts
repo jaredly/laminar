@@ -31,6 +31,7 @@ import { goText } from './code.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 import { duplicate } from './ownership.ts';
+import { builderMember } from './string-builders.ts';
 
 /** Names of the bindings that are not of a type: no type's name may be one of them. */
 const fixedNames = [
@@ -123,6 +124,8 @@ export function publishedTypes(
         if (l.kind === 'unit') return add({ ...comment, text: `type ${T} struct{}` });
         if (l.kind === 'vector')
             return add({ ...comment, text: `type ${T} []${type(layouts.element(l.id))}` });
+        if (l.kind === 'string_builder')
+            return add({ ...comment, text: struct(T, [builderMember]) });
         if (l.origin.kind === 'callable') {
             // Nothing disposes of a function here.
             const code = l.fields.flatMap((f) =>

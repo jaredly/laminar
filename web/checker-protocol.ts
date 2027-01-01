@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 import type { ReplDeclared, ReplFragment, ReplReplayDrop } from '../src/repl.ts';
 import type { Backend } from './backends.ts';
 import type { Inspection } from './inspect.ts';
@@ -18,6 +19,7 @@ export type CheckerInspectRequest = {
     backend: Backend;
     /** The document's authored virtual path; omitted for custom source (`/playground/main.lm`). */
     path?: string;
+    overlay?: ProjectOverlay;
     pure?: boolean;
     /**
      * The picker example the document is, if it is one: a hint that lets the worker fetch the
@@ -34,6 +36,7 @@ export type CheckerCheckRequest = {
     kind: 'check';
     source: string;
     path?: string;
+    overlay?: ProjectOverlay;
     pure?: boolean;
     /** The retained ledger snapshot to recheck, in submission order. */
     accepted: ReplFragment[];

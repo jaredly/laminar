@@ -23,4 +23,4 @@ fn batch(b, mut ~bytes, acc) {
   let b = readInt()
   let mut bytes = Vector.array(n, U8.fromInteger(0))
   readBytesValues(0, ~bytes)
-  batch(b, ~Vector.slice(0, n, ~bytes), 0) }
+  batch(b, ~Vector.slice(~bytes, 0, n), 0) }

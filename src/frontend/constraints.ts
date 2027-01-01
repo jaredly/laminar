@@ -132,6 +132,7 @@ export function requirements<V>(
                 if (linear(type.name)) return undefined;
                 children = type.name === 'Chan' ? [] : type.args;
             } else {
+                if (type.name === 'StringBuilder') return undefined;
                 const summary = nominal.get(type.name);
                 // Missing nominal metadata is not evidence that a type is transparent.
                 if (!summary && !isBuiltinTypeName(type.name)) return undefined;

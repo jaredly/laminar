@@ -118,8 +118,9 @@ the generated JavaScript; the test in `test/web-editor-browser.test.ts` sends th
   refuses produce no edits; range formatting is not supported.
 - Independent definitions retain checked types and navigation during syntax and type errors.
   Recovered signatures are identified separately from their implementation.
-- Completion offers scope-aware names and qualified members. An unfinished expression can offer
-  local names and fields from a checked receiver, an immutable written record, or its annotation.
+- Completion offers scope-aware names and qualified members, including lens-receiver members
+  called with a dot on a place (`items.size()`). An unfinished expression can offer local names
+  and fields from a checked receiver, an immutable written record, or its annotation.
 - Signature help tracks the active argument through nested calls, tuples, strings, and comments.
 - References and document highlights use resolved identities within the current document.
 - Rename updates a checked local value or private top-level function or constant, including its

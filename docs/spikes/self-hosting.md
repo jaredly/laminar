@@ -4,6 +4,8 @@ Status: research and recommendation (not an implementation plan)
 Date: 2026-12-24
 Update (2026-12-24): blocker 1, quadratic C emission, is fixed. Its section describes the state before.
 The C runtime now has a block pool, and the performance section has new times.
+Update (2027-01-01): string builders and UTF-8 conversion exist. Their two rows in
+[the standard library](#4-the-standard-library-is-too-small-simple-but-a-lot-of-it) say what is there now.
 Base: `main` at `94bf3e7`. Intel Xeon 2.1 GHz, 4 cores, Linux; Bun 1.4.5, clang 18.1.3.
 
 Should the Laminar compiler be written in Laminar? The goal is a safer and faster compiler. This looks
@@ -166,13 +168,14 @@ The compiler creates about 960 maps and 660 sets. Laminar's builtins have neithe
 | Needed | Today |
 | --- | --- |
 | Map and set, with string keys | Can be written: the generic hash map probe works with a `where` clause |
-| Growable vector, sort, list helpers | Must be written; `Vector` has a fixed size |
-| String slicing, indexing, search and bytes | Only `String.charList`, which allocates a list of every character |
-| Fast string building | Appending in a loop is quadratic on C and Go |
+| Growable vector, sort, list helpers | `Vector` grows (`push`, `pop`, `insert` and so on); sort and list helpers must be written |
+| String slicing, indexing and search | Only `String.charList`, which allocates a list of every character |
+| Bytes of a string | **Done.** `String.toUtf8` and `String.fromUtf8` convert to and from `Vector(U8)`, which has indexing and slices |
+| Fast string building | **Done.** Appending to a [`StringBuilder`](../language-guide.md#string-builders-and-utf-8-bytes) in a loop takes [linear time](../../bench/string-builder/README.md) on C and direct Wasm, and nearly so on Go |
 | SHA-256, JSON | SHA-256 exists as a test; JSON exists as a prototype |
 | Files, arguments, running `clang` | A platform must supply them; `demo-io` reads and writes whole files |
 
-String access and building need compiler or runtime support. The rest can be ordinary Laminar. This work helps
+String access needs compiler or runtime support. The rest can be ordinary Laminar. This work helps
 every Laminar user.
 
 ### 5. Import cycles are not allowed (design work)
@@ -235,7 +238,7 @@ Each step is useful if the work stops there. Only the last one commits to replac
 | 1 | **Done.** Fix the `graphKey` hashing and add a test that compile work grows linearly | simple | 1,380 lines emit in about 11 s, and doubling the program doubles the time |
 | 2 | **Done.** Finish C loops (done), and [borrow shared parameters and move values at last use](../done/borrowed-shared-parameters-plan.md) | complex | `list.lm` also runs in the default stack (met with `--optimize`) |
 | 3 | Reuse lowering and C output for unchanged modules | complex | A one-module edit to 1,380 lines rebuilds in under 5 s |
-| 4 | Add string access and building, then write maps, sets, growable vectors and sort in Laminar | mixed | The probes use the library with no loss of speed |
+| 4 | Add string access and building (building is done), then write maps, sets, growable vectors and sort in Laminar | mixed | The probes use the library with no loss of speed |
 | 5 | Break the type-import cycle in the TypeScript | simple, long | `test/import-rules.test.ts` enforces it |
 | 6 | **Trial:** port the lexer and parser, and compare trees with the TypeScript parser on every `.lm` file | complex | See below |
 | 7 | Decide. If yes, port checking, then the IRs, then the C emitter, comparing each stage's output | complex | Compiler builds itself, and the result builds an identical copy |

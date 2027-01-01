@@ -1014,7 +1014,7 @@ fn digits(mut ~result: mut ~Int, i: Int, end: Int) {
     let mut values = [:10, 20, 30, 40:]
     for i in 0..3 {
         match i {
-            1 -> for mut ~item in ~Vector.slice(1, 3, ~values) { item := dup(~item) + i }
+            1 -> for mut ~item in ~Vector.slice(~values, 1, 3) { item := dup(~item) + i }
             _ -> ()
         }
     }
@@ -1097,7 +1097,7 @@ f(Bag.{items: t3(), name: "x"})`,
     },
     {
         name: 'a slice, and a pattern over elements that are tuples',
-        source: `fn f(mut ~v: mut ~Vector(String), n: Int) { for mut ~s in ~Vector.slice(0, n, ~v) { let old = s
+        source: `fn f(mut ~v: mut ~Vector(String), n: Int) { for mut ~s in ~Vector.slice(~v, 0, n) { let old = s
    s = "\${old}\${n}" } }
 { let mut v = [:"a", "b", "c":]
   let r = try { f(~v, 2)

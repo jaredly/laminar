@@ -117,6 +117,8 @@ into tasks.
 | Vector read | ONLY `dup(~v[i])`, `!v[i]`, or borrow `~v[i]`; bare value `v[i]` fails |
 | Vector write | `v[i] := value`; same element type, always restore; needs owned `let mut` vector |
 | Map and set | `Map(k, v)` and `Set(k)`; use `Map.empty()`, `Set.empty()` or `fromList` with a `Hashable` key |
+| String builder | `StringBuilder`; `let mut out = StringBuilder.empty()`; use it to build text in a loop |
+| Bytes | `Vector(U8)`; no separate type |
 | Field of an element | `!v[i].x`, `~v[i].x`, `v[i].x = e`, `s.items[i].pos.x = e`; `e` runs before the element is borrowed; bare `v[i].x` fails |
 | Record | `{x: value, y: value}`; `r.x`, `~r.x`; type `{x: Int, ...r}` for open row |
 | Record pattern | `{x, y: renamed}`, `{x, ...rest}`; borrowed patterns cannot bind rest |
@@ -162,7 +164,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   name it in the body.
 - The body may read and assign outer `mut` bindings: `for x in xs { sum = sum + x }`. An outer value it moves
   must be put back before the pass ends (`loop-state`). The body's value is dropped.
-- Loop to a live count: `for mut ~x in ~Vector.slice(0, count, ~xs)`, or `for i in 0..count { f(~xs[i]) }`.
+- Loop to a live count: `for mut ~x in ~Vector.slice(~xs, 0, count)`, or `for i in 0..count { f(~xs[i]) }`.
 - Early exit, two sources in step, removing while walking: write a recursive function.
 - Own type: `impl T` members `walkShared(t, ...)`, `walkOwned(mut t, ...)`, `walk(~t, ...)`,
   `walkMut(mut ~t, ...)`, one for each header in order. Each then takes `mut ~env, ~view, visit`, calls
@@ -177,9 +179,12 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `&&` / `||` short-circuit. Low → high: `..`, `||`, `&&`, equality, order, `%`, `+ -`, `* /`.
   `%` binds LESS tightly than `+`. Parenthesize. `not a == b` = `not (a == b)`.
 - Bit ops: `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `bitShiftLeft/Right`, `bitRotateLeft/Right`.
-- `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,
-  `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed. `Vector.slice`,
+- `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(~v, i, j)`,
+  `Vector.slice(~v, start, end)`; initializer copyable; slice fixed. `Vector.slice`,
   `Vector.swapElements` and `fst` need `mut ~v`; read-only code uses `~v[i]` or destructuring.
+- Resize a `mut` vector: `v.push(x)`, `v.pop()` (`Option`), `v.unshift(x)`, `v.shift()` (`Option`),
+  `v.insert(i, x)`, `v.remove(i)` (both `IndexOutOfBounds`), `v.append(other)` (consumes `other`),
+  `v.truncate(n)`, `v.clear()`. `unshift`, `shift`, `insert`, `remove` are O(n).
 - `Map.insert(~m, key, value)` and `Map.remove(~m, key)` move out the previous value as an
   `Option`. `Map.get(~m, key)` copies the value. `Set.insert(~s, key)` and
   `Set.remove(~s, key)` return whether membership changed. Iterate over a copied list
@@ -187,6 +192,11 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
   `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
   `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.
+- `StringBuilder.append(~out, x)` adds what `"${x}"` shows; `StringBuilder.take(~out)` returns the text and
+  empties the builder; `StringBuilder.byteCount(~out)`. NOT `out.append(x)`. In a loop, never
+  `s = "${s}${x}"`: it copies `s` each time.
+- `String.toUtf8(s)` → `Vector(U8)`; `String.fromUtf8(~bytes)` → `Result(String, {offset: Int})`, strict, `offset` of
+  the first bad sequence. Part of a buffer: `String.fromUtf8(~Vector.slice(~bytes, start, end))`.
 - `Float.fromInt(i)`, `Float.fromInteger(n)` (any whole number), `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.abs/min/max`, `Float.abs/min/max` (NaN if either is NaN), `Float.sqrt/sin/cos` (radians; the last
   digits of `sin` and `cos` differ between backends).
@@ -205,7 +215,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 
 - `impl T { fn ...; const ...; type ... }` (prefer newline items). One impl per local nominal
   type; none for aliases, imports, builtins, or prelude types. Members call each other by plain name.
-- Known nominal `r.m(a)` = `T.m(r, a)`; NO auto-borrow. Use `Vector.size(~v)`, NOT `v.size()`.
+- Known nominal `r.m(a)` = `T.m(r, a)`. A lens-first member borrows its receiver: `v.size()` =
+  `Vector.size(~v)`; a writing receiver needs `mut` or `mut ~`; temporaries are `method-receiver`.
 - `r.m` alone is a field, not a bound method. `T.m` obtains member value; `(r.m)(args)` calls field.
 - `collections/Stack.lm` must declare `type Stack ... = ...`. Public = matching type + impl
   members recursively; all other definitions private; no top-level executable expressions.

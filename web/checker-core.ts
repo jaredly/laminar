@@ -42,6 +42,7 @@ export function createChecker(
         inspection: inspectSource(request.source, request.backend, true, request.path, {
             check,
             pure: request.pure,
+            overlay: request.overlay,
         }),
     });
     /**
@@ -57,6 +58,7 @@ export function createChecker(
             check,
             request.args,
             request.pure,
+            request.overlay,
         );
         if (!candidate.ok) return { kind: 'prepare-rejected', message: candidate.message };
         // The same deferred mode under which cells were accepted; the document's own strict
@@ -65,6 +67,7 @@ export function createChecker(
             typeErrors: 'defer',
             path: request.path,
             pure: request.pure,
+            overlay: request.overlay,
         });
         const replay = replayReplLedger(request.accepted, checker);
         if (replay.kind === 'aborted') return { kind: 'failed', message: replay.message };

@@ -76,6 +76,10 @@ export type VectorAccessAnalysis = {
 const NATIVE_ARRAY = nativeDefinition('array');
 const NATIVE_INDEX = nativeDefinition('[]');
 const NATIVE_LT = nativeDefinition('<');
+/** Natives that can change a vector's length or element storage: a resize is a write. */
+const RESIZING_NATIVES = new Set(
+    ['vectorPush', 'vectorTakeLast', 'vectorMove'].map((name) => nativeDefinition(name)),
+);
 const VECTOR = 'Vector';
 
 /** All instructions in a block, in deterministic source order, nested bodies inline. */
@@ -213,11 +217,20 @@ function buildRoot(unit: IRUnit, root: IRBlock, fn: IRFunction | undefined): Roo
             const initial = producer.get(instruction.initial);
             if (initial?.op === 'acquire') invalidate(invalidated, initial.slot.place, index);
         } else if (instruction.op === 'call' || instruction.op === 'native') {
+            const definition =
+                instruction.op === 'native'
+                    ? instruction.instance.definition
+                    : (() => {
+                          const callee = producer.get(instruction.callee);
+                          return callee?.op === 'global' ? callee.instance.definition : undefined;
+                      })();
+            const resizing = definition !== undefined && RESIZING_NATIVES.has(definition);
             const type = functionTypeOf(instruction, producer);
-            if (!type) continue;
+            if (!type && !resizing) continue;
             instruction.args.forEach((arg, position) => {
-                const flow = type.args[position];
-                if (flow?.tag !== 'flow' || flow.lensMode !== 'own') return;
+                const flow = type?.args[position];
+                const writes = flow?.tag === 'flow' && flow.lensMode === 'own';
+                if (!writes && !resizing) return;
                 const actual = producer.get(arg);
                 if (actual?.op === 'acquire') invalidate(invalidated, actual.slot.place, index);
             });

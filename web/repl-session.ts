@@ -1,3 +1,4 @@
+import { sameOverlay, type ProjectOverlay } from '../src/project-files.ts';
 // The client side of the web REPL, free of React and of the `Worker` global so it can be tested
 // with a fake worker. It owns the active document revision, the accepted declaration ledger, the
 // latest document outcome and a bounded history of prompt cells. `ReplDriver` owns the shared
@@ -29,10 +30,19 @@ import {
 } from './repl-driver.ts';
 import { HotDriver, type HotDriverEnd, type HotDriverWorker } from './hot-driver.ts';
 import type { HotCellChange, HotCellSwap, HotDisagreement } from '../src/hot/protocol.ts';
+import { gameHostPlatform } from './host-draft.ts';
 import { describeCellChanges } from '../src/document-cells.ts';
 
 /** The part of `Worker` the session uses. */
 export type ReplWorkerLike = ReplDriverWorker;
+
+type RebuiltHost = { worker: ReplDriverWorker; revision: number };
+export type ReplRunOptions = {
+    engine?: ReplCellEngine;
+    args?: unknown;
+    overlay?: ProjectOverlay;
+    rebuiltHost?: RebuiltHost;
+};
 
 /** One entry's result, for a prompt cell. */
 export type ReplEntryResult =
@@ -127,11 +137,13 @@ export type ReplProposal = {
     engine: ReplCellEngine;
     /** The candidate's authored virtual path. */
     path?: string;
+    overlay?: ProjectOverlay;
     args?: unknown;
     /** The checker's program for `args`, handed to the runner when Continue starts it. */
     checked?: CheckedRun;
     /** Whether the proposal came from an editor edit, so its run should not take focus. */
     automatic: boolean;
+    rebuiltHost?: RebuiltHost;
 };
 
 export type ReplState = {
@@ -152,6 +164,7 @@ export type ReplState = {
     /** The execution slot's state: idle, computing, or waiting for input or a key. */
     status: ReplDriverStatus;
     platform: string;
+    hostRevision?: number;
     platformState: unknown;
     /**
      * The active document's `derives schema` descriptors and encoders, for the platform view's
@@ -183,6 +196,7 @@ export type ReplState = {
     proposal?: ReplProposal;
     /** The source activated by the last successful Run, if there has been one. */
     activeSource?: string;
+    projectOutOfSync?: boolean;
     /**
      * Set when the active document's platform has no browser host: it checks and compiles but
      * cannot run, so Run and the prompt are disabled with this message.
@@ -241,6 +255,7 @@ type Preparing = {
     ledgerVersion: number;
     engine: ReplCellEngine;
     path?: string;
+    overlay?: ProjectOverlay;
     args?: unknown;
     /**
      * The arguments the checker was asked to check with. An explicit Run's own; an automatic
@@ -248,6 +263,7 @@ type Preparing = {
      * when the arguments finally chosen are these.
      */
     checkArgs?: unknown;
+    rebuiltHost?: RebuiltHost;
     /** Whether the preparation came from an editor edit rather than Run. */
     automatic: boolean;
     resolve: (result: ReplRunResult) => void;
@@ -260,7 +276,6 @@ export const defaultReloadDebounceMs = 500;
 const retainedChars = (ledger: readonly ReplFragment[]) =>
     ledger.reduce((n, f) => n + f.text.length + 1, 0);
 
-/** Aliases a source imports, by their final path segment unless an alias names them. */
 function parseImports(source: string): ReplScopeImport[] {
     const imports: ReplScopeImport[] = [];
     for (const item of parseSource(source).items) {
@@ -311,6 +326,8 @@ export class ReplSession {
     > & { createHotWorker?: () => HotDriverWorker };
     readonly #platformReducer: ReplDriverOptions['platformReducer'];
     readonly #driver: ReplDriver;
+    #replacementPreparer?: ReplDriver;
+    #hostRevision?: number;
     readonly #unsubscribe: () => void;
     /** The persistent reference session; created lazily on the first runnable reference entry. */
     #hot?: HotDriver;
@@ -342,6 +359,7 @@ export class ReplSession {
     /** The platform and descriptors the remembered arguments were encoded against. */
     #lastArgsContext: { platform: string; schemas: readonly PlatformSchema[] } | undefined;
     #activeSource: string | undefined;
+    #activeOverlay: ProjectOverlay | undefined;
     /** The authored virtual path of the active document; `undefined` for custom source. */
     #activePath: string | undefined;
     /** The authored virtual path the editor's source belongs to. */
@@ -363,6 +381,7 @@ export class ReplSession {
     #editorRevision = 0;
     /** The last editor source the UI reported, so an unchanged report schedules nothing. */
     #editorSource: string | undefined;
+    #editorOverlay: ProjectOverlay | undefined;
     /** The debounce timer for the newest editor revision. */
     #debounceTimer: ReturnType<typeof setTimeout> | undefined;
     /**
@@ -547,7 +566,9 @@ export class ReplSession {
         declared: readonly ReplDeclared[],
         path: string | undefined,
         automatic: boolean,
+        overlay?: ProjectOverlay,
     ) {
+        this.#activeOverlay = overlay;
         this.#activeSource = source;
         this.#activePath = path;
         this.#adoptSummary(document);
@@ -570,10 +591,11 @@ export class ReplSession {
         args: unknown,
         path: string | undefined,
         checked?: CheckedRun,
+        overlay?: ProjectOverlay,
     ) {
         const hot = this.#hot;
         if (!hot) return;
-        this.#applyHotScope(source, document, survivors, declared, path, automatic);
+        this.#applyHotScope(source, document, survivors, declared, path, automatic, overlay);
         this.#dropDocumentCells();
         this.#engine = engine;
         this.#document = { ...emptyDocument, status: 'running' };
@@ -589,6 +611,7 @@ export class ReplSession {
                     engine,
                     args,
                     ...(checked !== undefined ? { checked } : {}),
+                    ...(overlay !== undefined ? { overlay } : {}),
                 },
                 (end) => this.#endHotDocument(end),
             )
@@ -655,6 +678,7 @@ export class ReplSession {
             output: driver.output,
             status: driver.status,
             platform: driver.platform,
+            hostRevision: this.#hostRevision,
             platformState: driver.platformState,
             platformSchemas: this.#platformSchemas,
             operation: driver.operation,
@@ -665,7 +689,12 @@ export class ReplSession {
             cellBusy: this.#cellBusy,
             scope: this.#scope(),
             ...(this.#proposal !== undefined ? { proposal: this.#proposal } : {}),
-            ...(this.#activeSource !== undefined ? { activeSource: this.#activeSource } : {}),
+            ...(this.#activeSource !== undefined && {
+                activeSource: this.#activeSource,
+                projectOutOfSync:
+                    this.#activePath !== this.#path ||
+                    !sameOverlay(this.#activeOverlay, this.#editorOverlay),
+            }),
             ...(this.#hostMessage !== undefined ? { hostMessage: this.#hostMessage } : {}),
             ...(this.#hotUnsupported !== undefined ? { hotUnsupported: this.#hotUnsupported } : {}),
         };
@@ -696,15 +725,20 @@ export class ReplSession {
      * the debounce, and it is prepared as soon as the execution slot is idle. The engine is
      * captured with the revision: changing the selector alone never runs or re-queues anything.
      */
-    setEditorSource(source: string, engine: ReplCellEngine = 'reference') {
-        if (source === this.#editorSource) return;
+    setEditorSource(
+        source: string,
+        engine: ReplCellEngine = 'reference',
+        overlay?: ProjectOverlay,
+    ) {
+        if (source === this.#editorSource && sameOverlay(overlay, this.#editorOverlay)) return;
         this.#editorSource = source;
+        this.#editorOverlay = overlay;
         this.#editorRevision++;
         // Another edit clears a cancelled revision: the user is asking about something new.
         this.#dismissedRevision = undefined;
         // A newer edit makes any visible proposal stale; replace it rather than leave a
         // Continue button that can only reject.
-        this.#proposal = undefined;
+        this.#clearProposal();
         this.#scheduleAuto(source, this.#editorRevision, engine);
         this.#publish();
     }
@@ -741,7 +775,8 @@ export class ReplSession {
         if (path === this.#path) return;
         this.#path = path;
         this.#editorSource = undefined;
-        this.#proposal = undefined;
+        this.#editorOverlay = undefined;
+        this.#clearProposal();
         // The remembered bytes belong to the document they were encoded for.
         this.#clearRememberedArgs();
         this.noteEditorChange();
@@ -770,6 +805,7 @@ export class ReplSession {
 
     /** Whether an operation owns the session. A running hot program does not. */
     #busy() {
+        if (this.#preparing !== undefined) return true;
         if (this.#hotActive())
             return this.#cell !== undefined || this.#preparing !== undefined || this.#hotBusy;
         return this.#driver.getState().status !== 'idle';
@@ -782,7 +818,7 @@ export class ReplSession {
      */
     #considerAutoReload(source: string, revision: number, engine: ReplCellEngine) {
         if (revision !== this.#editorRevision || source !== this.#editorSource) return;
-        if (revision === this.#dismissedRevision) return;
+        if (revision === this.#dismissedRevision || this.#hostRevision !== undefined) return;
         if (
             this.#options.createHotWorker !== undefined &&
             !attachesEngine(engine) &&
@@ -800,10 +836,16 @@ export class ReplSession {
             return;
         }
         // An explicit Run may already have activated this exact document.
-        if (source === this.#activeSource) return;
+        if (
+            source === this.#activeSource &&
+            this.#path === this.#activePath &&
+            sameOverlay(this.#editorOverlay, this.#activeOverlay)
+        )
+            return;
         void this.#prepare({
             source,
             path: this.#path,
+            overlay: this.#editorOverlay,
             editorRevision: revision,
             engine,
             automatic: true,
@@ -952,7 +994,12 @@ export class ReplSession {
                         cell: { id: cell, text },
                         engine,
                         ...(this.#activeSource !== undefined
-                            ? { document: this.#activeSource }
+                            ? {
+                                  document: this.#activeSource,
+                                  ...(this.#activeOverlay !== undefined
+                                      ? { overlay: this.#activeOverlay }
+                                      : {}),
+                              }
                             : {}),
                         ...(this.#activePath !== undefined
                             ? { documentPath: this.#activePath }
@@ -1004,10 +1051,7 @@ export class ReplSession {
      * carries a proposal for Continue / Cancel. The entry runs on `engine`, which a proposal
      * remembers for Continue.
      */
-    runDocument(
-        source: string,
-        options: { engine?: ReplCellEngine; args?: unknown } = {},
-    ): Promise<ReplRunResult> {
+    runDocument(source: string, options: ReplRunOptions = {}): Promise<ReplRunResult> {
         // An explicit Run bypasses the debounce and supersedes anything automatic in flight.
         this.#cancelDebounce();
         this.#pendingAuto = undefined;
@@ -1015,23 +1059,46 @@ export class ReplSession {
         // Running is how the user asks for a restart the backend could not do by swap.
         this.#hotUnsupported = undefined;
         // A newer Run supersedes any proposal still waiting for confirmation.
-        this.#proposal = undefined;
+        this.#clearProposal();
         // A hot-path automatic check cannot be cancelled the same way; it settles quickly and
         // the busy check below holds the Run until it does.
         if (this.#preparing?.automatic && !this.#hotSwapEligible(this.#preparing))
             this.#driver.stop();
-        if (this.#busy()) return Promise.resolve({ kind: 'busy' });
+        if (this.#busy() && !this.#canReplaceRun(options.rebuiltHost)) {
+            options.rebuiltHost?.worker.terminate();
+            return Promise.resolve({ kind: 'busy' });
+        }
         // An automatic reload supplies no arguments of its own; it replays these.
         this.#lastArgs = options.args;
         this.#lastArgsContext = undefined;
         return this.#prepare({
             source,
             path: this.#path,
+            overlay: options.overlay ?? this.#editorOverlay,
             editorRevision: this.#editorRevision,
             engine: options.engine ?? 'reference',
             args: options.args,
+            rebuiltHost: options.rebuiltHost,
             automatic: false,
         });
+    }
+
+    #canReplaceRun(rebuiltHost: RebuiltHost | undefined) {
+        return (
+            (rebuiltHost !== undefined || this.#hostRevision !== undefined) &&
+            this.#preparing === undefined &&
+            this.#cell === undefined &&
+            !this.#hotBusy &&
+            this.#document.status === 'running'
+        );
+    }
+
+    #getReplacementPreparer() {
+        return (this.#replacementPreparer ??= new ReplDriver({
+            pure: this.#options.pure,
+            createWorker: this.#options.createWorker,
+            createPreparer: this.#options.createPreparer,
+        }));
     }
 
     /**
@@ -1041,9 +1108,11 @@ export class ReplSession {
     #prepare(request: {
         source: string;
         path?: string;
+        overlay?: ProjectOverlay;
         editorRevision: number;
         engine: ReplCellEngine;
         args?: unknown;
+        rebuiltHost?: RebuiltHost;
         automatic: boolean;
     }): Promise<ReplRunResult> {
         const preparing: Preparing = {
@@ -1060,13 +1129,18 @@ export class ReplSession {
                 void this.#hotSwap(preparing);
                 return;
             }
-            this.#document = { ...emptyDocument, status: 'preparing' };
+            const replacement =
+                !preparing.automatic &&
+                (preparing.rebuiltHost !== undefined || this.#hostRevision !== undefined);
+            if (!replacement) this.#document = { ...emptyDocument, status: 'preparing' };
             this.#publish('Preparing the document');
             try {
-                this.#driver.startPrepare(
+                const preparer = replacement ? this.#getReplacementPreparer() : this.#driver;
+                preparer.startPrepare(
                     {
                         source: preparing.source,
                         ...(preparing.path !== undefined ? { path: preparing.path } : {}),
+                        ...(preparing.overlay !== undefined ? { overlay: preparing.overlay } : {}),
                         accepted: this.#ledger,
                         args: preparing.checkArgs,
                     },
@@ -1103,7 +1177,12 @@ export class ReplSession {
             preparing.resolve({ kind: 'rejected', message: 'No running program to reload.' });
             return;
         }
-        const check = await hot.checkSwap(preparing.source, preparing.path, this.#ledger);
+        const check = await hot.checkSwap(
+            preparing.source,
+            preparing.path,
+            this.#ledger,
+            preparing.overlay,
+        );
         if (this.#preparing !== preparing) {
             preparing.resolve({ kind: 'rejected', message: 'Superseded by a newer reload.' });
             return;
@@ -1176,6 +1255,7 @@ export class ReplSession {
                 ...(check.cells ? { cells: check.cells } : {}),
                 engine: preparing.engine,
                 ...(preparing.path !== undefined ? { path: preparing.path } : {}),
+                ...(preparing.overlay !== undefined ? { overlay: preparing.overlay } : {}),
                 args,
                 automatic: preparing.automatic,
             };
@@ -1212,6 +1292,7 @@ export class ReplSession {
                 ...(check.cells ? { cells: check.cells } : {}),
                 engine: preparing.engine,
                 ...(preparing.path !== undefined ? { path: preparing.path } : {}),
+                ...(preparing.overlay !== undefined ? { overlay: preparing.overlay } : {}),
                 args,
                 automatic: preparing.automatic,
             };
@@ -1247,6 +1328,7 @@ export class ReplSession {
             applied.declared,
             preparing.path,
             preparing.automatic,
+            preparing.overlay,
         );
         hot.setPlatform(document.platform ?? defaultPlatformId);
         this.#document =
@@ -1269,6 +1351,12 @@ export class ReplSession {
             announcement: string,
             status: 'failed' | 'stopped' = 'failed',
         ): void => {
+            preparing.rebuiltHost?.worker.terminate();
+            if (!preparing.automatic && this.#document.status === 'running') {
+                this.#publish(message);
+                preparing.resolve({ kind: 'rejected', message });
+                return;
+            }
             // An obsolete automatic check describes a source the editor no longer has.
             if (preparing.automatic && preparing.editorRevision !== this.#editorRevision) {
                 this.#document = emptyDocument;
@@ -1324,8 +1412,12 @@ export class ReplSession {
             );
             return;
         }
-        this.#document = emptyDocument;
         const { document, survivors, declared, drops } = end.prepare;
+        if (preparing.rebuiltHost && (document.platform !== gameHostPlatform || !document.entry)) {
+            reject('The rebuilt host requires a game-2d entry.', 'Run rejected');
+            return;
+        }
+        if (this.#document.status !== 'running') this.#document = emptyDocument;
         // An explicit Run keeps its own arguments; an automatic edit replays the remembered ones
         // while the platform and schema descriptors agree.
         const args = this.#runArgs(document, preparing.automatic, preparing.args);
@@ -1335,7 +1427,11 @@ export class ReplSession {
         if (!drops.length) {
             // An explicit Run on a live reference program is a restart: a fresh worker replays
             // the surviving prompt cells, and the console starts over.
-            if (this.#hotActive() && this.#hotEligible(document, preparing.engine)) {
+            if (
+                !preparing.rebuiltHost &&
+                this.#hotActive() &&
+                this.#hotEligible(document, preparing.engine)
+            ) {
                 this.#restartHot(
                     preparing.source,
                     document,
@@ -1346,6 +1442,7 @@ export class ReplSession {
                     args,
                     preparing.path,
                     checked,
+                    preparing.overlay,
                 );
                 preparing.resolve({ kind: 'activated', entry: true });
                 this.#drainAuto();
@@ -1362,6 +1459,8 @@ export class ReplSession {
                 args,
                 preparing.path,
                 checked,
+                preparing.overlay,
+                preparing.rebuiltHost,
             );
             preparing.resolve({ kind: 'activated', entry });
             this.#drainAuto();
@@ -1386,9 +1485,11 @@ export class ReplSession {
             drops,
             engine: preparing.engine,
             ...(preparing.path !== undefined ? { path: preparing.path } : {}),
+            ...(preparing.overlay !== undefined ? { overlay: preparing.overlay } : {}),
             args,
             ...(checked !== undefined ? { checked } : {}),
             automatic: preparing.automatic,
+            rebuiltHost: preparing.rebuiltHost,
         };
         this.#publish(
             `Reload ready: ${drops.length} prompt ${drops.length === 1 ? 'cell' : 'cells'} would be removed`,
@@ -1408,7 +1509,11 @@ export class ReplSession {
         args?: unknown,
         path?: string,
         checked?: CheckedRun,
+        overlay?: ProjectOverlay,
+        rebuiltHost?: RebuiltHost,
     ): boolean {
+        this.#hostRevision = rebuiltHost?.revision;
+        this.#activeOverlay = overlay;
         this.#activeSource = source;
         this.#activePath = path;
         this.#adoptSummary(document);
@@ -1434,7 +1539,7 @@ export class ReplSession {
         this.#hotUnsupported = undefined;
         if (document.entry) {
             this.#engine = engine;
-            if (this.#hotEligible(document, engine)) {
+            if (!rebuiltHost && this.#hotEligible(document, engine)) {
                 // The program keeps one worker and one runtime: cells and edits attach to it.
                 if (this.#driver.getState().status !== 'idle') this.#driver.stop();
                 const hot = this.#ensureHot()!;
@@ -1448,6 +1553,7 @@ export class ReplSession {
                     engine,
                     args,
                     ...(checked !== undefined ? { checked } : {}),
+                    ...(overlay !== undefined ? { overlay } : {}),
                 });
                 return true;
             }
@@ -1460,6 +1566,8 @@ export class ReplSession {
                 args,
                 path,
                 checked,
+                overlay,
+                rebuiltHost?.worker,
             );
         } else {
             this.#forgetHot();
@@ -1467,6 +1575,11 @@ export class ReplSession {
             this.#publish('Document scope loaded; it has no entry to run');
         }
         return document.entry;
+    }
+
+    #clearProposal() {
+        this.#proposal?.rebuiltHost?.worker.terminate();
+        this.#proposal = undefined;
     }
 
     /** Why a proposal can no longer be applied, if the editor or ledger changed. */
@@ -1485,7 +1598,7 @@ export class ReplSession {
             return { kind: 'rejected', message: 'There is no reload proposal to continue.' };
         const stale = this.#staleReason(proposal);
         if (stale) {
-            this.#proposal = undefined;
+            this.#clearProposal();
             this.#document = {
                 result: { kind: 'error', message: stale },
                 typeErrors: '',
@@ -1494,7 +1607,7 @@ export class ReplSession {
             this.#publish('Reload not applied: the proposal was out of date');
             return { kind: 'rejected', message: stale };
         }
-        if (this.#busy()) return { kind: 'busy' };
+        if (this.#busy() && !this.#canReplaceRun(proposal.rebuiltHost)) return { kind: 'busy' };
         this.#proposal = undefined;
         if (proposal.kind === 'hot-drop') {
             // The program keeps running; the checked definitions replace the old ones.
@@ -1507,7 +1620,11 @@ export class ReplSession {
             return { kind: 'activated', entry: proposal.document.entry };
         }
         // A plain proposal on a live reference program is an explicit restart.
-        if (this.#hotActive() && this.#hotEligible(proposal.document, proposal.engine)) {
+        if (
+            !proposal.rebuiltHost &&
+            this.#hotActive() &&
+            this.#hotEligible(proposal.document, proposal.engine)
+        ) {
             this.#ledgerVersion++;
             this.#restartHot(
                 proposal.source,
@@ -1519,6 +1636,7 @@ export class ReplSession {
                 proposal.args,
                 proposal.path,
                 proposal.checked,
+                proposal.overlay,
             );
             return { kind: 'activated', entry: true };
         }
@@ -1534,6 +1652,8 @@ export class ReplSession {
             proposal.args,
             proposal.path,
             proposal.checked,
+            proposal.overlay,
+            proposal.rebuiltHost,
         );
         return { kind: 'activated', entry };
     }
@@ -1563,6 +1683,7 @@ export class ReplSession {
                 applied.declared,
                 proposal.path,
                 proposal.automatic,
+                proposal.overlay,
             );
             this.#ledgerVersion++;
             hot.setPlatform(document.platform ?? defaultPlatformId);
@@ -1591,6 +1712,7 @@ export class ReplSession {
             proposal.declared,
             proposal.path,
             proposal.automatic,
+            proposal.overlay,
         );
         this.#dropDocumentCells();
         this.#engine = proposal.engine;
@@ -1608,6 +1730,7 @@ export class ReplSession {
                     ...(proposal.path !== undefined ? { path: proposal.path } : {}),
                     engine: proposal.engine,
                     args: proposal.args,
+                    ...(proposal.overlay !== undefined ? { overlay: proposal.overlay } : {}),
                 },
                 (end) => this.#endHotDocument(end),
             )
@@ -1631,7 +1754,7 @@ export class ReplSession {
         // Remember this revision: auto-reload must not reopen the same popover until the user
         // edits again or asks to Run.
         this.#dismissedRevision = this.#proposal.editorRevision;
-        this.#proposal = undefined;
+        this.#clearProposal();
         this.#publish('Reload cancelled; the session is unchanged');
         this.#drainAuto();
     }
@@ -1720,11 +1843,20 @@ export class ReplSession {
         this.#drainAuto();
     }
 
+    /** Abandon a rebuilt-host proposal or preparation without interrupting the current run. */
+    cancelRebuild = () => {
+        if (this.#proposal?.rebuiltHost) {
+            this.#clearProposal();
+            this.#publish();
+        }
+        if (this.#preparing?.rebuiltHost) this.#replacementPreparer?.stop();
+    };
+
     /** Terminate the running operation and dismiss any proposal. A checked scope is kept. */
     stop = () => {
         if (this.#proposal) {
             this.#dismissedRevision = this.#proposal.editorRevision;
-            this.#proposal = undefined;
+            this.#clearProposal();
             this.#publish('Reload cancelled; the session is unchanged');
         }
         if (this.#hotActive()) {
@@ -1734,6 +1866,7 @@ export class ReplSession {
             this.#document = { ...this.#document, status: 'stopped' };
             this.#publish('The program was stopped');
         }
+        this.#replacementPreparer?.stop();
         this.#driver.stop();
         // Stop ends the operation, so any revision held during it may now be prepared.
         this.#drainAuto();
@@ -1757,6 +1890,22 @@ export class ReplSession {
             ? this.#hot!.sendKey(key, operation)
             : this.#driver.sendKey(key, operation);
 
+    /** Select another project and release all state bound to the previous entry. */
+    resetProject() {
+        this.#activeSource = undefined;
+        this.#activeOverlay = undefined;
+        this.#activePath = undefined;
+        this.#editorSource = undefined;
+        this.#editorOverlay = undefined;
+        this.#editorRevision++;
+        this.#documentItems = [];
+        this.#documentImports = [];
+        this.#platformSchemas = [];
+        this.#hostMessage = undefined;
+        this.#hotUnsupported = undefined;
+        this.reset();
+    }
+
     /** Forget the ledger, transcript and terminal; the active document and scope stay. */
     reset() {
         const flight = this.#cell;
@@ -1764,6 +1913,10 @@ export class ReplSession {
         this.#cellBusy = false;
         const preparing = this.#preparing;
         this.#preparing = undefined;
+        preparing?.rebuiltHost?.worker.terminate();
+        this.#replacementPreparer?.dispose();
+        this.#replacementPreparer = undefined;
+        this.#hostRevision = undefined;
         this.#cancelDebounce();
         this.#pendingAuto = undefined;
         this.#dismissedRevision = undefined;
@@ -1782,7 +1935,7 @@ export class ReplSession {
             kind: 'rejected',
             message: 'The session was reset while the document was being prepared.',
         });
-        this.#proposal = undefined;
+        this.#clearProposal();
         this.#generation++;
         this.#ledger = [];
         this.#ledgerVersion++;
@@ -1804,9 +1957,13 @@ export class ReplSession {
         this.#cellBusy = false;
         const preparing = this.#preparing;
         this.#preparing = undefined;
+        preparing?.rebuiltHost?.worker.terminate();
+        this.#replacementPreparer?.dispose();
+        this.#replacementPreparer = undefined;
+        this.#hostRevision = undefined;
         this.#cancelDebounce();
         this.#pendingAuto = undefined;
-        this.#proposal = undefined;
+        this.#clearProposal();
         this.#hotUnsubscribe?.();
         this.#hotUnsubscribe = undefined;
         this.#hot?.dispose();

@@ -24,18 +24,18 @@ fn main() {
 
 ## Modules
 
-| Module | Operation | Effects | Checked errors |
-| --- | --- | --- | --- |
-| `Console` | `print :: (String) -> ()` | `Stdout` | `IoError` |
-| `Network` | `listen :: (Int) -> Int` | `Network` | `InvalidPort`, `IoError` |
-| | `accept :: (Int) -> Int` | `Network`, `Async` | `InvalidHandle`, `IoError` |
-| | `recv :: (Int) -> String` | `Network`, `Async` | `InvalidHandle`, `IoError` |
-| | `send :: (Int, String) -> ()` | `Network` | `InvalidHandle`, `IoError` |
-| | `closeHandle :: (Int) -> ()` | `Network` | `InvalidHandle`, `IoError` |
-| `Channel` | `new :: () -> Chan(a)` | `Channel` | — |
-| | `send :: (Chan(a), a) -> ()` | `Channel`, `Async` | — |
-| | `recv :: (Chan(a)) -> a` | `Channel`, `Async` | — |
-| `Clock` | `sleep :: (Int) -> ()` | `Sleep`, `Async` | — |
+| Module    | Operation                     | Effects            | Checked errors             |
+| --------- | ----------------------------- | ------------------ | -------------------------- |
+| `Console` | `print :: (String) -> ()`     | `Stdout`           | `IoError`                  |
+| `Network` | `listen :: (Int) -> Int`      | `Network`          | `InvalidPort`, `IoError`   |
+|           | `accept :: (Int) -> Int`      | `Network`, `Async` | `InvalidHandle`, `IoError` |
+|           | `recv :: (Int) -> String`     | `Network`, `Async` | `InvalidHandle`, `IoError` |
+|           | `send :: (Int, String) -> ()` | `Network`          | `InvalidHandle`, `IoError` |
+|           | `closeHandle :: (Int) -> ()`  | `Network`          | `InvalidHandle`, `IoError` |
+| `Channel` | `new :: () -> Chan(a)`        | `Channel`          | —                          |
+|           | `send :: (Chan(a), a) -> ()`  | `Channel`, `Async` | —                          |
+|           | `recv :: (Chan(a)) -> a`      | `Channel`, `Async` | —                          |
+| `Clock`   | `sleep :: (Int) -> ()`        | `Sleep`, `Async`   | —                          |
 
 `Network` reports I/O failures with `Console.Error`'s `IoError({message, operation, resource})`,
 because one case name may not appear twice in a function's error list. A program that catches

@@ -129,7 +129,7 @@ export function precompileExamples({ version, catalog, include }: PrecompileOpti
         reads.set(id, keys);
     }
 
-    // One chunk per distinct set of readers.
+    // Keep each set of readers together, splitting only groups that exceed the fetch budget.
     const readers = new Map<string, string[]>();
     for (const [id, keys] of reads)
         for (const key of keys) {
@@ -147,22 +147,31 @@ export function precompileExamples({ version, catalog, include }: PrecompileOpti
 
     const files = new Map<string, string>();
     const chunks: ChunkReport[] = [];
-    const chunkOf = new Map<string, string>(); // signature to chunk name
-    for (const [signature, keys] of groups) {
-        keys.sort();
+    const chunkOf = new Map<string, string>(); // item key to chunk name
+    const writeChunk = (keys: readonly string[], examples: number): void => {
         const text = JSON.stringify({
             items: keys.map((key) => [key, store.get(key)!.item]),
         } satisfies PrebuiltChunk);
+        const gzipBytes = gzipSize(text);
+        if (gzipBytes > DEFAULT_BUDGET.largestChunkGzipBytes && keys.length > 1) {
+            const middle = Math.floor(keys.length / 2);
+            writeChunk(keys.slice(0, middle), examples);
+            writeChunk(keys.slice(middle), examples);
+            return;
+        }
         const name = chunkName(text);
         files.set(name, text);
-        chunkOf.set(signature, name);
+        for (const key of keys) chunkOf.set(key, name);
         chunks.push({
             name,
             items: keys.length,
             bytes: Buffer.byteLength(text),
-            gzipBytes: gzipSize(text),
-            examples: signature.split('\0').length,
+            gzipBytes,
+            examples,
         });
+    };
+    for (const [signature, keys] of groups) {
+        writeChunk(keys.sort(), signature.split('\0').length);
     }
     chunks.sort((a, b) => (a.name < b.name ? -1 : 1));
 
@@ -178,8 +187,7 @@ export function precompileExamples({ version, catalog, include }: PrecompileOpti
         const names = new Set<string>();
         let items = 0;
         for (const key of reads.get(id)!) {
-            const ids = readers.get(key)!;
-            names.add(chunkOf.get(ids.join('\0'))!);
+            names.add(chunkOf.get(key)!);
             items++;
         }
         index.examples[id] = { chunks: [...names].sort(), items };

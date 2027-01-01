@@ -9,6 +9,7 @@ import type { Scheme } from './types.ts';
 import { unitIdentity } from './identity.ts';
 import { nativeDefinition } from '../definition-names.ts';
 import { listMemberSpellings } from './list-library.ts';
+import { vectorMemberSpellings } from './vector-library.ts';
 import { mapMemberSpellings } from './map-library.ts';
 import { setMemberSpellings } from './set-library.ts';
 import { charMemberSpellings } from './char-library.ts';
@@ -128,6 +129,7 @@ export function builtinSourceNames(): ReadonlySet<string> {
         ...charMemberSpellings,
         ...numberMemberSpellings,
         ...walkerMemberSpellings,
+        ...vectorMemberSpellings,
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member'
                 ? [`${entry.owner}.${entry.member}`]

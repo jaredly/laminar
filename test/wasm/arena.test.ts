@@ -77,6 +77,23 @@ fn batch(b, mut ~v, acc) {
 { let mut v = Vector.array(8, 3)
   batch(${batches}, ~v, 0) }`;
 
+/** A discard loop whose callee grows an outer vector; the grown buffer must stay live. */
+const growInDiscardSource = (batches: number) => `
+fn add(mut ~v: mut ~Vector(Int), x) {
+  Vector.push(~v, x)
+  x
+}
+fn run(b, mut ~v: mut ~Vector(Int), acc) {
+  if b == 0 { acc } else {
+    let d = { let value = add(~v, b)
+              value }
+    run(b - 1, ~v, acc + d)
+  }
+}
+{ let mut v = [:1, 2:]
+  let total = run(${batches}, ~v, 0)
+  (v, total) }`;
+
 /** Like discardSource, but the intermediate kernel output is retained in `kept`. */
 const escapingSource = (batches: number, inputSize = 16) => `
 fn fill(i, mut ~v, mut ~a) {
@@ -381,6 +398,26 @@ describe('phase 7 arena region reuse', () => {
         expect(poisoned.counters.heap.peakOffset).toBe(normal.counters.heap.peakOffset);
         expect(normal.counters.reconciled).toBe(true);
         expect(poisoned.counters.reconciled).toBe(true);
+    });
+
+    it('does not reclaim a grown buffer retained by an outer vector', () => {
+        const source = growInDiscardSource(8);
+        expect(regionsOf(source)).toHaveLength(0);
+        const measured = measureSmall(
+            {
+                name: 'grown outer vector',
+                dataSize: 2,
+                source: () => source,
+            },
+            0,
+            { poisonReclaimed: true },
+        );
+        expect(measured.valid).toBe(true);
+        expect(measured.countedMatchesOrdinary).toBe(true);
+        expect(measured.counters.reconciled).toBe(true);
+        const value = measuredValue(measured) as [number[], number];
+        expect(value[0]).toEqual([1, 2, 8, 7, 6, 5, 4, 3, 2, 1]);
+        expect(value[1]).toBe(36);
     });
 
     it('still enforces the hard page limit inside a reclaimable region', () => {

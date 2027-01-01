@@ -173,7 +173,15 @@ export function scalarLowering(
         else if (n === 'stringSplit') e = `stringSplit(${a},${b})`;
         else if (n === 'stringJoin') e = `stringJoin(${a},${b})`;
         else if (n === 'stringStripPrefix') e = `stringStripPrefix(${a},${b})`;
-        else if (n === 'print') e = `(rt.print(${a}),null)`;
+        else if (n === 'stringToUtf8') e = `rt.toUtf8(${a})`;
+        else if (n === 'stringFromUtf8') e = `rt.fromUtf8(rt.read(${a}),${exact})`;
+        else if (n === 'stringBuilderNew') e = 'new StringBuilder()';
+        else if (n === 'stringBuilderAppend') e = `rt.appendText(${a},scalarDisplay(${b}))`;
+        else if (n === 'stringBuilderTake') e = `rt.takeText(${a})`;
+        else if (n === 'stringBuilderByteCount') {
+            const bytes = `rt.read(${a}).bytes`;
+            e = exact ? `BigInt(${bytes})` : bytes;
+        } else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (createsHashTable(n)) {
             if (t.result.tag !== 'plain' || t.result.value.tag !== 'con')
                 return fail('Hash table result type');
@@ -209,6 +217,9 @@ export function scalarLowering(
         else if (n === '[]') e = `rt.element(${a},${b},${exact})`;
         else if (n === 'swapElements') e = `rt.swapElements(${a},${b},${c},${exact})`;
         else if (n === 'slice') e = `rt.slice(${a},${b},${c},${exact})`;
+        else if (n === 'vectorPush') e = `rt.vectorPush(${a},${b})`;
+        else if (n === 'vectorTakeLast') e = `rt.vectorTakeLast(${a})`;
+        else if (n === 'vectorMove') e = `rt.vectorMove(${a},${b},${c})`;
         else if (n === 'write') e = `rt.write(${a})`;
         else if (n === 'getInput') e = `rt.getInput(${a})`;
         else if (n === 'waitKey') e = `rt.waitKey(${a})`;

@@ -1,21 +1,22 @@
 # String builders and a Bytes type
 
-Status: open.
+Status: done. There is a builtin `StringBuilder`, and bytes are `Vector(U8)`, with no separate `Bytes` type. The rest
+of this file is the original request.
 
 ## Problem
 
 Laminar has no mutable string builder. Building a string a piece at a time therefore rebuilds or
 concatenates the whole accumulated value on every step. The self-hosting notes call this out as
-quadratic on C and Go ([self-hosting](../spikes/self-hosting.md#4-the-standard-library-is-too-small-simple-but-a-lot-of-it)),
+quadratic on C and Go ([self-hosting](../../spikes/self-hosting.md#4-the-standard-library-is-too-small-simple-but-a-lot-of-it)),
 and the C runtime already has an internal `string_builder`/`builder_*` used by interpolation and
-printing ([`src/backends/c/strings.ts`](../../src/backends/c/strings.ts)). The direct Wasm runtime
+printing ([`src/backends/c/strings.ts`](../../../src/backends/c/strings.ts)). The direct Wasm runtime
 has `string_concat`, which allocates on each call (`src/backends/wasm/runtime.ts`). None of that
 machinery is available to ordinary Laminar code.
 
 Byte handling is similarly limited. `String` exposes `charCount`, `byteCount`, `charList`, `split`,
 `join` and `stripPrefix`, but there is no byte sequence type or UTF-8 conversion API. Programs that
 need bytes use `Vector(U8)` as an ad hoc byte buffer (for example the schema/JSON codecs in
-[`src/frontend/schema-library.ts`](../../src/frontend/schema-library.ts)), and converting between
+[`src/frontend/schema-library.ts`](../../../src/frontend/schema-library.ts)), and converting between
 `String` and bytes requires writing UTF-8 logic by hand.
 
 ## Goal
@@ -84,4 +85,4 @@ Make appending to text and working with UTF-8 bytes ordinary, efficient source o
 
 ## Plan
 
-[String builders and bytes](../plans/string-builder-and-bytes.md).
+[String builders and bytes](../string-builder-and-bytes.md).

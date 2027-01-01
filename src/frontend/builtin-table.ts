@@ -13,6 +13,7 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     { native: 'size', visibility: 'member', owner: 'Vector', member: 'size' },
     { native: 'swapElements', visibility: 'member', owner: 'Vector', member: 'swapElements' },
     { native: 'slice', visibility: 'member', owner: 'Vector', member: 'slice' },
+    { native: 'vectorPush', visibility: 'member', owner: 'Vector', member: 'push' },
     { native: 'mapNew', visibility: 'member', owner: 'Map', member: 'empty' },
     { native: 'mapSize', visibility: 'member', owner: 'Map', member: 'size' },
     { native: 'mapContains', visibility: 'member', owner: 'Map', member: 'contains' },
@@ -40,6 +41,22 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         visibility: 'member',
         owner: 'String',
         member: 'stripPrefix',
+    },
+    { native: 'stringToUtf8', visibility: 'member', owner: 'String', member: 'toUtf8' },
+    { native: 'stringFromUtf8', visibility: 'member', owner: 'String', member: 'fromUtf8' },
+    { native: 'stringBuilderNew', visibility: 'member', owner: 'StringBuilder', member: 'empty' },
+    {
+        native: 'stringBuilderAppend',
+        visibility: 'member',
+        owner: 'StringBuilder',
+        member: 'append',
+    },
+    { native: 'stringBuilderTake', visibility: 'member', owner: 'StringBuilder', member: 'take' },
+    {
+        native: 'stringBuilderByteCount',
+        visibility: 'member',
+        owner: 'StringBuilder',
+        member: 'byteCount',
     },
     { native: 'charCode', visibility: 'member', owner: 'Char', member: 'code' },
     { native: 'charFromCode', visibility: 'member', owner: 'Char', member: 'fromCode' },
@@ -113,6 +130,12 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         native,
         visibility: 'library',
         module: 'laminar:number',
+    })),
+    // What the compiler's own `Vector` library is written with.
+    ...['vectorTakeLast', 'vectorMove'].map((native): BuiltinSourceEntry => ({
+        native,
+        visibility: 'library',
+        module: 'laminar:vector',
     })),
     // Only the compiler names it, once a program is checked: `src/specialize/held-sends.ts`.
     { native: 'chanSendLinear', visibility: 'internal' },

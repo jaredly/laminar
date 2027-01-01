@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: not started.
+Status: complete.
 
 ## Goal
 
@@ -95,7 +95,7 @@ length counts as 0. `truncate` and `clear` drop elements, so they do not take li
 
 Each phase ends with `bun run typecheck`, `bun run format:check` and the named tests.
 
-### Phase 1: dot calls borrow lens receivers (complex)
+### Phase 1: dot calls borrow lens receivers (complex) — complete
 
 - In `src/frontend/methods.ts` and inference, allow a `~` first parameter on a known nominal
   receiver, and elaborate the call as the qualified call with `~receiver`. Reuse what `where` clause
@@ -112,7 +112,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
   completions.
 - Tests: `test/method-calls.test.ts`, with `Vector.size` and user members.
 
-### Phase 2: receiver-first `swapElements` and `slice` (simple)
+### Phase 2: receiver-first `swapElements` and `slice` (simple) — complete
 
 - Change the signatures in `src/runtime-imports.ts`, then every argument-position assumption: the
   evaluator, concrete lowering, representation inference, the four emitters, `vector-access.ts`,
@@ -121,7 +121,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: the runtime-spec helper vectors and the vector tests on every backend. Grep for the old
   spelling to finish.
 
-### Phase 3: natives in the reference evaluator, TypeScript and `js` (complex)
+### Phase 3: natives in the reference evaluator, TypeScript and `js` (complex) — complete
 
 - Add `vectorPush` and `vectorMove` to `runtime-imports.ts`, `builtin-table.ts`, `builtin-docs.ts`
   and `native-semantics.ts`, listing only the backends that implement them. Give `vectorTakeLast` a
@@ -138,16 +138,17 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
   vector, a lens parameter; a shared copy stays unchanged; rejected while an element, a slice or a
   loop holds the vector.
 
-### Phase 4: C and Go (simple)
+### Phase 4: C and Go (simple) — complete
 
 - C: lens push reuses the `vectorPush` helper in `backends/c/lower/vectors.ts` and stores the
   vector back, as `popElement` does in `calls.ts`. Move is a `memmove`.
-- Go: `append` and `copy`, beside `lowerPop` in `lens-natives.ts`. Confirm a slice view's capped
-  capacity is still right.
+- Go: `append` and `copy`, beside `lowerPop` in `lens-natives.ts`. A slice view's capped capacity
+  still holds: `slice` ends at `end`, so an `append` to a view moves it, and a copy's array is its
+  own.
 - Cover native values too (`let f = Vector.push`), in `native-wrappers.ts`.
 - Tests: the phase 3 tests on C and Go, with leak counters for string and linear elements.
 
-### Phase 5: direct Wasm (complex)
+### Phase 5: direct Wasm (complex) — complete
 
 - Change the header to `{data, length, capacity}`: construction, `array`, `slice` (capacity equals
   length), clone, the wire bridge, `loader.ts` and `boundary.ts`.
@@ -159,7 +160,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: the phase 3 tests, `test/wasm/vector-storage.test.ts` with resizes, and a long
   push/shift loop whose `heapsize` stays bounded.
 
-### Phase 6: the `laminar:vector` library (simple)
+### Phase 6: the `laminar:vector` library (simple) — complete
 
 - Add `src/frontend/vector-library.ts` beside `list-library.ts`: `pop`, `unshift`, `shift`,
   `insert`, `remove`, `append`, `truncate` and `clear`.
@@ -170,7 +171,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: every member on every backend, empty and boundary indexes, first-class use
   (`let f = Vector.pop`), dead code elimination for programs that use none.
 
-### Phase 7: docs and measurement (simple)
+### Phase 7: docs and measurement (simple) — complete
 
 - Language guide ("Lists and vectors", the errors table), cheatsheet, `builtin-modules.md`, the
   backend feature matrix, and the `Vector` rows in `spikes/self-hosting.md`.
@@ -184,3 +185,20 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - `reserve`, shrinking, and `map`, `filter` or `sort` on vectors.
 - Method calls on a receiver whose type is not yet known. `fn f(mut ~x) { x.push(1) }` needs an
   annotation or a `where` clause, as today.
+
+## Outcome
+
+- `append` drains `other` with a `for mut` loop, which also consumes the emptied vector, so it takes
+  linear elements.
+- `insert` does not take linear elements: it can throw while it holds the new one. Its error, and
+  those of `truncate` and `clear`, name the member.
+
+## Measurements
+
+Windows 10, comparing `main` at `7307d4d7` with this work. Medians of 9 runs; timings on this
+machine varied by about 30% either way.
+
+- Vector benchmarks (`heap`, `heap-swap`, `mergesort`, `hash-map`, `ring-queue`, `crc32`,
+  `adler32-view`) at size 4096, on direct Wasm and C: same output, and no consistent change in time.
+- Wasm module size grew by 1 to 24 bytes.
+- 50,000 pushes then 50,000 shifts on C: 1690 ms, against 1726 ms for a hand-written `memmove` loop.

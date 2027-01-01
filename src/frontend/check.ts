@@ -21,7 +21,7 @@ import type { Published } from './infer/imports.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
 import type { ResolvedPlatformSelection } from '../runtime-services.ts';
 import { builtinSourceBindings, libraryBindings } from './builtin-modules.ts';
-import { resolveMethod, type MethodTarget } from './methods.ts';
+import { resolveMethod, takesBorrowedLens, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
     CONSTANT_NOT_LINEAR,
@@ -105,7 +105,12 @@ export type GroupDelta =
     | {
           kind: 'functions';
           /** As published: the scheme, the identity of the definition, and where it was written. */
-          values: { name: string; scheme: Scheme; definition: DefinitionId; loc: number }[];
+          values: {
+              name: string;
+              scheme: Scheme;
+              definition: DefinitionId;
+              loc: number;
+          }[];
           throwSightings: [DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>][];
           /** Worked out when the group was checked, since the thunks that find them cannot be kept. */
           effectSightings: [DefinitionId, EffectSightings][];
@@ -168,7 +173,15 @@ function elsewhere<T extends object>(declared: T): T {
 const NATIVE_NOT = nativeDefinition('not');
 const NATIVE_DUP = nativeDefinition('dup');
 const NATIVE_SIZE = nativeDefinition('size');
-const INDEXED_NATIVES = [NATIVE_NOT, NATIVE_DUP, NATIVE_SIZE] as const;
+/** The natives that only read what they borrow, as `normalizeAssignments` needs to know. */
+const READER_NATIVES = [
+    NATIVE_DUP,
+    NATIVE_SIZE,
+    // So that `.size()` is a read whichever of the containers its receiver is.
+    nativeDefinition('mapSize'),
+    nativeDefinition('setSize'),
+] as const;
+const INDEXED_NATIVES = [NATIVE_NOT, ...READER_NATIVES] as const;
 
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
@@ -387,6 +400,38 @@ export class Checker {
                 isPreludeTypeName(name),
             declaredMembers: this.declaredNames.members,
         });
+    }
+    /**
+     * Member names whose receiver is a borrowed lens, so the binding-mode desugar leaves their
+     * receiver as a place for the checker to borrow instead of copying it.
+     */
+    private lensReceiverNames(bodies: readonly CheckBody[]): ReadonlySet<string> {
+        const short = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+        const names = new Set<string>();
+        for (const [name, scheme] of this.environment)
+            if (name.includes('.') && takesBorrowedLens(scheme.body)) names.add(short(name));
+        for (const { ast } of bodies) {
+            if (ast.type !== 'fn' || !ast.name || !ast.name.includes('.')) continue;
+            const first = ast.args[0];
+            if (first?.pat.type === 'lens' && !first.own) names.add(short(ast.name));
+        }
+        return names;
+    }
+    /**
+     * Member readers that a dot call may spell by their short name without another member or
+     * binding of that name making the read ambiguous.
+     */
+    private readerMethodNames(readers: ReadonlySet<string>): ReadonlySet<string> {
+        const short = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+        const members = [...this.environment.keys(), ...this.declaredNames.members];
+        const names = new Set<string>();
+        for (const reader of readers) {
+            if (!reader.includes('.')) continue;
+            const name = short(reader);
+            if (!members.some((other) => !readers.has(other) && short(other) === name))
+                names.add(name);
+        }
+        return names;
     }
 
     /** Import checked schemes with their declaration IDs, never as native functions. */
@@ -875,7 +920,10 @@ export class Checker {
         const { types, constructors, declarations } = delta;
         for (const [key, scheme] of constructors) this.refuseOpen(key, scheme);
         this.declaredAt = new Map([...this.declaredAt, ...declarations]);
-        const group = { types: new Map(types), constructors: new Map(constructors) };
+        const group = {
+            types: new Map(types),
+            constructors: new Map(constructors),
+        };
         const capabilities = this.capabilities.extended(group, () => ({
             types: new Map([...this.types, ...types]),
             constructors: new Map([...this.constructors, ...constructors]),
@@ -1087,6 +1135,11 @@ export class Checker {
             }
             names.set(ast.name, ast.loc);
         }
+        const readers = new Set(
+            READER_NATIVES.flatMap((native) => [...(this.natives.get(native) ?? [])]),
+        );
+        const methodReaders = this.readerMethodNames(readers);
+        const lensFirst = this.lensReceiverNames(bodies);
         const prepared = bodies.map(({ ast, declaration }) => {
             const id =
                 ast.type === 'fn' && ast.name
@@ -1107,15 +1160,15 @@ export class Checker {
                 };
                 ast = syntax(ast);
             }
-            ast = normalizeAssignments(
-                normalizeNeeds(ast),
-                new Set([...this.natives.get(NATIVE_DUP)!, ...this.natives.get(NATIVE_SIZE)!]),
-            );
+            const bodyReaders = new Set(methodReaders);
+            for (const constraint of declaration?.constraints ?? [])
+                bodyReaders.delete(constraint.member.text);
+            ast = normalizeAssignments(normalizeNeeds(ast), readers, bodyReaders);
             const {
                 ast: rewritten,
                 plainBinders,
                 mutBinders,
-            } = desugarPlain(ast, lensMembers(declaration));
+            } = desugarPlain(ast, new Set([...lensMembers(declaration), ...lensFirst]));
             const inferencer = new Inferencer(
                 group,
                 { id },

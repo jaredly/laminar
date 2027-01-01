@@ -201,7 +201,7 @@ export function lowerConcreteProgram(
             c.target === NATIVE_SLICE &&
             c.result.kind === 'lens'
         ) {
-            const argument = c.arguments[2];
+            const argument = c.arguments[0];
             if (argument?.kind !== 'lens') return undefined;
             const shape = shapes.get(argument.shape)!;
             if (shape.kind !== 'thin') return fail('Invalid native slice argument');
