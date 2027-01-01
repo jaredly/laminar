@@ -126,6 +126,15 @@ const descriptions: Readonly<Record<string, string>> = {
             ];
         }),
     ),
+    'Vector.pop': 'Takes the last element out of the vector, if there is one.',
+    'Vector.unshift': 'Puts an element at the front of the vector, moving the others up. O(n).',
+    'Vector.shift': 'Takes the first element out of the vector, if there is one. O(n).',
+    'Vector.insert':
+        'Puts an element at an index up to the size; throws IndexOutOfBounds otherwise. O(n).',
+    'Vector.remove': 'Takes out the element at an index; throws IndexOutOfBounds. O(n).',
+    'Vector.append': 'Consumes another vector, moving its elements to the end of this one.',
+    'Vector.truncate': 'Keeps at most the first length elements, dropping the rest.',
+    'Vector.clear': 'Drops every element.',
     'List.map': 'Applies a pure callback to every element in order, returning owned results.',
     'List.filterMap': 'Keeps the payload of each `Some` result and skips `None`, in order.',
     'List.all':

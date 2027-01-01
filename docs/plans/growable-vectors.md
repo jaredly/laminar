@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: phases 1–5 complete; later phases not started.
+Status: phases 1–5 complete; phases 6 and 7 written without tests or measurements.
 
 ## Goal
 
@@ -160,7 +160,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 - Tests: the phase 3 tests, `test/wasm/vector-storage.test.ts` with resizes, and a long
   push/shift loop whose `heapsize` stays bounded.
 
-### Phase 6: the `laminar:vector` library (simple)
+### Phase 6: the `laminar:vector` library (simple) — implemented, not tested
 
 - Add `src/frontend/vector-library.ts` beside `list-library.ts`: `pop`, `unshift`, `shift`,
   `insert`, `remove`, `append`, `truncate` and `clear`.

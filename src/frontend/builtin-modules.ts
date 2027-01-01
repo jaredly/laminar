@@ -8,6 +8,7 @@ import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
 import { nativeDefinition } from '../definition-names.ts';
 import { listMemberSpellings } from './list-library.ts';
+import { vectorMemberSpellings } from './vector-library.ts';
 import { mapMemberSpellings } from './map-library.ts';
 import { setMemberSpellings } from './set-library.ts';
 import { charMemberSpellings } from './char-library.ts';
@@ -94,7 +95,7 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
     ]);
 }
 
-/** The natives that only the compiler's `Task` library sees, by name. */
+/** The natives that only the compiler's `Task` and `Vector` libraries see, by name. */
 export function libraryBindings(): Map<string, { scheme: Scheme; definition: string }> {
     const schemes = builtinTypes();
     return new Map(
@@ -121,6 +122,7 @@ export function builtinSourceNames(): ReadonlySet<string> {
         ...charMemberSpellings,
         ...numberMemberSpellings,
         ...walkerMemberSpellings,
+        ...vectorMemberSpellings,
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member'
                 ? [`${entry.owner}.${entry.member}`]

@@ -22,6 +22,7 @@ import { preludeConstructors, preludeTypes } from './builtins.ts';
 import type { ResolvedPlatformSelection } from '../runtime-services.ts';
 import { builtinSourceBindings, libraryBindings } from './builtin-modules.ts';
 import { taskModuleId } from './task-library.ts';
+import { vectorModuleId } from './vector-library.ts';
 import { resolveMethod, takesBorrowedLens, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
@@ -106,7 +107,12 @@ export type GroupDelta =
     | {
           kind: 'functions';
           /** As published: the scheme, the identity of the definition, and where it was written. */
-          values: { name: string; scheme: Scheme; definition: DefinitionId; loc: number }[];
+          values: {
+              name: string;
+              scheme: Scheme;
+              definition: DefinitionId;
+              loc: number;
+          }[];
           throwSightings: [DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>][];
           /** Worked out when the group was checked, since the thunks that find them cannot be kept. */
           effectSightings: [DefinitionId, EffectSightings][];
@@ -244,7 +250,10 @@ export class Checker {
             environment === undefined
                 ? new Map([
                       ...builtinSourceBindings(),
-                      ...(unitId === unitIdentity(taskModuleId) ? libraryBindings() : []),
+                      ...(unitId === unitIdentity(taskModuleId) ||
+                      unitId === unitIdentity(vectorModuleId)
+                          ? libraryBindings()
+                          : []),
                   ])
                 : new Map(
                       // Effectful services are never custom natives; they exist only as
@@ -901,7 +910,10 @@ export class Checker {
         const { types, constructors, declarations } = delta;
         for (const [key, scheme] of constructors) this.refuseOpen(key, scheme);
         this.declaredAt = new Map([...this.declaredAt, ...declarations]);
-        const group = { types: new Map(types), constructors: new Map(constructors) };
+        const group = {
+            types: new Map(types),
+            constructors: new Map(constructors),
+        };
         const capabilities = this.capabilities.extended(group, () => ({
             types: new Map([...this.types, ...types]),
             constructors: new Map([...this.constructors, ...constructors]),
