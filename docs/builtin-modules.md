@@ -88,6 +88,53 @@ bundled Laminar definitions too (`src/frontend/number-library.ts`, stable module
   `math` for Go. Do not compare them with `==`, and do not expect a simulation that uses them to
   repeat bit for bit on another target.
 
+### Number text and bits
+
+`Int`, `U8`, `U32` and `U64` have `parse`, `parseHex` and `parseBinary`, and `toString`, `toHex` and
+`toBinary`. `Float` has `parse` and `toString`, and `Float.toBits` and `Float.fromBits` read and write its IEEE-754 bits as a
+`U64`. None of them throws. They are bundled Laminar definitions in `laminar:number`, except the bit
+conversions, which are natives.
+
+For example, `Int.parse("-42")` is `Option.Some(-42)`, `U8.parse("256")` is `Option.None`,
+`U32.parseHex("DEADbeef")` is `Option.Some(3735928559)`, `Float.parse("2.5e-3")` is `Option.Some(0.0025)`
+and `Float.toString(0.1 + 0.2)` is `"0.30000000000000004"`. The runnable example is
+[`examples/number-text.lm`](../examples/number-text.lm).
+
+Parsing:
+
+- The whole string must match. No surrounding whitespace, no `_`, no leading `+`, and no radix prefix
+  such as `0x`.
+- Signed integers are an optional `-` and then digits. Unsigned integers are digits only, so `-0` is
+  rejected for `U8`, `U32` and `U64`. Leading zeros are allowed.
+- `parseHex` takes hexadecimal digits in either case, and `parseBinary` takes `0` and `1`. For `Int`,
+  the sign is written separately from the magnitude, so `-ff` is -255 and not a two's-complement
+  pattern.
+- A number out of range is `Option.None`. Nothing wraps or saturates.
+- `Float.parse` takes an optional `-`, digits, an optional fraction, and an optional exponent with an
+  optional sign, such as `2.5e-3`. The spellings `NaN`, `Infinity` and `-Infinity` are also accepted.
+  `.5`, `5.`, `inf` and `nan` are rejected.
+- A finite `Float` token is rounded to the nearest `Float`, with halves to even. A token that rounds past
+  the largest finite `Float` is `Option.None`. A token too small for any `Float` is a zero with the
+  token's sign.
+
+Printing:
+
+- Integers print in decimal, or in lowercase hexadecimal or binary, with a `-` before a negative
+  number and no prefix, padding or grouping. The least `Int` prints its full magnitude, so
+  `Int.toHex(-9223372036854775808)` is `-8000000000000000` on the reference evaluator.
+- `Float.toString` is the display form that interpolation uses (`NaN`, `Infinity`, `-Infinity`, `1`,
+  `1e+21`), except that `-0.0` prints `-0`. So `Float.parse(Float.toString(x))` gives back the same
+  `Float` for every `x` that is not a NaN.
+- `Float.toBits` of any NaN is `0x7FF8000000000000`. NaN payloads are not preserved, because targets
+  disagree on the payload an operation such as `0.0 / 0.0` produces. Signed zero, subnormals and
+  infinities keep their bits exactly.
+
+Default TypeScript integers hold only safe integers, `-(2^53 - 1)` to `2^53 - 1`. On the reference
+evaluator, `Int` is the full 64-bit range. A `const` that parses an `Int` past the safe range does not
+compile on default TypeScript: `run --target ts` reports `int-range` ("Int literal exceeds the safe
+range"). The same `const` runs on the reference evaluator, and with `--ints exact` it compiles on
+TypeScript.
+
 `Range`, `Vector` and `List` have the walkers that `for` loops use: `walkShared` and `walkOwned`, and,
 but for `Range`, `walk` and `walkMut`. They satisfy the `where` clause of a function that loops over
 its parameter, and the walker of a type that holds a vector or a list can call them

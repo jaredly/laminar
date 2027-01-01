@@ -154,7 +154,7 @@ bytes must not change.
 
 Check: `bun test ./test/schema-encode-bytes.test.ts` and `./test/schema-conformance.test.ts`.
 
-### 5. Documentation and example (simple)
+### 5. Documentation and example (simple) — done
 
 - `docs/builtin-modules.md` (member table, grammar, printed forms, NaN rule, default TypeScript
   range) and the numeric section of `docs/language-guide.md`.

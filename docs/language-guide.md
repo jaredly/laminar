@@ -143,6 +143,11 @@ radians. None of them throws. `Float.min` and `Float.max` are NaN if either argu
 `Float.sqrt` is NaN below zero. The last digits of `Float.sin` and `Float.cos` can differ between
 backends. See [builtin modules](builtin-modules.md) for the edge cases.
 
+Text and numbers convert both ways with `Int.parse`, `U8.parse` and the other `parse` members, and
+`Int.toString`, `Float.toString` and the other formatters. Every parse returns an `Option`, and none
+of them throws. `Float.toBits` and `Float.fromBits` give a `Float`'s IEEE-754 bits as a `U64`. The
+exact grammar, rounding and range rules are in [builtin modules](builtin-modules.md#number-text-and-bits).
+
 `String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
 bytes. `String.split(text, separator)` splits on literal, non-overlapping separators and keeps
 empty fields, including leading and trailing ones; an empty separator splits into scalar strings.
@@ -1367,6 +1372,8 @@ These are available without imports:
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
 | `Float` | `fromInt`, `fromInteger`, `round`, `floor`, `ceil`, `trunc`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` |
+| `Float` | `parse`, `toString`, `toBits`, `fromBits` |
+| `Int`, `U8`, `U32`, `U64` | `parse`, `parseHex`, `parseBinary`, `toString`, `toHex`, `toBinary` |
 | `Int` | `abs`, `min`, `max` |
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
