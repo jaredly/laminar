@@ -18,16 +18,25 @@ import {
 } from '@codemirror/lsp-client';
 import type { Extension, Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import { virtualPath, virtualUri } from '../../src/language-service/virtual-project.ts';
+import {
+    virtualPath,
+    virtualUri,
+    type VirtualProject,
+} from '../../src/language-service/virtual-project.ts';
 import {
     documentContentMethod,
     exampleMethod,
+    highlightsMethod,
+    projectMethod,
     type DocumentContentParams,
     type DocumentContentResult,
     type ExampleParams,
+    type HighlightsParams,
+    type ProjectParams,
 } from '../../src/lsp/browser-protocol.ts';
 import type { CheckerClient } from '../checker-client.ts';
 import { codeLenses } from './code-lens.ts';
+import { setHighlights } from './highlighting.ts';
 import { editKeymap } from './edits.ts';
 import { renderDocumentation } from './markdown.ts';
 import { answerServerRequest, serverEdits } from './server-requests.ts';
@@ -48,13 +57,14 @@ export type EditorDocument = {
     /** The picker example the document starts as, so its precompiled items can be fetched. */
     example?: string;
     show: ShowFile;
+    openEditable?: (path: string) => EditorView | null;
 };
 
 export type EditorLanguage = {
     readonly client: LSPClient;
     /** Follow the checker's workers, reopening the document on each. Returns the disconnect. */
     connect(): () => void;
-    setPure(pure: boolean): void;
+    setProject(project: VirtualProject): void;
     /** What the editor of one document needs, from opening it to closing it. */
     extension(document: EditorDocument): Extension;
 };
@@ -90,6 +100,7 @@ class PlaygroundWorkspace extends Workspace {
     constructor(
         client: LSPClient,
         private readonly documents: ReadonlyMap<string, EditorDocument>,
+        private readonly announceProject: () => void,
     ) {
         super(client);
     }
@@ -146,6 +157,7 @@ class PlaygroundWorkspace extends Workspace {
 
     /** A new server has nothing open: send it the text as it is now. */
     override connected(): void {
+        this.announceProject();
         for (const file of this.files) {
             LSPPlugin.get(file.view)?.clear();
             file.doc = file.view.state.doc;
@@ -161,13 +173,19 @@ class PlaygroundWorkspace extends Workspace {
         const path = virtualPath(uri);
         const from = this.files[0];
         if (path === undefined || !from) return null;
+        const document = this.documents.get(from.uri)!;
+        const editor = document.openEditable?.(path);
+        if (editor) {
+            editor.focus();
+            return editor;
+        }
         const content = await this.client.request<DocumentContentParams, DocumentContentResult>(
             documentContentMethod,
             { uri },
         );
         // The document may have been switched while the text was on its way.
         if (!content || !this.files.includes(from)) return null;
-        return this.documents.get(from.uri)!.show(path, content.text);
+        return document.show(path, content.text);
     }
 }
 
@@ -194,13 +212,26 @@ export function createEditorLanguage(
     }: { pure?: boolean; sanitizeHTML?: (html: string) => string } = {},
 ): EditorLanguage {
     const documents = new Map<string, EditorDocument>();
-    // Sent on each connection, and changed in place so that a reconnection has the current ones.
-    const options = { pure };
+    let project: VirtualProject | undefined;
+    const announceProject = () => {
+        if (project) client.notification<ProjectParams>(projectMethod, { project });
+    };
     const client = new LSPClient({
-        initializationOptions: options,
+        initializationOptions: { pure },
         timeout: requestTimeoutMs,
         sanitizeHTML,
-        workspace: (client) => new PlaygroundWorkspace(client, documents),
+        workspace: (client) => new PlaygroundWorkspace(client, documents, announceProject),
+        notificationHandlers: {
+            [highlightsMethod](client, { uri, version, source, highlights }: HighlightsParams) {
+                const file = client.workspace.getFile(uri);
+                if (file?.version === version) {
+                    const view = file.getView();
+                    if (view?.state.doc.toString() === source)
+                        view.dispatch({ effects: setHighlights.of({ source, highlights }) });
+                }
+                return true;
+            },
+        },
         extensions: [
             serverEdits,
             codeLenses(),
@@ -228,13 +259,11 @@ export function createEditorLanguage(
                 client.disconnect();
             };
         },
-        setPure(pure) {
-            if (options.pure === pure) return;
-            options.pure = pure;
-            if (client.connected)
-                client.notification('workspace/didChangeConfiguration', {
-                    settings: { ...options },
-                });
+        setProject(next) {
+            if (project === next) return;
+            project = next;
+            client.sync();
+            announceProject();
         },
         extension(document) {
             const uri = virtualUri(document.path);

@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 // The client side of a playground run, free of React and of the `Worker` global so it can
 // be tested with a fake worker. It owns one in-flight operation and a worker per operation,
 // streams output, answers input and key suspensions, applies completed file writes to the
@@ -54,12 +55,14 @@ export type ReplCellRun = {
     document?: string;
     /** The authored virtual path of `document`. */
     documentPath?: string;
+    overlay?: ProjectOverlay;
 };
 
 /** A candidate document and the retained ledger to replay against it. Never runs code. */
 export type ReplPrepareRun = {
     source: string;
     path?: string;
+    overlay?: ProjectOverlay;
     accepted: readonly ReplFragment[];
     /** The input of the run this prepares; the checked program is built with it. */
     args?: unknown;
@@ -235,19 +238,27 @@ export class ReplDriver {
         path?: string,
         /** The checker's result for this source and `args`; the worker then does not check. */
         checked?: CheckedRun,
+        overlay?: ProjectOverlay,
+        readyWorker?: ReplDriverWorker,
     ) => {
-        this.#begin('document', engine, settle, (worker, operation) =>
-            worker.postMessage({
-                kind: 'document',
-                ...(this.#options.pure ? { pure: true } : {}),
-                engine,
-                operation,
-                source,
-                ...(path !== undefined ? { path } : {}),
-                args,
-                ...(checked !== undefined ? { checked } : {}),
-                snapshots: this.#snapshots(),
-            }),
+        this.#begin(
+            'document',
+            engine,
+            settle,
+            (worker, operation) =>
+                worker.postMessage({
+                    kind: 'document',
+                    ...(this.#options.pure ? { pure: true } : {}),
+                    engine,
+                    operation,
+                    source,
+                    ...(overlay !== undefined ? { overlay } : {}),
+                    ...(path !== undefined ? { path } : {}),
+                    args,
+                    ...(checked !== undefined ? { checked } : {}),
+                    snapshots: this.#snapshots(),
+                }),
+            readyWorker,
         );
     };
 
@@ -261,6 +272,7 @@ export class ReplDriver {
                 operation,
                 accepted: [...request.accepted],
                 cell: request.cell,
+                ...(request.overlay !== undefined ? { overlay: request.overlay } : {}),
                 ...(request.document !== undefined ? { document: request.document } : {}),
                 ...(request.documentPath !== undefined
                     ? { documentPath: request.documentPath }
@@ -282,6 +294,7 @@ export class ReplDriver {
                 operation,
                 source: request.source,
                 ...(request.path !== undefined ? { path: request.path } : {}),
+                ...(request.overlay !== undefined ? { overlay: request.overlay } : {}),
                 accepted: [...request.accepted],
                 ...(request.args !== undefined ? { args: request.args } : {}),
             }),
@@ -294,6 +307,7 @@ export class ReplDriver {
         engine: ReplCellEngine | undefined,
         settle: ReplDriverSettle | undefined,
         post: (worker: ReplDriverWorker, operation: number) => void,
+        readyWorker?: ReplDriverWorker,
     ) {
         this.#discard();
         const operation = this.#nextOperation++;
@@ -310,7 +324,10 @@ export class ReplDriver {
         let worker: ReplDriverWorker;
         try {
             worker =
-                kind === 'prepare' ? this.#options.createPreparer() : this.#options.createWorker();
+                readyWorker ??
+                (kind === 'prepare'
+                    ? this.#options.createPreparer()
+                    : this.#options.createWorker());
         } catch (error) {
             const message = `Could not start the program worker: ${String(error)}`;
             this.#publish({ ...consolePatch, status: 'idle', suspension: undefined });

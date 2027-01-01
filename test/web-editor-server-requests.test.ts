@@ -88,6 +88,23 @@ describe('server requests', () => {
         expect(page.text()).toBe(`\n${source}`);
     });
 
+    test('rejects an edit to the active buffer when the batch also edits a peer', () => {
+        const page = editor();
+        const peerUri = 'laminar://files/playground/peer.lm';
+        const entryChange = insert().documentChanges!;
+        const peerChange = insert(peerUri).documentChanges!;
+        expect(
+            applyServerEdit(page.client, { documentChanges: [...entryChange, ...peerChange] }),
+        ).toEqual({ applied: false });
+        expect(
+            applyServerEdit(page.client, {
+                documentChanges: entryChange,
+                changes: { [peerUri]: [] },
+            }),
+        ).toEqual({ applied: false });
+        expect(page.text()).toBe(source);
+    });
+
     test('answers a refresh, and leaves the rest to the client', () => {
         const { client } = editor();
         expect(

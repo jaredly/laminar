@@ -8,7 +8,7 @@
 // or Chromium is a visible skip; `LAMINAR_REQUIRE_BROWSER=1` and `LAMINAR_REQUIRE_BUILD=1` make
 // either one a failure.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
@@ -222,6 +222,117 @@ suite('game-2d touch input in a touch-emulated browser', () => {
         await context?.close();
         await browser?.close();
         server?.stop(true);
+    });
+
+    const asteroids = 'examples/platforms/game-2d/apps/asteroids.lm';
+    const shipped = readFileSync(
+        new URL('../../examples/platforms/game-2d/platform/host/browser/host.ts', import.meta.url),
+        'utf8',
+    );
+    const draftMarker = '// Rebuilt clear color';
+
+    const hostButton = () => page.getByRole('button', { name: 'host/browser/host.ts' });
+    const hostEditor = () => page.getByRole('textbox', { name: 'TypeScript source code' });
+    const rebuild = () => page.getByRole('button', { name: 'Rebuild host and run' });
+    const stop = () => page.getByRole('button', { name: 'Stop', exact: true });
+
+    async function editHost(text: string) {
+        await hostEditor().focus();
+        await page.keyboard.press('ControlOrMeta+a');
+        await page.keyboard.insertText(text);
+    }
+
+    async function waitForAsteroidsColor(rgb: [number, number, number]) {
+        await page.waitForFunction(
+            (rgb) => {
+                const canvas = document.querySelector<HTMLCanvasElement>(
+                    'canvas[aria-label="Asteroids game screen"]',
+                );
+                const pixel = canvas?.getContext('2d')?.getImageData(4, 4, 1, 1).data;
+                return pixel && rgb.every((value, channel) => pixel[channel] === value);
+            },
+            rgb,
+            { timeout: 45_000 },
+        );
+    }
+
+    const clearColor = (source: string, rgb: [number, number, number]) =>
+        draftMarker +
+        '\n' +
+        source.replace(
+            "commands.push(['clear', ...args]);",
+            `commands.push(['clear', { ...args[0], r: ${rgb[0]}, g: ${rgb[1]}, b: ${rgb[2]} }]);`,
+        );
+
+    test('rebuilds the Asteroids host on TypeScript and Direct Wasm', async () => {
+        await page.goto(`${origin}/?example=${encodeURIComponent(asteroids)}`, {
+            waitUntil: 'load',
+        });
+        await hostButton().click();
+        const draft = clearColor(shipped, [25, 165, 95]);
+        await editHost(draft);
+        await rebuild().click();
+        await waitForAsteroidsColor([25, 165, 95]);
+        await page.getByText('Rebuilt host revision 1', { exact: true }).waitFor();
+        await stop().click();
+        await page.locator('iframe[title="Isolated game worker"]').waitFor({ state: 'detached' });
+
+        await page.getByLabel('Backend').selectOption({ label: 'Direct Wasm' });
+        await rebuild().click();
+        await waitForAsteroidsColor([25, 165, 95]);
+        await page.getByText('Rebuilt host revision 2', { exact: true }).waitFor();
+        await stop().click();
+        await page.getByRole('button', { name: 'Revert file' }).click();
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await waitForAsteroidsColor([8, 8, 18]);
+        await page.getByText('Shipped host', { exact: true }).waitFor();
+        await stop().click();
+    });
+
+    test('keeps the current game on invalid and superseded host builds and persists source only', async () => {
+        await page.goto(`${origin}/?example=${encodeURIComponent(asteroids)}`, {
+            waitUntil: 'load',
+        });
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await waitForAsteroidsColor([8, 8, 18]);
+        await hostButton().click();
+        await editHost(shipped + '\nconst broken: number = "typed error";');
+        await rebuild().click();
+        await page
+            .getByRole('button', { name: /host.ts:.*string.*not assignable to type.*number/ })
+            .waitFor();
+        await waitForAsteroidsColor([8, 8, 18]);
+
+        await editHost('export const browserHost = { createHost: 42 };');
+        await rebuild().click();
+        await page.getByText(/Export browserHost with a callable createHost/).waitFor();
+        await waitForAsteroidsColor([8, 8, 18]);
+
+        // An unresponsive module load must be disposable without touching the running game.
+        await editHost(shipped + '\nwhile (true) {}');
+        await rebuild().click();
+        await page.getByRole('button', { name: 'Stop host build' }).waitFor();
+        const draft = clearColor(shipped, [140, 30, 75]);
+        await editHost(draft);
+        await rebuild().click();
+        await waitForAsteroidsColor([140, 30, 75]);
+
+        await page.reload({ waitUntil: 'load' });
+        expect(await hostEditor().innerText()).toContain(draftMarker);
+        expect(await page.locator('iframe[title="Isolated game worker"]').count()).toBe(0);
+        await page.getByText(/Shipped host.+Host edits pending rebuild/).waitFor();
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await waitForAsteroidsColor([8, 8, 18]);
+
+        await page.getByRole('button', { name: 'Browse examples' }).click();
+        await page.getByRole('button', { name: /Pong/ }).click();
+        await page.getByRole('button', { name: 'Discard and open' }).click();
+        await hostButton().click();
+        expect(await hostEditor().innerText()).not.toContain(draftMarker);
+        expect(await page.getByRole('button', { name: 'Revert file' }).isDisabled()).toBe(true);
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await page.getByLabel('Pong game screen', { exact: true }).waitFor({ state: 'visible' });
+        await stop().click();
     });
 
     test('renders ordered buttons, moves Pong through them, and produces no mouse fire', async () => {

@@ -1,7 +1,20 @@
 /** The playground editor's extensions, listed rather than taken from `basicSetup`. */
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo } from '@codemirror/commands';
-import { indentService, indentUnit } from '@codemirror/language';
+import {
+    defaultKeymap,
+    history,
+    historyField,
+    historyKeymap,
+    indentWithTab,
+    redo,
+} from '@codemirror/commands';
+import { javascript } from '@codemirror/lang-javascript';
+import {
+    HighlightStyle,
+    indentService,
+    indentUnit,
+    syntaxHighlighting,
+} from '@codemirror/language';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import {
     drawSelection,
@@ -11,8 +24,22 @@ import {
     keymap,
     lineNumbers,
 } from '@codemirror/view';
+import { tags } from '@lezer/highlight';
 import { highlighting } from './highlighting.ts';
 import { theme } from './theme.ts';
+
+// Use the Laminar editor's colors for the TypeScript buffer as well.
+const typescriptHighlighting = syntaxHighlighting(
+    HighlightStyle.define([
+        { tag: tags.keyword, class: 'syntax-keyword' },
+        { tag: tags.operator, class: 'syntax-operator' },
+        { tag: tags.punctuation, class: 'syntax-punctuation' },
+        { tag: tags.number, class: 'syntax-number' },
+        { tag: tags.string, class: 'syntax-string' },
+        { tag: tags.comment, class: 'syntax-comment' },
+        { tag: tags.typeName, class: 'syntax-type' },
+    ]),
+);
 
 /** There is no syntax tree: a new line keeps its indentation, one deeper after an open bracket. */
 const indentation = indentService.of((context, pos) => {
@@ -42,9 +69,7 @@ const extensions: Extension = [
         { key: 'Mod-Shift-z', run: redo, preventDefault: true },
         indentWithTab,
     ]),
-    highlighting,
     theme,
-    EditorView.contentAttributes.of({ 'aria-label': 'Laminar source code', spellcheck: 'false' }),
 ];
 
 /** A file shown beside the document: colored, with a caret, and no language features. */
@@ -77,11 +102,29 @@ export function createReadOnlyState(doc: string, { onBack }: { onBack: () => voi
     });
 }
 
+const savedFields = { history: historyField };
+
+export function saveEditorState(state: EditorState): object {
+    return state.toJSON(savedFields);
+}
+
 export function createEditorState(
     doc: string,
-    { onRun, extra = [] }: { onRun: (source: string) => void; extra?: Extension },
+    {
+        onRun,
+        extra = [],
+        readOnly = false,
+        saved,
+        typescript = false,
+    }: {
+        onRun: (source: string) => void;
+        extra?: Extension;
+        readOnly?: boolean;
+        saved?: object;
+        typescript?: boolean;
+    },
 ): EditorState {
-    return EditorState.create({
+    const config = {
         doc,
         extensions: [
             // Above `defaultKeymap`, where Mod-Enter inserts a line.
@@ -97,7 +140,14 @@ export function createEditorState(
                 ]),
             ),
             extensions,
+            typescript ? [javascript({ typescript: true }), typescriptHighlighting] : highlighting,
+            EditorView.contentAttributes.of({
+                'aria-label': typescript ? 'TypeScript source code' : 'Laminar source code',
+                spellcheck: 'false',
+            }),
+            EditorState.readOnly.of(readOnly),
             extra,
         ],
-    });
+    };
+    return saved ? EditorState.fromJSON(saved, config, savedFields) : EditorState.create(config);
 }

@@ -5,19 +5,25 @@ import {
     BrowserMessageWriter,
     createConnection,
 } from 'vscode-languageserver/browser.js';
+import { indexedHighlights } from '../language-service/highlights.ts';
 import type { CompileSession } from '../cache-types.ts';
 import {
     analyzeVirtualDocument,
     virtualPath,
     virtualUri,
     type VirtualAnalysisOptions,
+    type VirtualProject,
 } from '../language-service/virtual-project.ts';
 import {
     documentContentMethod,
     exampleMethod,
+    highlightsMethod,
+    projectMethod,
     type DocumentContentParams,
     type DocumentContentResult,
     type ExampleParams,
+    type HighlightsParams,
+    type ProjectParams,
 } from './browser-protocol.ts';
 import { registerLanguageServer } from './server.ts';
 
@@ -42,6 +48,7 @@ export function serveLanguageServer(
         new BrowserMessageReader(port),
         new BrowserMessageWriter(port),
     );
+    let project: VirtualProject | undefined;
     const examples = new Map<string, string>();
     const documentKey = (uri: string) => {
         const path = virtualPath(uri);
@@ -52,19 +59,38 @@ export function serveLanguageServer(
         uriFor: virtualUri,
         workspaceRoot: () => undefined,
         async prepare(uri) {
-            const path = virtualPath(uri)!;
-            await hooks.prepare?.(path, examples.get(path));
+            const path = project?.entryPath ?? virtualPath(uri)!;
+            await hooks.prepare?.(path, project?.example ?? examples.get(path));
         },
-        analyze(document, _overlays, settings) {
+        analyze(document, openDocuments, settings) {
             const analyze = () =>
                 analyzeVirtualDocument(document, {
                     session,
+                    project,
+                    openDocuments,
                     platformHost: hooks.platformHost,
-                    pure: settings.pure,
+                    pure: project?.pure ?? settings.pure,
                     defaultPlatform: settings.defaultPlatform,
                     configurationRevision: settings.revision,
                 });
-            return hooks.record ? hooks.record(virtualPath(document.uri)!, analyze) : analyze();
+            const path = project?.entryPath ?? virtualPath(document.uri)!;
+            return hooks.record ? hooks.record(path, analyze) : analyze();
+        },
+        publishAnalysis(result, unit) {
+            if (!project || unit.path === project.entryPath || !unit.document) return;
+            const { uri, version, text } = unit.document;
+            const params: HighlightsParams = {
+                uri,
+                version,
+                source: text,
+                highlights: indexedHighlights(
+                    text,
+                    result.declarations.filter(({ sourceId }) => sourceId === unit.id),
+                    result.occurrences.filter(({ sourceId }) => sourceId === unit.id),
+                    project.pure,
+                ),
+            };
+            void connection.sendNotification(highlightsMethod, params);
         },
         logError: (context, error) =>
             console.error(`Laminar language server error (${context})`, error),
@@ -74,6 +100,10 @@ export function serveLanguageServer(
         if (path === undefined) return;
         if (example === undefined) examples.delete(path);
         else examples.set(path, example);
+    });
+    connection.onNotification(projectMethod, ({ project: next }: ProjectParams) => {
+        project = next;
+        server.invalidate();
     });
     connection.onRequest(
         documentContentMethod,

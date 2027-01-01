@@ -30,6 +30,8 @@ export function CompilerPane({
     pending,
     pure,
     scope,
+    entryPath,
+    canJump,
     onJump,
 }: {
     view?: CompilerView;
@@ -39,7 +41,9 @@ export function CompilerPane({
     pure: boolean;
     /** The active REPL scope, for the Types tab's Imports, REPL and Prelude sections. */
     scope: ReplScope;
-    onJump: (offset: number) => void;
+    entryPath: string;
+    canJump: (path: string) => boolean;
+    onJump: (path: string, offset: number) => void;
 }) {
     const [ir, setIr] = React.useState<IrView>('typed');
     const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set());
@@ -51,6 +55,7 @@ export function CompilerPane({
         output === 'linear' && result?.typed
             ? [result.error, result.linearError].filter(Boolean).join('\n\n') || undefined
             : result?.error;
+    const locations = result?.diagnosticLocations?.filter(({ path }) => canJump(path));
     const referenceCode = view === 'code' && backend === 'reference';
     return compilerViews.map((one) => (
         <div
@@ -88,9 +93,29 @@ export function CompilerPane({
                         ) : (
                             <>
                                 {diagnostic && (
-                                    <pre className="diagnostic" role="alert">
-                                        {diagnostic}
-                                    </pre>
+                                    <>
+                                        <pre className="diagnostic" role="alert">
+                                            {diagnostic}
+                                        </pre>
+                                        {!!locations?.length && (
+                                            <ul
+                                                className="diagnostic-locations"
+                                                aria-label="Diagnostic locations"
+                                            >
+                                                {locations.map(({ path, offset, line, column }) => (
+                                                    <li key={`${path}:${offset}`}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onJump(path, offset)}
+                                                        >
+                                                            {path.replace(/^\/playground\//, '')}:
+                                                            {line}:{column}
+                                                        </button>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </>
                                 )}
                                 {referenceCode ? (
                                     <div className="empty-state">
@@ -110,7 +135,7 @@ export function CompilerPane({
                                                 return next;
                                             })
                                         }
-                                        onJump={onJump}
+                                        onJump={(offset) => onJump(entryPath, offset)}
                                     />
                                 ) : text ? (
                                     <pre className="generated-code">{text}</pre>

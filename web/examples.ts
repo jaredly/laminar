@@ -1,3 +1,6 @@
+import gameHost from '../examples/platforms/game-2d/platform/host/browser/host.ts?raw';
+import gameHostState from '../examples/platforms/game-2d/platform/host/browser/state.ts?raw';
+import { gameHostPath, gameHostPackageName, gameHostStatePath } from './host-draft.ts';
 import { bundledPlaygroundFiles } from './bundled-platform-files.ts';
 import { generatedBrowserHosts } from './browser-platforms.generated.ts';
 import {
@@ -27,6 +30,10 @@ export const playgroundExamples = createExampleCatalog(
 
 /** The editor's base text for a file in the original project's membership. */
 export function exampleFileSource(example: PlaygroundExample, path: string): string | undefined {
+    if (example.platform?.name === gameHostPackageName) {
+        if (path === gameHostPath) return gameHost;
+        if (path === gameHostStatePath) return gameHostState;
+    }
     return readExampleFile(bundledPlaygroundFiles, example, path);
 }
 
