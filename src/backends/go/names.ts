@@ -73,6 +73,7 @@ const runtime = new Set([
     'hostKeysOnce',
     'exec',
     'strings',
+    'utf8',
     'sync',
     'time',
     'fmt',

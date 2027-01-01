@@ -76,6 +76,14 @@ const descriptions: Readonly<Record<string, string>> = {
     'Char.isAsciiAlpha': 'Whether a `Char` is an ASCII letter: `A`-`Z` or `a`-`z`.',
     'Char.isAsciiDigit': 'Whether a `Char` is an ASCII digit: `0`-`9`.',
     'Char.isAsciiAlnum': 'Whether a `Char` is an ASCII letter or digit.',
+    stringToUtf8: 'Consumes a string and returns its UTF-8 bytes as a new `Vector(U8)`.',
+    stringFromUtf8:
+        'Decodes bytes as strict UTF-8, without taking them: `Ok(text)`, or `Err({offset})` with the index of the first byte of the first ill-formed sequence. Nothing is replaced, and a byte order mark is kept.',
+    stringBuilderNew: 'Creates an empty string builder, which allocates nothing.',
+    stringBuilderAppend:
+        'Appends what interpolating the value gives, and consumes the value. Takes time in proportion to the text it adds, averaged over many appends.',
+    stringBuilderTake: 'Returns the text and leaves the builder empty.',
+    stringBuilderByteCount: 'Number of UTF-8 bytes in the builder, which is unchanged.',
     charCode: 'The Unicode scalar value of a `Char`.',
     charFromCode: 'The `Char` with a Unicode scalar value; throws on an invalid scalar.',
     toFloat: 'The nearest `Float` to an `Int`.',
@@ -181,6 +189,7 @@ const typeDescriptions: Readonly<Record<string, string>> = {
     Vector: 'Contiguous sequence of elements.',
     Map: 'Mutable collection associating hashable keys with values.',
     Set: 'Mutable collection of distinct hashable keys.',
+    StringBuilder: 'Mutable buffer that text is appended to.',
     List: 'Singly linked list, with `nil` and `cons` cases.',
     Option: 'Either `Some(value)` or `None`.',
     Result: 'Either `Ok(value)` or `Err(error)`.',

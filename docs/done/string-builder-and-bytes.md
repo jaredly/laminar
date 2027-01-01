@@ -1,7 +1,9 @@
 # Plan: string builders and bytes
 
-Status: proposed, 2026-12-31. Task: [String builders and a Bytes
-type](../tasks/string-builder-and-bytes.md).
+Status: done, all nine phases, 2027-01-01. Written 2026-12-31. Task: [String builders and a Bytes
+type](tasks/string-builder-and-bytes.md). The [language guide](../language-guide.md#string-builders-and-utf-8-bytes) and
+[builtin modules](../builtin-modules.md#string-builders-and-utf-8-bytes) document the result. Method calls do not borrow a
+lens receiver yet, so read `b.append(x)` below as `StringBuilder.append(~b, x)`.
 
 ## Goal
 
@@ -11,15 +13,15 @@ results on every backend.
 ```laminar
 fn digits(mut ~out, i) {
     if i < 10000 {
-        StringBuilder.append(mut ~out, i)
-        StringBuilder.append(mut ~out, ",")
-        digits(mut ~out, i + 1)
+        StringBuilder.append(~out, i)
+        StringBuilder.append(~out, ",")
+        digits(~out, i + 1)
     }
 }
 
 let mut out = StringBuilder.empty()
-digits(mut ~out, 0)
-let text = StringBuilder.take(mut ~out)      // `out` is empty again
+digits(~out, 0)
+let text = StringBuilder.take(~out)      // `out` is empty again
 
 let mut bytes = String.toUtf8("h\u00e9")     // Vector(U8): [:104u8, 195u8, 169u8:]
 let back = String.fromUtf8(~bytes)           // Result.Ok("h\u00e9")
@@ -67,15 +69,15 @@ None of them throws. Growing a builder past the resource limit fails the way vec
 7. **There is no `Bytes` type. Bytes are `Vector(U8)`.** The host boundary already carries
    `Vector(U8)` as bytes, and the JSON and schema codecs already use it. A second container would
    need its own indexing, slicing, ownership and boundary rules, and conversions to the first.
-   Length, indexing (`b[i]`), slicing (`Vector.slice`, a lens that shares storage), `dup`, equality
+   Length, indexing (`b[i]`), slicing (`Vector.slice(start, end, ~b)`, a lens that shares storage), `dup`, equality
    and errors (`IndexOutOfBounds`, `InvalidSlice`) are the vector ones. Appending comes from
-   [growable vectors](growable-vectors.md).
+   [growable vectors](../plans/growable-vectors.md).
 8. **Decoding is strict and returns `Result`.** Overlong forms, surrogates, values above U+10FFFF,
    stray continuation bytes and truncated sequences are errors. `offset` is the index of the first
    byte of the first ill-formed sequence. Nothing is replaced with U+FFFD. A byte order mark and NUL
    are ordinary characters. A lossy decoder can be added later.
 9. **`fromUtf8` borrows and copies.** Decoding part of a buffer is
-   `String.fromUtf8(~Vector.slice(~bytes, start, end))`, with `offset` counted from the slice.
+   `String.fromUtf8(~Vector.slice(start, end, ~bytes))`, with `offset` counted from the slice.
    The result never shares the vector's storage, since the vector can change afterwards.
 10. **No endian helpers.** Reading and writing a `U32` or `U64` is expressible with the word
     operations. It belongs in a later bundled library.
@@ -90,10 +92,10 @@ None of them throws. Growing a builder past the resource limit fails the way vec
 
 ## Relation to growable vectors
 
-Nothing here needs [growable vectors](growable-vectors.md). The `growable-vectors` branch has
+Nothing here needs [growable vectors](../plans/growable-vectors.md). The `growable-vectors` branch has
 changed many of the same tables and has not been merged into `main` at the time of writing, so start
 after it merges if possible. Until dot calls borrow lens receivers (its phase 1), only the qualified
-`StringBuilder.append(mut ~out, x)` form works; the `out.append(x)` form then needs no further work
+`StringBuilder.append(~out, x)` form works; the `out.append(x)` form then needs no further work
 here, only tests.
 
 ## Phases
@@ -102,6 +104,8 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
 only the backends that implement it so far.
 
 ### Phase 1: UTF-8 natives in the reference evaluator and TypeScript (simple)
+
+Done.
 
 - Add `stringToUtf8` and `stringFromUtf8` to `src/runtime-imports.ts`,
   `src/frontend/builtin-table.ts` (members of `String`), `builtin-docs.ts` and
@@ -114,6 +118,8 @@ only the backends that implement it so far.
 
 ### Phase 2: UTF-8 natives in C and Go (simple)
 
+Done.
+
 - C: move the validator now in `backends/c/boundary-marshal.ts` (`lm_utf8_valid`) into the string
   runtime, have it return the offset, and use it from both places.
 - Go: a `utf8.DecodeRune` loop, which reports ill-formed input as `(RuneError, 1)`.
@@ -121,6 +127,8 @@ only the backends that implement it so far.
 - Tests: the phase 1 vectors on C and Go, with leak counters.
 
 ### Phase 3: UTF-8 natives in direct Wasm (complex)
+
+Done.
 
 - A `Vector(U8)` is either inline bytes or one boxed slot per byte, depending on the storage plan
   (`lower/storage.ts`, and see the same split in `lower/wire.ts`). Both natives must work with both,
@@ -130,6 +138,8 @@ only the backends that implement it so far.
   does not.
 
 ### Phase 4: builder type and reference evaluator (complex)
+
+Done.
 
 - Add `StringBuilder: 0` to `src/frontend/type-names.ts` and its description to `builtin-docs.ts`.
 - Add the four natives. `stringBuilderAppend` requires `Display` of its second argument; use the
@@ -145,12 +155,16 @@ only the backends that implement it so far.
 
 ### Phase 5: TypeScript (simple)
 
+Done.
+
 - A `StringBuilder` class in `backends/ts/runtime.ts` that concatenates onto one JavaScript string
   and tracks the UTF-8 byte count. Reserve the name, map the type, and add copying, following what
-  phase 4 of [Map and Set](../done/map-and-set.md) did for its classes.
+  phase 4 of [Map and Set](map-and-set.md) did for its classes.
 - Tests: the phase 4 tests on `ts` and `ts-browser`.
 
 ### Phase 6: concrete layout and C (complex)
+
+Done.
 
 - Add a `string_builder` layout kind to the concrete IR and verifier, following the `map` kind.
 - C: a heap cell holding the existing `string_builder` struct. Append reuses `appendValue` and the
@@ -165,11 +179,15 @@ only the backends that implement it so far.
 
 ### Phase 7: Go (simple)
 
+Done.
+
 - A struct holding a `[]byte`. Append displayed text; `take` returns `string(buffer)` and truncates.
   `dup` copies the slice. Do not use `strings.Builder`, which panics when copied by value.
 - Tests: the phase 4 tests on Go.
 
 ### Phase 8: direct Wasm (complex)
+
+Done.
 
 - A box `{data, length, capacity}` with doubling growth. `take` copies into a new string box.
 - The arena does not free an outgrown buffer, and region reclamation must not release a buffer that
@@ -178,6 +196,10 @@ only the backends that implement it so far.
 - Tests: the phase 4 tests, and a long append and `take` loop with a bounded `heapsize`.
 
 ### Phase 9: documentation, example and benchmark (simple)
+
+Done. The example is [`string-builder.lm`](../../examples/language/string-builder.lm), and the
+[benchmark](../../bench/string-builder/README.md) has the numbers. The builder's time grows linearly on C and direct
+Wasm. On Go an append costs about twice as much at 4 million pieces as at 256,000.
 
 - Language guide, cheatsheet, `docs/builtin-modules.md`, the backend feature matrix, and the
   "Fast string building" and bytes rows of [self-hosting](../spikes/self-hosting.md).

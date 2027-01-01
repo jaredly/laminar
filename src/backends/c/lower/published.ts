@@ -21,7 +21,7 @@ import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
 import type { WireTypeId } from '@/src/boundary/types.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { CNames, cScalars } from '../names.ts';
-import { stringType } from '../strings.ts';
+import { builderMember, stringType } from '../strings.ts';
 import type { Statement, TranslationUnit } from '../syntax.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import type { CLowering } from './module.ts';
@@ -98,6 +98,8 @@ export function declarePublished(low: CLowering, published: Published): Publishe
                     text: `struct ${type(l.id)} { ${type(low.layouts.element(l.id))} *elements; size_t length; size_t capacity; };`,
                 },
             ];
+        if (l.kind === 'string_builder')
+            return [{ text: `struct ${type(l.id)} { ${builderMember} };` }];
         if (l.origin.kind === 'callable') {
             const code = l.fields.slice(1).map((f) => `    lm_code ${f.name};`);
             const text = block(`struct ${type(l.id)}`, ['    void *environment;', ...code]);

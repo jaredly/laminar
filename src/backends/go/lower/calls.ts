@@ -7,12 +7,7 @@ import {
 import { movesArgument } from '@/src/backend/lowering-frame.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
-import {
-    floatFunctions,
-    infixImports,
-    isHashCollectionNative,
-    requireImport,
-} from '@/src/runtime-imports.ts';
+import { floatFunctions, infixImports, requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
@@ -33,7 +28,7 @@ import {
     type CallInstruction,
     type FunctionState,
 } from './state.ts';
-import { calledWrapper, takesEnvironment } from './wrappers.ts';
+import { calledWrapper, hasOwnFunction, takesEnvironment } from './wrappers.ts';
 
 export function lowerCall(
     f: FunctionState,
@@ -98,6 +93,7 @@ const unobserved: ReadonlySet<string> = new Set([
     'not',
     'heapsize',
     'charList',
+    'stringToUtf8',
     '[::]',
     '[:push:]',
 ]);
@@ -214,7 +210,7 @@ function callWith(
         );
     if (
         w?.kind === 'host' ||
-        (w?.kind === 'native' && (abi.error || isHashCollectionNative(nativeName(low.layouts, w))))
+        (w?.kind === 'native' && (abi.error || hasOwnFunction(nativeName(low.layouts, w))))
     )
         return calling(use(natives.get(w.id)!), 'nil');
     if (w?.kind === 'native') return nativeInPlace(low, w, args, i.out.layout);

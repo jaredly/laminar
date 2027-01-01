@@ -46,6 +46,14 @@ const hashCollection = {
     hostIo: false,
 } as const;
 
+const stringBuilder = {
+    category: 'collection',
+    directCall: true,
+    mayThrow: false,
+    suspends: false,
+    hostIo: false,
+} as const;
+
 const table = semantics({
     '+': {
         category: 'arithmetic',
@@ -444,6 +452,24 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    stringToUtf8: {
+        category: 'collection',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    stringFromUtf8: {
+        category: 'collection',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    stringBuilderNew: stringBuilder,
+    stringBuilderAppend: stringBuilder,
+    stringBuilderTake: stringBuilder,
+    stringBuilderByteCount: stringBuilder,
     fst: {
         category: 'collection',
         directCall: false,

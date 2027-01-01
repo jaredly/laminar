@@ -68,6 +68,7 @@ const RUNTIME_TYPES: ReadonlyMap<string, number> = new Map([
     ['Vector', 1],
     ['Map', 2],
     ['Set', 1],
+    ['StringBuilder', 0],
     [CHANNEL, 1],
     // Not types of values: whether the whole value of a lens can be replaced.
     [REPLACEABLE_NAME, 0],

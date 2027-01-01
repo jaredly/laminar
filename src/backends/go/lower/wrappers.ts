@@ -1,7 +1,11 @@
 import { givesReadOnly } from '@/src/backend/lowering-frame.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { ConcreteProgram, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
-import { isHashCollectionNative, requireImport } from '@/src/runtime-imports.ts';
+import {
+    isHashCollectionNative,
+    isStringBuilderNative,
+    requireImport,
+} from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { addHostWrapper, type BoundaryMarshal } from '../boundary-marshal.ts';
 import { printGoStatements, type Statement } from '../syntax.ts';
@@ -41,6 +45,10 @@ export function addCallables(low: GoLowering): void {
     }
 }
 
+/** Whether a native that cannot throw is a function even where it is called directly. */
+export const hasOwnFunction = (name: string): boolean =>
+    isHashCollectionNative(name) || isStringBuilderNative(name);
+
 /**
  * The native wrappers that need a function. Native values fill their type's ABI entries; direct
  * intrinsics retain the explicit storage lowering of `lowerCall`.
@@ -52,7 +60,7 @@ const nativeEntries = (program: ConcreteProgram): Set<string | undefined> =>
                 (w) =>
                     w.kind === 'native' &&
                     (program.abis.find((a) => a.id === w.abi)?.error ||
-                        isHashCollectionNative(
+                        hasOwnFunction(
                             requireImport(
                                 runtimeDefinition(program.semantic.program, w.definition),
                                 'go',

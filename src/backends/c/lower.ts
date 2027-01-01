@@ -30,9 +30,14 @@ import type { TranslationUnit } from './syntax.ts';
  */
 export function lowerC(program: ConcreteProgram, options: COptions = {}): TranslationUnit {
     const low = startModule(program, options);
-    const strings = program.layouts.some((l) => l.kind === 'string')
-        ? stringRuntime(low.counters)
-        : undefined;
+    const hosted = !!(options.boundary ?? options.reference);
+    const has = (kind: string) => program.layouts.some((l) => l.kind === kind);
+    const builders = has('string_builder');
+    const strings =
+        has('string') || builders
+            ? // An instance frees what it holds, so a buffer that outlives an entry has to be its own.
+              stringRuntime(low.counters, { trackBuffers: hosted && builders })
+            : undefined;
     // The order of these steps is the order of what they declare.
     declareHeaders(low, options);
     declareTypes(low, strings);
@@ -52,7 +57,7 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     functions.push(
         ...helpers,
         ...addRuntime(low, strings, {
-            boundary: !!(options.boundary ?? options.reference),
+            boundary: hosted,
             // Another version may have made a value of its constants.
             constants: constants.size > 0 || !!hot,
         }),

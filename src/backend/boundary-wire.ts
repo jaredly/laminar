@@ -257,6 +257,7 @@ const RESERVED_TYPE_NAMES: Record<TypeNameBackend, readonly string[]> = {
         'RegExp',
         'Set',
         'String',
+        'StringBuilder',
         'Symbol',
         'Uint8Array',
         'Vector',

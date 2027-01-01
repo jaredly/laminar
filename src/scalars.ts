@@ -57,3 +57,65 @@ export const maxWord = (type: WordType): bigint => 2n ** BigInt(scalarTypes[type
 
 export const minInt = -(2n ** 63n);
 export const maxInt = 2n ** 63n - 1n;
+
+/**
+ * Strict UTF-8: the text that the bytes spell, or the index of the first byte of the first
+ * ill-formed sequence. A byte order mark and NUL are characters like any other.
+ */
+export function decodeUtf8(
+    bytes: ArrayLike<number | bigint>,
+): { readonly text: string } | { readonly offset: number } {
+    let text = '';
+    for (let i = 0; i < bytes.length;) {
+        const first = Number(bytes[i]);
+        let length = 1;
+        let code = first;
+        // The range of the second byte is what excludes overlong forms, surrogates and values
+        // above U+10FFFF.
+        let low = 0x80;
+        let high = 0xbf;
+        if (first >= 0xc2 && first <= 0xdf) {
+            length = 2;
+            code = first & 0x1f;
+        } else if (first >= 0xe0 && first <= 0xef) {
+            length = 3;
+            code = first & 0x0f;
+            if (first === 0xe0) low = 0xa0;
+            if (first === 0xed) high = 0x9f;
+        } else if (first >= 0xf0 && first <= 0xf4) {
+            length = 4;
+            code = first & 0x07;
+            if (first === 0xf0) low = 0x90;
+            if (first === 0xf4) high = 0x8f;
+        } else if (first >= 0x80) return { offset: i };
+        for (let k = 1; k < length; k++) {
+            const next = i + k < bytes.length ? Number(bytes[i + k]) : -1;
+            if (next < (k === 1 ? low : 0x80) || next > (k === 1 ? high : 0xbf))
+                return { offset: i };
+            code = (code << 6) | (next & 0x3f);
+        }
+        text += String.fromCodePoint(code);
+        i += length;
+    }
+    return { text };
+}
+
+/** The UTF-8 bytes of a string. */
+export function encodeUtf8(text: string): number[] {
+    const bytes: number[] = [];
+    for (const character of text) {
+        const code = character.codePointAt(0)!;
+        if (code < 0x80) bytes.push(code);
+        else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+        else if (code < 0x10000)
+            bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+        else
+            bytes.push(
+                0xf0 | (code >> 18),
+                0x80 | ((code >> 12) & 0x3f),
+                0x80 | ((code >> 6) & 0x3f),
+                0x80 | (code & 0x3f),
+            );
+    }
+    return bytes;
+}

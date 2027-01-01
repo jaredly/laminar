@@ -7,28 +7,22 @@ import {
 import { movesArgument } from '@/src/backend/lowering-frame.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
-import {
-    floatFunctions,
-    infixImports,
-    isHashCollectionNative,
-    requireImport,
-} from '@/src/runtime-imports.ts';
+import { floatFunctions, infixImports, requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { adapt } from './adapters.ts';
 import { cText } from './code.ts';
 import { isDirect } from './equality.ts';
-import { nativeName } from '@/src/definition-names.ts';
 import { leave, raisedHere } from './errors.ts';
 import { unsupported } from './layouts.ts';
 import { closureLens, runtimeLens } from './lenses.ts';
 import type { CLowering } from './module.ts';
-import { simpleNative } from './natives.ts';
+import { simpleNative, stringFromUtf8 } from './natives.ts';
 import { duplicate, shareValue } from './ownership.ts';
 import { cell, declare, fresh, value, type FunctionState, type Of } from './state.ts';
 import { read } from './storage.ts';
-import { takesEnvironment, wrapperFunction } from './wrappers.ts';
+import { hasOwnFunction, takesEnvironment, wrapperFunction } from './wrappers.ts';
 
 type CallInstruction = Of<'native' | 'invoke'>;
 
@@ -59,7 +53,7 @@ export function lowerCall(
     /** What ends each lens that the call was lent. */
     const finishes: ArgumentCompletion[] = [];
     const call =
-        native === 'dup' || native === 'size'
+        native === 'dup' || native === 'size' || native === 'stringFromUtf8'
             ? lensNative(f, i, native, finishes)
             : native === '[:pop:]'
               ? popElement(f, i, finishes, body)
@@ -111,11 +105,11 @@ function lowerFst(f: FunctionState, i: CallInstruction): void {
     });
 }
 
-/** `dup` and `size`, which read through their argument in place. */
+/** `dup`, `size` and `stringFromUtf8`, which read through their argument in place. */
 function lensNative(
     f: FunctionState,
     i: CallInstruction,
-    native: 'dup' | 'size',
+    native: 'dup' | 'size' | 'stringFromUtf8',
     finishes: ArgumentCompletion[],
 ): Call {
     const { low } = f;
@@ -124,10 +118,14 @@ function lensNative(
     const lens = f.lenses.get(i.args[0]!)!;
     finishes.push({ index: 0, finish: lens.finish });
     const contents = f.storage.get(lens.view);
-    if (native === 'size') {
+    if (native !== 'dup') {
         const vector = low.layouts.endpoint(f.outputLayouts.get(i.args[0]!)!, 'read');
-        const length = dot(read(low, contents, vector), 'length');
-        return { expr: cc`(int64_t)${length}`, pure: false, effect: false };
+        const source = read(low, contents, vector);
+        const expr =
+            native === 'size'
+                ? cc`(int64_t)${dot(source, 'length')}`
+                : stringFromUtf8(low, layout, source, vector);
+        return { expr, pure: false, effect: false };
     }
     const source = read(low, contents, layout);
     const copy = i.share ? shareValue : duplicate;
@@ -227,11 +225,7 @@ function callWith(
     // A hosted operation has a generated trampoline that reads
     // the current instance and calls the host table. It always
     // returns its ABI's `returns` shape.
-    if (
-        w?.kind === 'host' ||
-        (w?.kind === 'native' &&
-            (abi.error || isHashCollectionNative(nativeName(w.definition) ?? '')))
-    )
+    if (w?.kind === 'host' || (w?.kind === 'native' && (abi.error || hasOwnFunction(w.definition))))
         return calling(wrapperFunction(low, w.id), 'NULL');
     if (w?.kind === 'native') return nativeInPlace(low, w.definition, abi, i.out.layout, args);
     return unsupported('Disposer invocation');
