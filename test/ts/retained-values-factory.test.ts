@@ -421,6 +421,8 @@ describe('emission without an operations module', () => {
             "import { LaminarThrow, LaminarTrap } from './errors.js';",
             "import { OpenTable } from './open-table.js';",
             "import { hashStructural, type StructuralHashValue } from './structural-hash.js';",
+            "import { maxCollectionBytes } from './resource-limits.js';",
+            "import { decodeUtf8, encodeUtf8 } from './scalars.js';",
         ]);
     });
 
