@@ -3121,6 +3121,8 @@ describe('the examples in the documentation', () => {
         ['nominal-types-and-type-modules.md', '## `impl` blocks and associated items'],
         ['done/type-inference.md', '## `impl` blocks'],
         ['done/type-inference.md', '## Constants'],
+        ['language-guide.md', '### Keys, maps and sets'],
+        ['language-guide.md', '### `for` loops'],
     ] as const)
         it(`run: ${file}, ${heading}`, () => {
             for (const source of examples(file, heading)) {

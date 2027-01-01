@@ -1,6 +1,7 @@
 # Language feature × backend matrix
 
-Status as of **2026-12-30**, after [`for` loops](done/for-loops-plan.md) and
+Status as of **2026-12-31**, after [`for` loops](done/for-loops-plan.md),
+[map and set iteration](done/map-set-iteration.md) and
 [game-2d on direct Wasm in the web editor](done/game-2d-wasm-playground.md). This is a
 hand-maintained overview for comparing the backends at a glance. The detailed and authoritative
 sources remain:
@@ -46,7 +47,11 @@ explain the non-obvious cells.
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
 | Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
 | `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
-| `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Yes²⁶ |
+| `for` over a `Map` (values) or `Set` (keys), by slot walk | Yes²⁹ | No²⁹ | Yes²⁹ | Yes²⁹ | Yes²⁹ | Yes²⁹ |
+| Keyed `for k, x` over a vector, slice or list (index) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Keyed `for k, x` over a `Map` (key) | Yes | No²⁹ | Yes | Yes | Yes | Yes |
+| `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Partial³⁰ |
+| Keyed walkers (`walkKeyedShared`, `walkKeyedOwned`, `walkKeyed`, `walkKeyedMut`) | Yes | Partial²⁹ | Yes | Yes²⁶ | Yes | Partial³⁰ |
 | `impl` blocks, constants, receiver calls | Yes | Yes | Yes | Yes | Yes | Yes |
 | Compiler-supplied `Rng` module | Yes | Yes | Yes | Yes | Yes | Yes |
 | Source modules & imports | Yes | Yes³ | Yes | Yes | Yes | Yes³ |
@@ -162,6 +167,15 @@ explain the non-obvious cells.
 28. Each target's own math library computes `Float.sin` and `Float.cos`, so their last digits can
     differ. Every other member gives the same result on every backend, `Float.sqrt` included. See
     [builtin modules](builtin-modules.md).
+29. Table loops (over a `Map` or `Set`, and keyed loops over one) walk the table's slots in ascending
+    order, which is not insertion order, on the reference evaluator, C, Go, TypeScript (both the Node and
+    the browser builds, and the JavaScript flavour of `lowerTs`) and direct Wasm. Linear/JS has no `Map` or
+    `Set`, so it refuses them with a diagnostic, as it refuses any program that uses one (its keyed loop over
+    a vector works). Lean refuses table loops too. See [`for` loops](language-guide.md#keys-maps-and-sets).
+30. Direct Wasm goes out of bounds for a user-written walker that lends what `match ~b` focuses (such as
+    `match ~b { T.T(v) -> visit(~v, ~env, ~view) }`) when the loop body writes `v` and then reads it again.
+    A `List.walkKeyedMut` wrapped in a user type does the same. Loops over a `Map` or `Set` directly are
+    not affected. The failing sample is in `test/wasm/map-set.test.ts`, marked `test.failing`.
 
 ## Host boundary and platform profiles
 

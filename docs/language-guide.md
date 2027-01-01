@@ -830,7 +830,8 @@ sumAndDouble([:1, 2, 3:])
 
 `x` can be any pattern that always matches, as in `for (key, value) in entries` or `for _ in 0..3`.
 
-`Vector` and `List` take all four headers, and a [range](#ranges) the two without `~`. A lens loop also
+`Vector`, `List` and a [map](#keys-maps-and-sets) take all four headers, and a [range](#ranges) or a
+[set](#keys-maps-and-sets) the two without `~`. A lens loop also
 takes a slice of `mut` storage. Its bounds are checked once, before the loop:
 `for mut ~x in ~Vector.slice(0, count, ~xs)`. A loop over one of these is a real loop on every compiled
 target. It makes no function, and uses no stack for each element. A lens loop over a vector cannot throw
@@ -853,6 +854,53 @@ The body follows these rules:
 
 There is no `break`. A loop that stops early, follows a chain, or walks two sources in step is a
 recursive function.
+
+### Keys, maps and sets
+
+A header may bind a key before the element, as in `for i, x in xs` for the index of a vector or list,
+or `for name, score in scores` for the key of a map. The key is always a shared value, written as a
+bare pattern. Over a `~` source the element takes its lens, as in `for name, ~score in ~scores`; the
+plain `for name, score in ~scores` is a syntax error.
+
+```laminar
+fn weighted(xs: Vector(Int)): Int {
+    let mut sum = 0
+    for i, ~x in ~xs { sum = sum + i * x }
+    sum
+}
+{
+    let mut scores = Map.fromList([("Ada", 7), ("Lin", 8)])
+    let mut total = 0
+    for ~score in ~scores { total = total + score }
+    for name, mut ~score in ~scores { score = score + String.byteCount(dup(~name)) }
+    let mut seen = Set.empty()
+    for name, ~score in ~scores { Set.insert(~seen, dup(~name)) }
+    (weighted([:10, 20, 30:]), total, Map.getOr(~scores, "Ada", 0), Set.size(~seen))
+}
+```
+
+`Map` and `Set` are built-in sources, so their loops read the table in place and build no list:
+
+| Source | Element | Key |
+| --- | --- | --- |
+| `Vector(a)`, a slice, `List(a)` | `a` | the index, from 0 |
+| `Map(k, v)` | `v` | `k` |
+| `Set(k)` | `k` | none |
+| `Range` | the number | none |
+
+- `for x in m` and `for k, x in m` visit the values of a map; the key is the one `for k, x` binds.
+- Over a `Map`, every header is allowed, and a `mut ~x` writes the stored value in place. The key is
+  never written, so the table keeps each entry in its slot.
+- A `Set` has no write loop. Its elements are its keys, so `for mut ~x in ~s` is rejected and suggests
+  `for ~x in ~s`. A `Range` and a `Set` have no key: `for k, x` over either is rejected.
+- While a loop over a `Map` or `Set` runs, its source is borrowed, so the body cannot insert, remove or
+  clear it.
+- A `Map` or `Set` loop visits the table's slots in ascending order. That is the order of `Map.keys`,
+  `Map.entries` and `Set.toList`. It is not insertion order, and it can change after an insertion, a
+  removal or growth, so it should not drive program logic.
+
+A keyed `for` is a statement, so where a comma already separates things it needs braces around it: in a
+`let`, in an argument list, or as a `match` arm body. Write `let y = { for k, ~x in ~m { ... } }`.
 
 ### Ranges
 
@@ -957,6 +1005,11 @@ A loop has the errors, needs and effects of its body and of the walker, so `step
   (`--target js`) takes stack for each element, and some walks overflow at about 8,000.
 - A walker with a signature writes `mut ()` as its result and as that of `visit`.
 
+A header with a key has a walker that takes the key too: `walkKeyedShared`, `walkKeyedOwned`,
+`walkKeyed` and `walkKeyedMut`, each with the key ahead of the element in `visit`, as
+`visit(k, ~x, ~env, ~view)`. A type writes the ones it supports, with whatever its key is. They are not
+derived from the plain four, and the plain four are not derived from them.
+
 ### Loops in generic functions
 
 A function without a signature may loop over a parameter of unknown type. It then takes any type with the
@@ -992,6 +1045,8 @@ Such a function does not take everything that a loop can name:
   the walker.
 - `for mut x` does not take a `Vector` or `List` of linear elements.
 - `for mut ~x` does not take a slice.
+- A written clause for a lens loop names the element type. `(mut ~Int, mut ~env, ~view)` fits, and
+  `(mut ~a, mut ~env, ~view)` with a type variable does not.
 
 ## Lists and vectors
 
@@ -1419,7 +1474,8 @@ also supplies `Comparable(k)`, `Copyable(k)` and `Droppable(k)` evidence.
 The table hashes keys deterministically, probes forward through collisions, and shifts
 remaining entries back on deletion. The returned lists use table-slot order. That
 order can change after insertion, removal or growth and should not drive program logic.
-Convert collections to lists to iterate over them. Collections cannot be interpolated,
+Iterate over a map or set with a [`for` loop](#keys-maps-and-sets), which builds no list; the
+`keys`, `values`, `entries` and `toList` members are for when a list is wanted. Collections cannot be interpolated,
 transferred across a host boundary, or described with `derive schema`.
 
 See the [collection example](../examples/map-set.lm) for Set algebra and a function

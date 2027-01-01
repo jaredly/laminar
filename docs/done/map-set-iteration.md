@@ -1,7 +1,7 @@
 # Plan: keyed `for` loops, and loops over Map and Set
 
-Status: proposed, 2026-12-31. Task: [Map and Set iteration](../tasks/map-set-iteration.md). Builds on
-the [`for` loops plan](../done/for-loops-plan.md) and the [Map and Set plan](../done/map-and-set.md).
+Status: complete, 2026-12-31. Task: [Map and Set iteration](../tasks/map-set-iteration.md). Builds on
+the [`for` loops plan](for-loops-plan.md) and the [Map and Set plan](map-and-set.md).
 
 ## Goal
 
@@ -235,7 +235,7 @@ needs no copy. A write to a slot always stores a new box, which keeps its pass f
 marked as failing on Wasm: a user walker that lends what `match ~b` focuses goes out of bounds when
 the body writes it and reads it again, with or without a table.
 
-### Phase 11: Documentation and use (simple)
+### Phase 11: Documentation and use (simple) — done
 
 - Language guide (`for` loops, walkers and maps, with the tables above and the order caveat),
   cheatsheet, `builtin-docs.ts`, backend feature matrix.
@@ -243,6 +243,20 @@ the body writes it and reads it again, with or without a table.
   copy a list first.
 - Run `test/docs-links.test.ts` and the documentation examples test, mark this plan complete, move it
   to `docs/done/`, and close the task.
+
+As built: the guide has a `### Keys, maps and sets` section (keyed headers, the source table, the
+order caveat, the braces a keyed `for` needs), a keyed-walker paragraph and a generic-clause note. The
+cheatsheet's loop and map lines say the same. `builtin-docs.ts` needed no change: its walker
+descriptions already come from `keyedWalkers`. The feature matrix has table-loop and keyed rows, and
+footnotes 29 (where each backend stands) and 30 (the Wasm user-walker bug, marked `test.failing`).
+
+The Set algebra now uses loops: `union` inserts both sets' keys, and `intersection` and `difference`
+walk the first set. `selectAll` is gone, and `insertAll` is kept for `fromList`. The library is not
+filtered per definition. Linear/JS refuses every program that uses a `Map` or `Set`, for example
+`Set.isEmpty` and `Map.size`, before and after this change, so the loops add no refusal there. Lean
+refuses them too. `examples/map-set.lm` builds its registered set with a loop over the map, and prints
+the same result as before. The documentation examples test in `test/impl.test.ts` runs the new
+`### Keys, maps and sets` section and the `for` loops section.
 
 ## Not in this plan
 
