@@ -1618,35 +1618,6 @@ impl Schema {
         }
     }
 
-    fn pow2(exponent: Int): Float {
-        if exponent == 0 { 1.0 } else if exponent > 0 {
-            2.0 * pow2(exponent - 1)
-        } else {
-            0.5 * pow2(exponent + 1)
-        }
-    }
-
-    // Rebuild the exact binary64 from its bits. The mantissa plus its implicit bit is at most
-    // 2^53 - 1, so it is exact as an Int; multiplying by a power of two only adjusts the
-    // exponent. Signed zero is produced as -1.0 * 0.0, not by subtracting zero from zero.
-    fn floatFromBits(bits: U64): Float {
-        let sign = bitShiftRight(bits, 63) == U64.fromInteger(1)
-        let exponent = Int.fromInteger(bitAnd(bitShiftRight(bits, 52), U64.fromInteger(2047)))
-        let mantissa = Int.fromInteger(bitAnd(bits, U64.fromInteger(4503599627370495)))
-        let magnitude = if exponent == 0 {
-            Float.fromInt(mantissa) * pow2(0 - 1074)
-        } else {
-            Float.fromInt(mantissa + 4503599627370496) * pow2(exponent - 1075)
-        }
-        if sign {
-            if exponent == 0 && mantissa == 0 { 0.0 * (0.0 - 1.0) } else {
-                0.0 - magnitude
-            }
-        } else {
-            magnitude
-        }
-    }
-
     fn parseBool(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match byteAt(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
@@ -1701,7 +1672,7 @@ impl Schema {
                 if exponent == 2047 {
                     Parse.ParseErr(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.finiteFloat}"))
                 } else {
-                    Parse.ParseOk(Input.IFloat(floatFromBits(bits)), at + 8)
+                    Parse.ParseOk(Input.IFloat(Float.fromBits(bits)), at + 8)
                 }
             }
         }
@@ -2124,68 +2095,18 @@ impl Schema {
         value < 0.0 || 1.0 / value < 0.0
     }
 
-    // A finite binary64 as eight little-endian bytes. There is no bit cast, so the value is taken
-    // apart arithmetically: scaling by a power of two is exact, the exponent is found by
-    // normalizing into [1, 2), and the significand (below 2^53) is read into an Int with
-    // \`Float.floor\`. The size pass has already refused non-finite values.
+    // A finite binary64 as eight little-endian bytes of its IEEE-754 bit pattern. The size pass has
+    // already refused non-finite values, so no NaN reaches here: \`Float.toBits\` canonicalizes NaN,
+    // which would otherwise change the bytes. Signed zero keeps its sign bit.
     fn putFloat(value: Float, at: Int, mut ~out: mut ~Vector(U8)): Int {
-        let negative = negativeFloat(value)
-        let magnitude = if value < 0.0 { 0.0 - value } else { value }
-        if magnitude == 0.0 { putFloatBits(0, 0, negative, at, ~out) } else {
-            normalizeFloat(magnitude, 0, negative, at, ~out)
+        putU64Bytes(Float.toBits(value), 0, at, ~out)
+    }
+
+    fn putU64Bytes(bits: U64, index: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
+        if index == 8 { at } else {
+            let byte = Int.fromInteger(bitAnd(bitShiftRight(bits, index * 8), U64.fromInteger(255)))
+            putU64Bytes(bits, index + 1, putByte(byte, at, ~out), ~out)
         }
-    }
-
-    fn normalizeFloat(
-        m: Float,
-        e: Int,
-        negative: Bool,
-        at: Int,
-        mut ~out: mut ~Vector(U8),
-    ): Int {
-        if m >= 2.0 { normalizeFloat(m / 2.0, e + 1, negative, at, ~out) } else if m < 1.0 {
-            normalizeFloat(m * 2.0, e - 1, negative, at, ~out)
-        } else if e < 0 - 1022 {
-            // Subnormal: exponent field 0, significand = value * 2^1074 (m * 2^(e + 1074)).
-            putFloatBits(0, wholeFloat(scaleFloat(m, e + 1074)), negative, at, ~out)
-        } else {
-            putFloatBits(e + 1023, wholeFloat((m - 1.0) * 4503599627370496.0), negative, at, ~out)
-        }
-    }
-
-    fn scaleFloat(m: Float, power: Int): Float {
-        if power == 0 { m } else { scaleFloat(m * 2.0, power - 1) }
-    }
-
-    // The integer value of a non-negative whole Float below 2^53 (the conversion is exact there,
-    // so the checked failure cannot happen).
-    fn wholeFloat(m: Float): Int {
-        try {
-            Float.floor(m)
-        } catch {
-            _ -> 0
-        }
-    }
-
-    fn putFloatBits(
-        exponent: Int,
-        significand: Int,
-        negative: Bool,
-        at: Int,
-        mut ~out: mut ~Vector(U8),
-    ): Int {
-        let b0 = putByte((significand % 256), at, ~out)
-        let b1 = putByte(((significand / 256) % 256), b0, ~out)
-        let b2 = putByte(((significand / 65536) % 256), b1, ~out)
-        let b3 = putByte(((significand / 16777216) % 256), b2, ~out)
-        let b4 = putByte(((significand / 4294967296) % 256), b3, ~out)
-        let b5 = putByte(((significand / 1099511627776) % 256), b4, ~out)
-        let b6 = putByte(
-            ((significand / 281474976710656) % 16) + (exponent % 16) * 16,
-            b5,
-            ~out,
-        )
-        putByte((exponent / 16) + (if negative { 128 } else { 0 }), b6, ~out)
     }
 
     fn decodeString(found: Lookup(Input), path: List(String)): Result(String, List(ValidationError)) {

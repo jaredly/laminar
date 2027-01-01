@@ -146,7 +146,7 @@ subnormal boundary (`4.9e-324`, `2.4703282292062327e-324` and `…328e-324`), th
 patterns whose `String(x)` must parse back to the same bits. Run the schema JSON tests
 (`bun test ./test/schema-json.test.ts`).
 
-### 4. Use the bit natives in the schema codec (simple)
+### 4. Use the bit natives in the schema codec (simple) — done
 
 In `schema-library.ts`, replace `floatFromBits` and `pow2` with `Float.fromBits`, and `putFloat`,
 `normalizeFloat`, `scaleFloat` and `wholeFloat` with `Float.toBits` and byte extraction. Encoded
