@@ -1,7 +1,7 @@
 # Prepare third-party Go modules without hand-running `go mod vendor`
 
-Status: done. `laminar deps <app.lm> [--target go]` downloads and vendors with idempotent offline freshness checks; assembly stays offline and its missing-vendor diagnostic names the exact command. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 17); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+Status: done. `laminar deps <app.lm> [--target go]` downloads and vendors with idempotent offline freshness checks; assembly stays offline and its missing-vendor diagnostic names the exact command. From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(item 17); listed in the [standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
@@ -14,11 +14,11 @@ bun run laminar build examples/platforms/go-chat/apps/chat.lm --target go --type
 ```
 
 The assembly policy is deliberately offline and reproducible: `inspectGoModule` in
-[`src/boundary/assemble/inputs.ts`](../../src/boundary/assemble/inputs.ts) rejects a module with
+[`src/boundary/assemble/inputs.ts`](../../../src/boundary/assemble/inputs.ts) rejects a module with
 external `require`s but no `vendor/modules.txt` (`assembly/go-vendor-required`), and the Go
 assembly environment forces `GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off`,
 `CGO_ENABLED=0` and empty `GOFLAGS` (see
-[`docs/host-bindings-assembly.md`](../host-bindings-assembly.md)). Vendored contents are
+[`docs/host-bindings-assembly.md`](../../host-bindings-assembly.md)). Vendored contents are
 fingerprinted build inputs. The go-chat integration test works around the missing step with an
 ad-hoc `go mod vendor` call in `beforeAll`.
 
@@ -41,7 +41,7 @@ assembly itself offline, deterministic and fingerprint-driven.
   default offline path.
 - **Generated package during vendoring.** `go mod vendor` scans imports in the package tree; the
   generated `laminar_generated/bindings` package may not exist yet on a fresh checkout (see the
-  comment in [`test/platforms/go-chat.test.ts`](../../test/platforms/go-chat.test.ts)). Decide
+  comment in [`test/platforms/go-chat.test.ts`](../../../test/platforms/go-chat.test.ts)). Decide
   how preparation makes the scan see those imports without leaving tool-generated files behind
   that would be mistaken for authored input.
 - **Environment and toolchain.** Reuse the Go toolchain probe/resolver and security checks

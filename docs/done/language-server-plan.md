@@ -3,7 +3,7 @@
 The language server is proposed. The first release targets Zed and Vim with a shared local stdio
 server backed by the TypeScript compiler frontend. Update the existing Zed extension to launch
 the server and document a Vim LSP client configuration that uses the same command. Browser integration
-is tracked in the [playground editor follow-up](../tasks/playground-language-server.md).
+is tracked in the [playground editor follow-up](tasks/playground-language-server.md).
 
 ## Recommendation
 
@@ -306,6 +306,6 @@ Benchmark representative small examples, a large real file, a generated file wit
 - **First release** covers diagnostics across an application's modules, navigation within one file, and a shared stdio launch command for Zed and Vim.
 - **Service** is shared across clients and reuses compiler parser recovery, highlighting and the existing Zed scaffold.
 - **Decisions during implementation** include the supported Vim client, the release runtime and package after launch testing, and fine-grained caching after benchmarks.
-- **Follow-ups** include the [playground editor](../tasks/playground-language-server.md), cross-file semantic rename, general parser holes, a comment-preserving production formatter, and debugger support.
+- **Follow-ups** include the [playground editor](tasks/playground-language-server.md), cross-file semantic rename, general parser holes, a comment-preserving production formatter, and debugger support.
 
 The main implementation risk is losing source identity through transformations or retaining mutable inference state. Make exact ranges, provenance, and snapshot ownership the first milestone so every later IDE feature rests on the same reliable facts.

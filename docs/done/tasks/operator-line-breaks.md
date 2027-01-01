@@ -1,14 +1,14 @@
 # Line breaks around binary operators
 
-Status: done. binary expressions continue across line breaks next to operators in the strict parser, tree-sitter scanner and formatter; blank lines/comments do not end a continuation, and a line-leading `-`/`not` remains a statement. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+Status: done. binary expressions continue across line breaks next to operators in the strict parser, tree-sitter scanner and formatter; blank lines/comments do not end a continuation, and a line-leading `-`/`not` remains a statement. From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
 (item 9); listed as follow-up work at the end of the
-[standard-library plan](../done/standard-library-from-go-chat.md).
+[standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
 A binary expression cannot break across lines, either after an operator or before one. In a block,
 a newline is a statement separator, so `nameChars` in
-[`chat.lm`](../../examples/platforms/go-chat/apps/chat.lm) has to hold the whole character test on
+[`chat.lm`](../../../examples/platforms/go-chat/apps/chat.lm) has to hold the whole character test on
 one long line:
 
 ```laminar
@@ -25,7 +25,7 @@ a ||
     b
 ```
 
-The source grammar in [`laminar.cst`](../../src/frontend/laminar.cst) gives newline higher
+The source grammar in [`laminar.cst`](../../../src/frontend/laminar.cst) gives newline higher
 precedence than space in the `statement` layout (`@layout statement = "\n" < " " < ":"`), and the
 `infix_expression` / `logical_expression` rules require space gaps around an operator. The same gap
 rules are regenerated into the parser, the tree-sitter grammar and the language-service view.
@@ -60,11 +60,11 @@ block.
 
 ## Scope
 
-- Grammar in [`src/frontend/laminar.cst`](../../src/frontend/laminar.cst) plus the generated
+- Grammar in [`src/frontend/laminar.cst`](../../../src/frontend/laminar.cst) plus the generated
   `laminar-parser.ts` and `laminar-syntax.ts` (`bun run laminar-parser`).
 - Tree-sitter grammar regeneration (`bun run tree-sitter`) and the editor/syntax-error messages.
 - Checker: only syntax-level; type checking should see the same infix tree as before.
-- Formatter in [`src/language-service/format.ts`](../../src/language-service/format.ts).
+- Formatter in [`src/language-service/format.ts`](../../../src/language-service/format.ts).
 - Guide and cheatsheet examples, plus parser and formatter tests.
 
 ## Done when

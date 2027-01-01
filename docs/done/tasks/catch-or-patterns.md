@@ -1,13 +1,13 @@
 # Or-patterns in match and catch arms
 
 Status: done. A `match` or `catch` arm takes several patterns, as in `A(x) | B(x) -> body`, on every target; see
-[the guide](../language-guide.md#several-patterns-in-one-arm). From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 9); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+[the guide](../../language-guide.md#several-patterns-in-one-arm). From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(item 9); listed in the [standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
 A checked error union has to be handled one case at a time. `Driver.start` in
-[`Driver.lm`](../../examples/platforms/go-chat/platform/Driver.lm) treats `Constraint` and
+[`Driver.lm`](../../../examples/platforms/go-chat/platform/Driver.lm) treats `Constraint` and
 `Failed` identically, but spells out both arms:
 
 ```laminar
@@ -50,12 +50,12 @@ arm pattern grammar).
 - **Lowering.** Avoid parsing-time duplication of the arm body where possible; give the
   frontend/IR an or-pattern that dispatches several cases to one body. If desugaring to duplicate
   arms is simpler, check that side effects, hygiene and the
-  [tail-call pass](../../src/backend/imperative/tail-calls.ts) still behave once per execution
+  [tail-call pass](../../../src/backend/imperative/tail-calls.ts) still behave once per execution
   and that code size is acceptable.
 
 ## Scope
 
-- Parser/syntax node in [`src/frontend/laminar.cst`](../../src/frontend/laminar.cst) and generated
+- Parser/syntax node in [`src/frontend/laminar.cst`](../../../src/frontend/laminar.cst) and generated
   parser; tree-sitter/editor grammar and error messages.
 - Pattern checker and inferencer (`src/frontend/infer.ts`, `src/frontend/infer/*`): bindings,
   modes, exhaustiveness/reachability, `catch` thrown-case checking.
@@ -72,4 +72,4 @@ arm pattern grammar).
   every backend that runs match tests.
 - Existing `try`/`catch` behaviour, including `...rest` and short `try`, is unchanged.
 
-[Implementation plan](../done/catch-or-patterns-plan.md)
+[Implementation plan](../catch-or-patterns-plan.md)

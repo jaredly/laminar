@@ -107,4 +107,4 @@ natural next step, but it would also stop `a` and `b` being used after `p` ends.
 4. Tree-sitter and guide support for list lenses. (simple)
 
 Seen on the way, and not caused by this: replacing a tail in real storage does not build on Go. See
-[the task](../tasks/go-boxed-payload-write.md).
+[the task](../done/tasks/go-boxed-payload-write.md).

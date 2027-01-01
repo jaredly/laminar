@@ -1,7 +1,7 @@
 # Free entry results and hosted-call arguments on C
 
 Status: done (2026-12-25). Bug. Found while revisiting the
-[declarative UI note](../spikes/declarative-ui.md#c-leaks-on-every-entry-and-on-hosted-calls), 2026-12-25, against
+[declarative UI note](../../spikes/declarative-ui.md#c-leaks-on-every-entry-and-on-hosted-calls), 2026-12-25, against
 `b588775`.
 
 ## Problem
@@ -67,6 +67,6 @@ the success path, and was not run under a sanitizer.
 
 ## Not included
 
-Avoiding the copies themselves. That is [values and functions across C, Go and Wasm](../done/tasks/native-boundary-lending.md), and
+Avoiding the copies themselves. That is [values and functions across C, Go and Wasm](native-boundary-lending.md), and
 the cheaper string and arena fixes are in the
-[note](../spikes/declarative-ui.md#work-that-could-be-skipped).
+[note](../../spikes/declarative-ui.md#work-that-could-be-skipped).

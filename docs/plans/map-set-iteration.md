@@ -1,6 +1,6 @@
 # Plan: keyed `for` loops, and loops over Map and Set
 
-Status: proposed, 2026-12-31. Task: [Map and Set iteration](../tasks/map-set-iteration.md). Builds on
+Status: proposed, 2026-12-31. Task: [Map and Set iteration](../done/tasks/map-set-iteration.md). Builds on
 the [`for` loops plan](../done/for-loops-plan.md) and the [Map and Set plan](../done/map-and-set.md).
 
 ## Goal

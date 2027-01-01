@@ -1,7 +1,7 @@
 # Plan: ordering and comparators
 
 Status: proposed. Written 2026-12-31 for the
-[ordering and comparators task](../tasks/ordering-and-comparators.md).
+[ordering and comparators task](../done/tasks/ordering-and-comparators.md).
 
 ## Goal
 

@@ -1,7 +1,7 @@
 I think we need to get serious about async.
 Currently there's like some half-implemented async stuff that differs by backend; generators for javascript, green threads for go, nothing yet for c.
 
-I want us to be conceptually similar to our exception handling (see docs/tasks/try-syntax.md) where the default experience is 'imperative style', and there's special syntax for dealing with the value.
+I want us to be conceptually similar to our exception handling (see docs/done/tasks/try-syntax.md) where the default experience is 'imperative style', and there's special syntax for dealing with the value.
 I think we want a builtin effect for `!Async`.
 
 I also want to have a solid story for generators.
@@ -39,4 +39,4 @@ I'm thinking Generator would probably be linear?
 
 I'm not sure about whether InputType or MessageType would be mut or shared. Maybe we'd just have two kinds? Like `Generator` and `OwnedGenerator` or something. Because we don't have mut/shared polymorphism, and I'm pretty sure I don't want that complexity.
 
-Plan: [`docs/done/async-plan.md`](../done/async-plan.md). Generators follow in [their own task](generators.md).
+Plan: [`docs/done/async-plan.md`](../async-plan.md). Generators follow in [their own task](../../tasks/generators.md).

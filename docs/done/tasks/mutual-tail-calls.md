@@ -1,12 +1,12 @@
 # Mutual tail calls become loops
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 12); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+Status: open. From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(item 12); listed in the [standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
 The shared tail-call pass in
-[`src/backend/imperative/tail-calls.ts`](../../src/backend/imperative/tail-calls.ts) (used by C and
+[`src/backend/imperative/tail-calls.ts`](../../../src/backend/imperative/tail-calls.ts) (used by C and
 Go, with target dialects in `src/backends/*/tail-calls.ts`) only turns a function's call **to
 itself** into a loop. Neither Go nor C at `-O0` otherwise removes a tail call.
 
@@ -67,7 +67,7 @@ run.
 - Generalize or add a pass over the finished target statement trees; update the C and Go dialects
   (and IR-dispatch if tests need a way to target Go only).
 - Lowering/optimization ordering: run after cleanup is placed, as self-tail-call lowering does.
-- Tests in [`test/tail-calls.test.ts`](../../test/tail-calls.test.ts) and any Go-specific
+- Tests in [`test/tail-calls.test.ts`](../../../test/tail-calls.test.ts) and any Go-specific
   runtime/stack tests; verify reference-evaluator parity where feasible.
 - Update compiler notes and the guide's explanation of tail calls if the guarantee changes.
 
@@ -85,4 +85,4 @@ run.
 
 ## Plan
 
-[Lower mutual tail calls to loops in Go](../plans/mutual-tail-calls-plan.md).
+[Lower mutual tail calls to loops in Go](../../plans/mutual-tail-calls-plan.md).

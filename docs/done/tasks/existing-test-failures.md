@@ -18,7 +18,7 @@
 - **8.** Evaluation was quadratic in the depth of a value: each step walked the whole value again, and keeping it copied
   the path to each part. Both are now linear, and the chain of 15,000 takes about 0.1 s instead of 4 s.
 
-Recorded 2026-12-23 while finishing [simpler pure mode](../done/simpler-pure-mode-plan.md). There are 25
+Recorded 2026-12-23 while finishing [simpler pure mode](../simpler-pure-mode-plan.md). There are 25
 failing tests. Unless a section says otherwise, each one also failed on `main` at `a5e9260f`, before that
 work merged. Most are stale expectations; sections 1 and 2 are bugs in the product.
 

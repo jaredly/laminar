@@ -28,7 +28,7 @@ On C, Go and Wasm a host can only exchange copies of data:
 - **A function** is `boundary/function-field`, or `boundary/unresolved-parameter` for some callback parameters.
 
 So a host that holds a program's state copies it in and out of every entry. On C, an entry that returns its
-1,000-row argument unchanged takes 69 µs, or about 38 µs without the [leak](../../tasks/c-boundary-leaks.md). An in-place
+1,000-row argument unchanged takes 69 µs, or about 38 µs without the [leak](c-boundary-leaks.md). An in-place
 update of a list that size takes under 3 µs. `step :: (mut ~State, Input)` in `game-2d` is written to update in place,
 but its driver copies the state several times around it. A native UI could not hold its event handlers at all.
 
@@ -85,7 +85,7 @@ trusting the host. Revise it before implementing:
 
 ## Suggested order
 
-1. Fix the [leaks](../../tasks/c-boundary-leaks.md). Handles make an instance live longer, which makes them worse.
+1. Fix the [leaks](c-boundary-leaks.md). Handles make an instance live longer, which makes them worse.
 2. Write a plan for part 1 on C, using `game-2d` as the example. Go can follow.
 3. Revise the function plan on top of it.
 

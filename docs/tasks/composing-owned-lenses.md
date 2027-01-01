@@ -3,7 +3,7 @@
 Status: proposed, 2026-12-25. Answers the "Lenses in data" open question in
 [owned lenses](../done/owned-lenses.md#open-questions): don't store lenses in data. Build one larger
 lens over the smaller ones, as `~(a, b)` already does for borrowed lenses. Not a blocker for
-[async syntax](async-syntax.md).
+[async syntax](../done/tasks/async-syntax.md).
 
 ## Motivation
 

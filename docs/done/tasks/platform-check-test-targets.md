@@ -1,7 +1,7 @@
 # Check and test explicit platform applications without a forced C target
 
-Status: done. single-adapter platforms infer their adapter for `check`/`test` (and run/build/emit); multi-adapter `check` covers every profile, `test` defaults to the reference evaluator, and run/build/emit require `--target`; explicit `test --target` and `reference` are honoured in-process. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(items 13 and 14); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+Status: done. single-adapter platforms infer their adapter for `check`/`test` (and run/build/emit); multi-adapter `check` covers every profile, `test` defaults to the reference evaluator, and run/build/emit require `--target`; explicit `test --target` and `reference` are honoured in-process. From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(items 13 and 14); listed in the [standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
@@ -16,7 +16,7 @@ usage error [platform/unsupported-adapter]: Platform local:go-chat has no adapte
 ```
 
 `laminar test examples/platforms/go-chat/apps/chat.lm --target go` fails the same way:
-`runPlatformCommand` in [`cli/laminar.ts`](../../cli/laminar.ts) forces
+`runPlatformCommand` in [`cli/laminar.ts`](../../../cli/laminar.ts) forces
 `target = args.command === 'test' && !bundled ? 'native' : args.target` for explicit platforms.
 So not even a pure `test` block such as a `Command` schema round trip can run.
 
@@ -46,11 +46,11 @@ declares:
 
 ## Scope
 
-- CLI target defaults and platform command flow in [`cli/laminar.ts`](../../cli/laminar.ts),
-  [`src/platform-target.ts`](../../src/platform-target.ts) and
-  [`src/platform-project.ts`](../../src/platform-project.ts).
+- CLI target defaults and platform command flow in [`cli/laminar.ts`](../../../cli/laminar.ts),
+  [`src/platform-target.ts`](../../../src/platform-target.ts) and
+  [`src/platform-project.ts`](../../../src/platform-project.ts).
 - Reference test path (`runTestsSplit`/`selectTestsSplit` and `runPlatformCommand`'s test
-  branch) and compiled test path ([`src/compiled-test-runner.ts`](../../src/compiled-test-runner.ts))
+  branch) and compiled test path ([`src/compiled-test-runner.ts`](../../../src/compiled-test-runner.ts))
   if compiled platform tests are included.
 - Usage/help text, `platform/unsupported-adapter` and `platform/unsupported-target` messages.
 - Tests for single-adapter and multi-adapter platforms, `--target` honoured, clear errors for an
