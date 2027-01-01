@@ -111,52 +111,10 @@ select {
 .source-actions button {
     padding: 3px 9px;
 }
-.source-editor-frame {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-}
-.source-editor-gutter {
-    flex-shrink: 0;
-    overflow: hidden;
-    padding: 6px 6px 6px 8px;
-    border-right: 1px solid #1f2a3a;
-    background: #0e1621;
-    color: #5b6d84;
-    text-align: right;
-    user-select: none;
-    font:
-        13px/1.75 ui-monospace,
-        SFMono-Regular,
-        Menlo,
-        Consolas,
-        monospace;
-    font-variant-numeric: tabular-nums;
-}
-.source-editor-gutter-lines {
-    white-space: pre;
-    will-change: transform;
-}
 .source-editor {
     flex: 1;
+    min-height: 0;
     min-width: 0;
-    overflow: auto !important;
-    padding: 6px 8px;
-    outline: none;
-    tab-size: 4;
-    /* CodeJar sets pre-wrap inline; keep lines unwrapped so the gutter stays aligned. */
-    white-space: pre !important;
-    overflow-wrap: normal !important;
-    font:
-        13px/1.75 ui-monospace,
-        SFMono-Regular,
-        Menlo,
-        Consolas,
-        monospace;
-    caret-color: #a5e5c8;
-}
-.source-editor:focus-visible {
-    box-shadow: inset 2px 0 #83cfb1;
 }
 /* Lexical colors. Identifiers keep the text color. */
 .syntax-keyword {

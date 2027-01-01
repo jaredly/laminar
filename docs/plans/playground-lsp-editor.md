@@ -190,7 +190,7 @@ Parity findings:
 - The browser side runs in process over a `MessageChannel`, not in the built worker bundle. The
   built bundle is covered by `test/web-language-server.test.ts`.
 
-### Phase 4: CodeMirror editor with no language features (complex)
+### Phase 4: CodeMirror editor with no language features (complex) — complete
 
 Files: `web/SourceEditor.tsx` (rewritten), new `web/editor/` (theme, highlighting), `web/App.tsx`,
 `web/editor.css`, `package.json`.
@@ -215,6 +215,37 @@ Files: `web/SourceEditor.tsx` (rewritten), new `web/editor/` (theme, highlightin
 Tests: new `test/web-editor.test.ts` for the pure parts (decoration ranges, external value sync on
 `EditorState`). Check the rest by hand with `bun run web`: typing, undo and redo, IME input, the
 narrow-screen layout, jump links from the Types pane, Mod-Enter.
+
+**Done.** `test/web-editor.test.ts` passes (17 of 17) and `bun run typecheck` passes; no other test
+files were run. Checked by hand in the built-in browser against a production build
+(`vite build web`, then `vite preview`): typing, bracket closing and indentation, undo and redo,
+Autoformat as one undo step, Mod-Enter, Types jump links in the wide and narrow layouts, and fresh
+history on another example. Not checked: IME input, Tab and Escape, touch input, Firefox and
+Safari.
+
+**`bun run web` is broken, as it is on `main`:** the dev server does not tree-shake, and the checker
+worker fails loading `node:fs`, reached through `web/platform-emit.ts`,
+`src/backends/c/boundary.ts` and `android-config.ts`. Production builds work. Fix it, or hand check
+with a build, in later phases.
+
+Deviations and notes for later phases:
+
+- `web/editor/setup.ts` exports `createEditorState(doc, { onRun, extra })`, the one place that
+  lists the extensions. `SourceEditor` replaces the state when `documentKey` changes, so anything
+  per document (Phase 5's `client.plugin(uri)`) goes in the `extra` that `createState` passes.
+- `web/editor/highlighting.ts` has `SourceHighlights` and the `setHighlights` effect. An answer
+  about text other than the current document is ignored; older names are mapped through edits.
+- `web/editor/sync.ts` has the `external` annotation, which marks transactions applying the page's
+  text (they are not reported to `onChange`), and `ValueSync`, which keeps a late render of an older
+  report from overwriting newer typing.
+- `onRun` receives the editor's text, which can be ahead of React's `code`.
+- Beyond the plan's list of extensions: `closeBrackets` and an indent-after-open-bracket service,
+  which CodeJar did, and `Mod-Shift-z`, which `historyKeymap` leaves unbound on Windows.
+  `indentWithTab` indents the whole line when the caret is inside it, where CodeJar inserted spaces
+  at the caret.
+- There is no `@codemirror/search`. The editor only renders visible lines, so the browser's own
+  find misses the others.
+- The theme (`web/editor/theme.ts`) has no tooltip, lint or completion styles yet (Phase 5).
 
 ### Phase 5: language client features (complex)
 

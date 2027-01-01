@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
 import { ReplPane, ReplStatus } from './ReplPane.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
+import { normalizeLineEndings } from './editor/sync.ts';
 import { Tabs } from './Tabs.tsx';
 import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
@@ -30,7 +31,8 @@ function missingRunner(backend: Backend) {
     return `The ${name} backend has no in-browser runner. Choose Reference, TypeScript or Direct Wasm to use the REPL.`;
 }
 
-const baseSource = (base: string) => (base === NEW_KEY ? '' : (samples[base]?.source ?? ''));
+const baseSource = (base: string) =>
+    base === NEW_KEY ? '' : normalizeLineEndings(samples[base]?.source ?? '');
 const basePath = (base: string) => (base === NEW_KEY ? NEW_PATH : samples[base].path);
 const validBase = (base: string | undefined): base is string =>
     base !== undefined && (base === NEW_KEY || base in samples);
@@ -40,7 +42,8 @@ function initialEditor() {
     const saved = readScratchpad();
     const queried = readQueryBase();
     const base = validBase(queried) ? queried : validBase(saved?.base) ? saved.base : 'hello';
-    return { base, code: saved?.base === base ? saved.code : baseSource(base) };
+    const code = saved?.base === base ? normalizeLineEndings(saved.code) : baseSource(base);
+    return { base, code };
 }
 
 export function App() {
@@ -109,13 +112,14 @@ export function App() {
     }, [repl.state.output, showPlatform]);
     // Compile-only platform applications check and compile, but only registered hosts run.
     const hostMessage = repl.state.hostMessage;
-    const run = () => {
+    // The editor passes its own text, which can be ahead of `code`.
+    const run = (source = code) => {
         if (busy || engine === undefined || hostMessage !== undefined) return;
         if (narrow && screen === 'screen-editor') {
             chooseScreen('screen-repl');
             followOutput.current = true;
         }
-        void repl.runDocument(code, { engine });
+        void repl.runDocument(source, { engine });
     };
     const { highlights, ...inspection } = useInspection(code, backend, pure, path, sample);
     const editor = React.useRef<SourceEditorHandle>(null);
@@ -142,7 +146,7 @@ export function App() {
                         <button
                             type="button"
                             className="primary"
-                            onClick={run}
+                            onClick={() => run()}
                             disabled={busy || engine === undefined || hostMessage !== undefined}
                         >
                             Run
@@ -156,21 +160,6 @@ export function App() {
                     hidden={narrow && screen !== 'screen-editor'}
                     className="panel source-panel"
                     aria-label="Source editor"
-                    onKeyDownCapture={(event) => {
-                        if (
-                            (event.metaKey || event.ctrlKey) &&
-                            event.key === 'Enter' &&
-                            !event.nativeEvent.isComposing &&
-                            event.keyCode !== 229 &&
-                            event.target instanceof Element &&
-                            event.target.closest('.source-editor')
-                        ) {
-                            // Intercept before CodeJar can handle Enter as a newline.
-                            event.preventDefault();
-                            event.stopPropagation();
-                            run();
-                        }
-                    }}
                 >
                     <div className="panel-toolbar">
                         <h2>
@@ -227,6 +216,8 @@ export function App() {
                         ref={editor}
                         value={code}
                         onChange={setCode}
+                        onRun={run}
+                        documentKey={sample}
                         highlights={highlights}
                     />
                     <footer className="panel-footer">
@@ -267,7 +258,7 @@ export function App() {
                             <button
                                 type="button"
                                 className="primary"
-                                onClick={run}
+                                onClick={() => run()}
                                 disabled={busy || engine === undefined || hostMessage !== undefined}
                                 title={
                                     disabledReason ??
