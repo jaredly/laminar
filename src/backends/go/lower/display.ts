@@ -28,7 +28,21 @@ export function display(low: GoLowering, id: string, expr: Expr, nested = false)
     return go`${helper}(${expr})`;
 }
 
+/**
+ * A Float as text, by the code that the program records for `kind` (see
+ * `ConcreteProgram.floatDisplay`). That code captures nothing and takes no task, so neither is given.
+ */
+export function floatText(low: GoLowering, kind: 'display' | 'literal', value: Expr): Expr {
+    const id = low.layouts.program.floatDisplay?.[kind];
+    if (id === undefined) throw Error(`A Float is shown without its \`${kind}\` function`);
+    const none = (): Expr => {
+        throw Error('A Float display function takes no environment or task');
+    };
+    return low.code.callCode(id, none, none, [value]);
+}
+
 function stringPart(low: GoLowering, kind: string, value: Expr): Expr {
+    if (kind === 'f64') return floatText(low, 'display', value);
     const { activeLocals } = low.code;
     goPartUses(kind).forEach(low.names.use);
     const text = goPart(kind, String(value));

@@ -117,7 +117,7 @@ it('does not treat field labels as variable references', () => {
 it('keeps references supplied by external expression formatters', () => {
     const l = new GoLocals();
     const x = l.reference('x');
-    const formatted = l.derive(`formatNumber(${x})`, x);
+    const formatted = l.derive(`format(${x})`, x);
     const body: Statement[] = [
         { head: 'if flag', body: [l.declaration(x, 'float64', '1.0')] },
         l.template`print(${formatted})`,

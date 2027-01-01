@@ -1,10 +1,14 @@
 import { importNode } from '../reachable.ts';
 import type { GoFunction } from '../syntax.ts';
 
-/** The functions that print the results of a test program. */
-export const printNumber: GoFunction = {
+/**
+ * The function that prints a result of a test program. A finite Float is printed by `display`, the
+ * program's recorded function (see `ConcreteProgram.floatDisplay`); NaN, the infinities and -0 keep
+ * their object spellings.
+ */
+export const printNumber = (display: string): GoFunction => ({
     signature: 'func printNumber(x float64)',
-    uses: [importNode('fmt'), importNode('math'), importNode('strconv')],
+    uses: [importNode('fmt'), importNode('math'), display],
     body: [
         {
             head: 'if math.IsNaN(x)',
@@ -24,10 +28,10 @@ export const printNumber: GoFunction = {
         },
         {
             head: 'else',
-            body: ["fmt.Print(strconv.FormatFloat(x, 'g', -1, 64))"],
+            body: [`fmt.Print(${display}(x))`],
         },
     ],
-};
+});
 
 export const printInt: GoFunction = {
     signature: 'func printInt(x int64)',

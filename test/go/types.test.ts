@@ -40,16 +40,16 @@ it('does not retain helpers named only in string literals', () => {
     const code = compile('"printNumber formatNumber math strconv"').code;
     expect(code).toContain('func printString');
     expect(code).not.toContain('func printNumber');
-    expect(code).not.toContain('func formatNumber');
+    expect(code).not.toMatch(/func \w*_display_u40_display\(/);
     expect(code).not.toContain('"math"');
 });
 it('registers string helpers for reachable Float interpolation and prunes unused ones', () => {
     const float = compile('fn text(x: Float): String { "${x}" }\ntext(1.5)').code;
-    expect(float).toContain('func formatNumber(x float64) string');
+    expect(float).toMatch(/func \w*_display_u40_display\(value float64\) string/);
     expect(float).not.toContain('func quoteDisplay');
     const int = compile('fn text(x: Int): String { "${x}" }\ntext(3)').code;
-    expect(int).not.toContain('formatNumber');
-    expect(compile('(1, true)').code).not.toContain('formatNumber');
+    expect(int).not.toMatch(/_display_u40_display\(/);
+    expect(compile('(1, true)').code).not.toMatch(/_display_u40_display\(/);
 });
 it('keeps names stable when unrelated types and ABI declarations are added', () => {
     const a = compile('fn id(mut x) x\nid((1, true))').concrete();

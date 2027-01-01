@@ -33,7 +33,7 @@ it('emits the string runtime only for programs that reach a string layout', () =
     const c = emitC(compile('(1, true)'));
     expect(c).not.toContain('#include <string.h>');
     expect(c).not.toContain('laminar_string');
-    expect(emitGo(compile('(1, true)', goTarget('test')))).not.toContain('formatNumber');
+    expect(emitGo(compile('(1, true)', goTarget('test')))).not.toMatch(/_display_u40_display/);
 });
 
 it('encodes literal bytes exactly', () => {

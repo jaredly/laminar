@@ -151,8 +151,8 @@ describe('boundary source preview with only virtual compiler inputs', () => {
         const result = checked.validate();
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
         const generated = emitGoBoundarySource(result.value, { optimization: { optimize: false } });
-        expect(generated.program).toContain('formatNumber(');
-        expect(generated.program).toContain('formatNumber = func(x float64) string');
+        expect(generated.program).toMatch(/_display_u40_display\(/);
+        expect(generated.program).toMatch(/_display_u40_display = func\(value float64\) string/);
     });
 });
 
