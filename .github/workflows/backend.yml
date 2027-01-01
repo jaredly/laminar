@@ -175,7 +175,7 @@ jobs:
       fail-fast: false
       matrix:
         backend: ${{ fromJSON(needs.plan.outputs.execution) }}
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -219,7 +219,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_BUILD_CACHE_DIR: ${{ runner.temp }}/laminar-backend-cache
           LAMINAR_BUILD_CACHE_STATS: '1'
-        run: bun run test:${{ matrix.backend }} --skip-dedicated --shard=${{ matrix.shard }}/8 --timings=test/ci-timings.json
+        run: bun run test:${{ matrix.backend }} --skip-dedicated --shard=${{ matrix.shard }}/10 --timings=test/ci-timings.json
       - name: Save successful backend artifacts
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
         uses: actions/cache/save@v4
