@@ -20,15 +20,18 @@ const json = (value: unknown): string =>
 export function printOptimizedProgram(input: OptimizedProgram): string {
     if (verifyIR) verifyOptimizedProgram(input);
     const index = factsOf(input);
+    // Looked up for every value printed, so not a search of the block list.
+    const blockOrdinals = new Map<unknown, number>(index.blocks.map((block, i) => [block, i]));
+    const ordinalOfBlock = (block: unknown) => blockOrdinals.get(block) ?? -1;
     const completion = (value: InstructionFacts['completion']) =>
         typeof value === 'string'
             ? value
-            : value.map((c) => ({ kind: c.kind, block: index.blocks.indexOf(c.body) }));
+            : value.map((c) => ({ kind: c.kind, block: ordinalOfBlock(c.body) }));
     const detail = (value: unknown): string =>
         json(
             JSON.parse(
                 JSON.stringify(value, (_key, node) => {
-                    const block = index.blocks.indexOf(node);
+                    const block = ordinalOfBlock(node);
                     return block < 0 ? node : { block };
                 }),
             ),
@@ -55,7 +58,7 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
             ? ` focus=${detail(
                   fact.focus.map(({ arm, ...f }) => ({
                       ...f,
-                      arm: index.blocks.indexOf(arm.body),
+                      arm: ordinalOfBlock(arm.body),
                   })),
               )}`
             : '';
@@ -67,7 +70,7 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
     const ordinals = new Map(index.instructions.map((fact, i) => [fact.instruction, i]));
     const storage = index.storage.map(
         ({ root, releaseTerminalMoves, ...places }) =>
-            `  block ${index.blocks.indexOf(root)}: ${json({
+            `  block ${ordinalOfBlock(root)}: ${json({
                 ...places,
                 releaseTerminalMoves: releaseTerminalMoves.map((move) => ordinals.get(move)),
             })}`,
@@ -80,25 +83,23 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
         '}',
         'completions {',
         ...index.completions.map(
-            ({ root, ...summary }) => `  block ${index.blocks.indexOf(root)}: ${detail(summary)}`,
+            ({ root, ...summary }) => `  block ${ordinalOfBlock(root)}: ${detail(summary)}`,
         ),
         '}',
         'uses {',
-        ...index.uses.map(
-            ({ root, values }) => `  block ${index.blocks.indexOf(root)}: ${json(values)}`,
-        ),
+        ...index.uses.map(({ root, values }) => `  block ${ordinalOfBlock(root)}: ${json(values)}`),
         '}',
         'checked-errors {',
         ...index.checked.edges.map(
             ({ instruction, handler, cleanup, ...edge }) =>
-                `  ${ordinals.get(instruction)}: ${detail({ ...edge, handler: handler ? index.blocks.indexOf(handler) : undefined, cleanup: cleanup.map(({ step, ...permission }) => ({ ...permission, step })) })}`,
+                `  ${ordinals.get(instruction)}: ${detail({ ...edge, handler: handler ? ordinalOfBlock(handler) : undefined, cleanup: cleanup.map(({ step, ...permission }) => ({ ...permission, step })) })}`,
         ),
         ...index.checked.handlers.map(
             ({ instruction, ...handler }) =>
                 `  handler ${ordinals.get(instruction)}: ${detail(handler)}`,
         ),
         ...index.checked.summaries.map(
-            ({ root, possible }) => `  block ${index.blocks.indexOf(root)}: ${json(possible)}`,
+            ({ root, possible }) => `  block ${ordinalOfBlock(root)}: ${json(possible)}`,
         ),
         '}',
         'storage {',
