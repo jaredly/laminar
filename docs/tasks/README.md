@@ -77,7 +77,7 @@ It splits into six tasks:
 ## Text, ordering, and collection follow-ups
 
 Beyond the [Map and Set plan](../done/map-and-set.md) and
-[growable vectors plan](../plans/growable-vectors.md):
+[growable vectors plan](../done/growable-vectors.md):
 
 - [String builders and a Bytes type](../done/tasks/string-builder-and-bytes.md) (done): efficient mutable string
   building and UTF-8 byte sequences; independent foundation for parsers, codecs and protocols.

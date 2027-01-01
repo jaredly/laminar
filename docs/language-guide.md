@@ -839,7 +839,7 @@ sumAndDouble([:1, 2, 3:])
 
 `Vector` and `List` take all four headers, and a [range](#ranges) the two without `~`. A lens loop also
 takes a slice of `mut` storage. Its bounds are checked once, before the loop:
-`for mut ~x in ~Vector.slice(0, count, ~xs)`. A loop over one of these is a real loop on every compiled
+`for mut ~x in ~Vector.slice(~xs, 0, count)`. A loop over one of these is a real loop on every compiled
 target. It makes no function, and uses no stack for each element. A lens loop over a vector cannot throw
 `IndexOutOfBounds`, as `~xs[i]` can.
 
@@ -1060,13 +1060,34 @@ try {
 ```
 
 Use `Vector.array(length, initializer)` for repeated initialization; the initializer must be
-copyable. Other builtin members are `Vector.swapElements(i, j, ~v)` and
-`Vector.slice(start, end, ~v)`. A slice is a fixed lens: its elements can be updated but its whole
+copyable. Other builtin members are `Vector.swapElements(~v, i, j)` and
+`Vector.slice(~v, start, end)`. A slice is a fixed lens: its elements can be updated but its whole
 vector cannot be replaced. `Vector.slice`, `fst` and `Vector.swapElements` take a writable lens, so
 code that only has a read-only one (`~A`) projects a field or an element, or destructures a pair,
 instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. Bind a vector you will update with `let mut`; a
 shared vector can be read through `~v[i]` or `dup(~v[i])`, but `v[i] := value` needs `mut` storage.
 `Vector.slice` and `Vector.swapElements` take `mut ~v`.
+
+A vector can change length. Each member below takes the vector first, so it reads as a method
+call on a `mut` binding or a `mut ~` lens:
+
+| Member | Result | Errors | Cost |
+| --- | --- | --- | --- |
+| `v.push(x)` | `()` | none | amortized O(1) |
+| `v.pop()` | `Option(a)` | none | O(1) |
+| `v.unshift(x)` | `()` | none | O(n) |
+| `v.shift()` | `Option(a)` | none | O(n) |
+| `v.insert(i, x)` | `()` | `IndexOutOfBounds` | O(n) |
+| `v.remove(i)` | `a` | `IndexOutOfBounds` | O(n) |
+| `v.append(other)` | `()` | none | O(length of `other`) |
+| `v.truncate(length)` | `()` | none | O(elements dropped) |
+| `v.clear()` | `()` | none | O(n) |
+
+`insert` accepts `i` equal to the size. `append` consumes `other`. `truncate` to a length that is
+not shorter does nothing, and a negative length counts as 0. `truncate` and `clear` drop elements,
+so they do not take linear elements. A vector cannot be resized while an element, a slice or a loop
+holds it, and a slice cannot be resized. Capacity is not observable. See
+[`examples/vector-stack-queue.lm`](../examples/vector-stack-queue.lm).
 
 ## Records
 
@@ -1241,9 +1262,12 @@ Counter.zero().add(3).value()
 ```
 
 When a receiver already has a known nominal type, `receiver.member(args)` calls
-`Type.member(receiver, args)`. There is no automatic borrowing on a known type: a
-lens-first member needs an explicit qualified call, such as `Vector.size(~v)`, rather than
-`v.size()`.
+`Type.member(receiver, args)`. If the member takes a borrowed lens first (`~T` or `mut ~T`),
+the dot call lends the receiver: `v.size()` means `Vector.size(~v)`, and `x.grow(2)` lends
+`mut ~x` when the member takes `mut ~`. The receiver must be a variable, field path or index
+place, such as `grid[i].push(x)`. A member that writes needs a `mut` binding or a `mut ~`
+lens; calling it on a shared value is `plain-lens`, and calling it on a temporary is
+`method-receiver`. An owned lens receiver (`own ~`) cannot be called as a method.
 `~receiver.member(...)` requests the call's returned lens, not a borrowed receiver.
 
 An unresolved or structural receiver may instead call a function stored in a record field.
@@ -1276,9 +1300,10 @@ A type that occurs only in the clause is determined by the member that is found,
 The receiver may be `mut`, as in `(mut a) => Int where [a.close : (mut a) => Int]`. The call then
 consumes it, so it may be linear. A method that only shares its receiver also fits such a clause.
 
-The receiver may also be a lens, `~a` or `mut ~a`. Here alone a dot call borrows: `x.grow(2)` below
-is given `~x`, because the clause says so. The receiver has to be a variable or a field of one, and
-one that the method writes must be `mut` or a `mut ~` lens:
+The receiver may also be a lens, `~a` or `mut ~a`. A dot call then borrows its receiver as it does
+for a known nominal type: `x.grow(2)` below is given a lens on `x`, because the clause says so. The
+receiver has to be a variable, field or index place, and one that the method writes must be `mut`
+or a `mut ~` lens:
 
 ```laminar
 twice :: (mut ~a) => mut () where [a.grow : (mut ~a, Int) => mut ()]
@@ -1489,7 +1514,7 @@ fn decoded(bytes: Vector(U8)): String {
 
 The result is `("hé", "not UTF-8 at byte 2")`. Decoding is strict: anything that is not well-formed UTF-8 is an
 error at the first byte of the first bad sequence, and nothing is replaced. A byte order mark is kept, as an ordinary
-character. To decode part of a buffer, pass a slice: `String.fromUtf8(~Vector.slice(start, end, ~bytes))`.
+character. To decode part of a buffer, pass a slice: `String.fromUtf8(~Vector.slice(~bytes, start, end))`.
 The costs and exact rules are in [builtin modules](builtin-modules.md#string-builders-and-utf-8-bytes), and there is a
 [runnable example](../examples/language/string-builder.lm).
 
@@ -1686,7 +1711,7 @@ The built-in labels are below. Each label has one payload type in every throws r
 | `InvalidCharCode(Int)` | `Char.fromCode` for a value that is not a Unicode scalar value |
 | `InvalidArrayLength(Int)` | `Vector.array` with a negative length, unless the length is a literal that is not negative |
 | `ResourceLimit(String)` | `Vector.array` with a length the backend cannot represent, raised before allocating |
-| `IndexOutOfBounds({index: Int, length: Int})` | `v[i]` and `Vector.swapElements` |
+| `IndexOutOfBounds({index: Int, length: Int})` | `v[i]`, `Vector.swapElements`, `Vector.insert` and `Vector.remove` |
 | `InvalidSlice({start: Int, end: Int, length: Int})` | `Vector.slice` |
 | `Panic(String)` | `panic`, which always raises it |
 | `AssertionFailed(String)` | `assert` and `assertEqual` |
@@ -2245,7 +2270,9 @@ are converted by a checked decimal-to-binary64 conversion; overflowing/non-finit
   `if condition { yes } else { no }`. Both branches need braces, `then` is not syntax, and
   `else`/`else if` may start on the next line after `}`.
 - **Relying on contextual constructors too early:** qualify the constructor or provide a signature.
-- **Calling a lens-first member as a method:** use `Vector.size(~v)`, not `v.size()`.
+- **Calling a lens-first method on a temporary or a shared value it writes:** bind the receiver to a
+  variable, field or index place (`method-receiver`), and declare a writing receiver `mut`
+  (`plain-lens`).
 - **Ignoring fallible restoration:** never leave borrowed storage empty across a throwing call.
 - **Losing a `mut` collection to a loop:** `for x in xs` reads `xs`, so a `mut xs` is consumed. Use
   `for ~x in ~xs`, or loop over `dup(~xs)`.

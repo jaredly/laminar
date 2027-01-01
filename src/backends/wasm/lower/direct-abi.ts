@@ -451,7 +451,7 @@ function scanCode(
                             name === 'fst'
                         )
                             return;
-                        if (name === 'swapElements' && index === 2) {
+                        if (name === 'swapElements' && index === 0) {
                             nestedWrites.add(prov.root);
                             return;
                         }

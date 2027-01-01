@@ -943,7 +943,7 @@ exports[`printed linear IR of programs that throw a slice and an element, held a
 fn run(i) {
     let v = [:1, 2, 3:]
     try {
-        let s = ~Vector.slice(0, 2, ~v)
+        let s = ~Vector.slice(~v, 0, 2)
         s[1] = 10
         s[i] = 20
         ()
@@ -958,7 +958,7 @@ fn run(i) =
     let t1 = [:push:](t, 1)
     let t2 = [:push:](t1, 2)
     let v = [:push:](t2, 3)
-    let t3 = match slice(0, 2, v) {
+    let t3 = match slice(v, 0, 2) {
         Ok(s, !back) -> match s[1] {
             Ok(t3, !back1) -> {
                 let s1 = back1(10)
@@ -1017,7 +1017,7 @@ exports[`printed linear IR of programs that throw a vector keeps its changes whe
 "
 fn grow(~v, i) {
     v[0] = 9
-    Vector.swapElements(0, i, ~v)
+    Vector.swapElements(~v, 0, i)
     v[1] = 8
     ()
 }
@@ -1033,7 +1033,7 @@ fn grow(v, i) =
     let v1 = back(9)
     drop t
     let (r, i1) = dup(i)
-    let (r1, v2) = try{--i1, =v5} swapElements(0, r, v1)
+    let (r1, v2) = try{--i1, =v5} swapElements(v1, 0, r)
     drop r1
     let (t1, !back1) = try{--i1, =v4} v2[1]
     let v3 = back1(8)

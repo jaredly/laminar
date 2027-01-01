@@ -9,8 +9,12 @@ impl Counter {
 test "receiver chain" {
     assertEqual(Counter.make(4).add(3).value(), Counter.value(Counter.add(Counter.make(4), 3)))
 }
+test "lens receiver" {
+    let mut v = [:1, 2:]
+    assertEqual(v.size(), Vector.size(~v))
+}
 rejects "unknown-member" { Counter.make(1).missing() }
-rejects "method-not-callable" { fn count(mut v: Vector(Int)) { v.size() } }
+rejects "method-receiver" { Vector.array(1, 0).size() }
 
 Console.print("${Counter.make(4).add(3).add(2).value()}")
 match "abc".charList() {

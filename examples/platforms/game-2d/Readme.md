@@ -215,12 +215,12 @@ keystore, so the APK installs directly with `adb install -r`. `artifact: "aab"` 
 `applicationId` and release signing keys. Release signing comes from environment variables or
 Gradle properties, never from a committed keystore:
 
-| Field | Environment | Gradle property |
-| --- | --- | --- |
-| Keystore path | `ANDROID_KEYSTORE` (or `ANDROID_KEYSTORE_PATH`) | `laminar.android.keystore` |
+| Field          | Environment                                              | Gradle property                    |
+| -------------- | -------------------------------------------------------- | ---------------------------------- |
+| Keystore path  | `ANDROID_KEYSTORE` (or `ANDROID_KEYSTORE_PATH`)          | `laminar.android.keystore`         |
 | Store password | `ANDROID_KEYSTORE_PASSWORD` (or `ANDROID_KEYSTORE_PASS`) | `laminar.android.keystorePassword` |
-| Key alias | `ANDROID_KEY_ALIAS` | `laminar.android.keyAlias` |
-| Key password | `ANDROID_KEY_PASSWORD` (or `ANDROID_KEY_PASS`) | `laminar.android.keyPassword` |
+| Key alias      | `ANDROID_KEY_ALIAS`                                      | `laminar.android.keyAlias`         |
+| Key password   | `ANDROID_KEY_PASSWORD` (or `ANDROID_KEY_PASS`)           | `laminar.android.keyPassword`      |
 
 Gradle properties are read from `$GRADLE_USER_HOME/gradle.properties` (or
 `~/.gradle/gradle.properties`), `ORG_GRADLE_PROJECT_*` environment variables, or the standard
@@ -371,9 +371,10 @@ the host without extra flags.
   **1** returns to the classic game. Build with `--optimize` when measuring; the debug overlay
   below shows frame times:
 
-  ```sh
-  LAMINAR_GAME2D_DEBUG=1 bun run laminar run examples/platforms/game-2d/apps/asteroids.lm --optimize
-  ```
+    ```sh
+    LAMINAR_GAME2D_DEBUG=1 bun run laminar run examples/platforms/game-2d/apps/asteroids.lm --optimize
+    ```
+
 - `apps/empty.lm`: minimal smoke app that ticks until `done` after three steps.
 
 ## Input
@@ -481,23 +482,23 @@ host init, usage or script error.
 
 ## Layout and tests
 
-| File | Role |
-| --- | --- |
-| `platform/platform.lm` | The contract: `State`, value requirements, `init`, `step`, `draw`, `done`. |
-| `platform/Draw.lm` | `Draw` effect, `Color`, six hosted operations, `textWidth` and pure color helpers. |
-| `platform/Input.lm` | The `Input` record, `TouchMode`, `Touch`, list predicates and touch lookups. |
-| `platform/Driver.lm` | `Config`, and `start` and `step`, which draw a frame and say whether it is the last. |
-| `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep`, the by-value `platformPlayStart`/`platformPlayFrame` wrappers, and `platformPlayBrowser`. |
-| `platform/platform.json` | Inventory, entries, `linkImports`, and three adapters: `c-native` (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`), `c-android` (ABI 3, executable, repeatable, `androidLibraries: ["sdl2"]`) and `wasm-direct-browser` (repeatable, by-value entries, `maxMemoryPages: 1024`). |
-| `platform/host/browser/` | Web editor host, canvas rendering, keyboard/mouse/virtual-key input, touch pointer tracking, and the Direct Wasm frame driver. |
-| `platform/host/common/` | Shared C host core: draw operations and skip rules, input state, touch modes, virtual keys, headless draw logging and formatting. |
-| `platform/host/c/main.c` | Desktop SDL2 shell (window, events, desktop frame loop, FPS overlay) and headless scripted mode. |
-| `platform/host/android/main.c` | Android SDL2 shell (`SDL_main`/`libmain.so`, fullscreen letterboxed presentation, SDL lifecycle/input events, virtual key bar). |
-| `apps/pong.lm`, `apps/pong.android.json` | The example game and its Android package metadata. |
-| `apps/asteroids.lm`, `apps/asteroids/`, `apps/asteroids.android.json` | The touch-native example game and its Android package metadata. |
-| `apps/empty.lm` | Minimal smoke app (uses the Android development defaults). |
-| `test/platforms/game-2d.test.ts` | Contract diagnostics and headless execution corpus (plus shared-core touch/virtual-key cases). |
-| `test/platforms/c-android-*.test.ts` | Android profile/recipe/assembly/package tests; real-toolchain cases skip visibly when Android tools are absent. |
+| File                                                                  | Role                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform/platform.lm`                                                | The contract: `State`, value requirements, `init`, `step`, `draw`, `done`.                                                                                                                                                                                                            |
+| `platform/Draw.lm`                                                    | `Draw` effect, `Color`, six hosted operations, `textWidth` and pure color helpers.                                                                                                                                                                                                    |
+| `platform/Input.lm`                                                   | The `Input` record, `TouchMode`, `Touch`, list predicates and touch lookups.                                                                                                                                                                                                          |
+| `platform/Driver.lm`                                                  | `Config`, and `start` and `step`, which draw a frame and say whether it is the last.                                                                                                                                                                                                  |
+| `platform/entry.lm`                                                   | `platformConfig`, `platformStart`, `platformStep`, the by-value `platformPlayStart`/`platformPlayFrame` wrappers, and `platformPlayBrowser`.                                                                                                                                          |
+| `platform/platform.json`                                              | Inventory, entries, `linkImports`, and three adapters: `c-native` (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`), `c-android` (ABI 3, executable, repeatable, `androidLibraries: ["sdl2"]`) and `wasm-direct-browser` (repeatable, by-value entries, `maxMemoryPages: 1024`). |
+| `platform/host/browser/`                                              | Web editor host, canvas rendering, keyboard/mouse/virtual-key input, touch pointer tracking, and the Direct Wasm frame driver.                                                                                                                                                        |
+| `platform/host/common/`                                               | Shared C host core: draw operations and skip rules, input state, touch modes, virtual keys, headless draw logging and formatting.                                                                                                                                                     |
+| `platform/host/c/main.c`                                              | Desktop SDL2 shell (window, events, desktop frame loop, FPS overlay) and headless scripted mode.                                                                                                                                                                                      |
+| `platform/host/android/main.c`                                        | Android SDL2 shell (`SDL_main`/`libmain.so`, fullscreen letterboxed presentation, SDL lifecycle/input events, virtual key bar).                                                                                                                                                       |
+| `apps/pong.lm`, `apps/pong.android.json`                              | The example game and its Android package metadata.                                                                                                                                                                                                                                    |
+| `apps/asteroids.lm`, `apps/asteroids/`, `apps/asteroids.android.json` | The touch-native example game and its Android package metadata.                                                                                                                                                                                                                       |
+| `apps/empty.lm`                                                       | Minimal smoke app (uses the Android development defaults).                                                                                                                                                                                                                            |
+| `test/platforms/game-2d.test.ts`                                      | Contract diagnostics and headless execution corpus (plus shared-core touch/virtual-key cases).                                                                                                                                                                                        |
+| `test/platforms/c-android-*.test.ts`                                  | Android profile/recipe/assembly/package tests; real-toolchain cases skip visibly when Android tools are absent.                                                                                                                                                                       |
 
 ```sh
 bun test ./test/platforms/game-2d.test.ts

@@ -8,7 +8,7 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 
 | Type | Members | Previous global names |
 | --- | --- | --- |
-| `Vector` | `array`, `size`, `swapElements`, `slice` | same member names |
+| `Vector` | `array`, `size`, `swapElements`, `slice`, `push`, `pop`, `unshift`, `shift`, `insert`, `remove`, `append`, `truncate`, `clear` | `array`, `size`, `swapElements`, `slice` |
 | `Map` | `empty`, `size`, `isEmpty`, `contains`, `get`, `getOr`, `insert`, `remove`, `clear`, `keys`, `values`, `entries`, `fromList` | none |
 | `Set` | `empty`, `size`, `isEmpty`, `contains`, `insert`, `remove`, `clear`, `toList`, `fromList`, `union`, `intersection`, `difference` | none |
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` | `charList` |
@@ -36,11 +36,12 @@ try {
 
 Argument order, lens positions, polymorphism, ownership, bounds, checked errors and target
 support follow the original native contracts. `Vector.size(~items)` explicitly borrows the
-vector; `Vector.slice(start, end, ~items)` returns a fixed lens. `Vector.slice`,
-`Vector.swapElements` and `fst` need a writable lens (`mut ~items`); `Vector.size` takes a read-only
-one. `Vector.array` requires a copyable initializer. `fromInteger` retains the generic `Integer` bound and
-truncation/sign-extension behavior; it does not add checked conversion. Float rounding still
-returns `Int` and may throw `IntConversion`. Character conversion checks Unicode scalar validity.
+vector, and a dot call `items.size()` borrows the same place; `Vector.slice(~items, start, end)`
+returns a fixed lens. `Vector.slice`, `Vector.swapElements` and `fst` need a writable lens
+(`mut ~items`); `Vector.size` takes a read-only one. `Vector.array` requires a copyable
+initializer. `fromInteger` retains the generic `Integer` bound and truncation/sign-extension
+behavior; it does not add checked conversion. Float rounding still returns `Int` and may throw
+`IntConversion`. Character conversion checks Unicode scalar validity.
 
 Members can be used as values: `let measure = Vector.size`. Each use of the top-level member
 instantiates its existing generic scheme. A stored local function value follows the usual
@@ -194,7 +195,7 @@ None of them throws a checked error.
   and truncated sequences give `Result.Err({offset})`, where `offset` is the index of the first byte of the first
   ill-formed sequence. Nothing is replaced. A byte order mark and NUL are ordinary characters, and are kept.
 - The decoded string never shares storage with the vector. To decode a part, pass a slice:
-  `String.fromUtf8(~Vector.slice(start, end, ~bytes))`. Its `offset` counts from the start of the slice.
+  `String.fromUtf8(~Vector.slice(~bytes, start, end))`. Its `offset` counts from the start of the slice.
 
 `text = "${text}${piece}"` in a loop copies the whole text on every pass. A builder does not. The difference is
 measured in [`bench/string-builder/`](../bench/string-builder/README.md).

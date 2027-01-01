@@ -89,6 +89,9 @@ export const linearNatives = [
     'size',
     'swapElements',
     'slice',
+    'vectorPush',
+    'vectorTakeLast',
+    'vectorMove',
 ] as const;
 export type LinearNative = (typeof linearNatives)[number];
 

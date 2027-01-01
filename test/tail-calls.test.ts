@@ -226,11 +226,11 @@ const calls: {
         name: 'it has a view to end afterwards',
         function: 'shrink',
         source: dual(`fn shrink(mut ~v) {
-    if Vector.size(~v) == 1 { dup(~v[0]) } else { shrink(~Vector.slice(1, Vector.size(~v), ~v)) }
+    if Vector.size(~v) == 1 { dup(~v[0]) } else { shrink(~Vector.slice(~v, 1, Vector.size(~v))) }
 }
 {
     let mut v = [:1, 2, 3, 4:]
-    shrink(~Vector.slice(0, Vector.size(~v), ~v))
+    shrink(~Vector.slice(~v, 0, Vector.size(~v)))
 }`),
         expected: 4,
     },
@@ -690,13 +690,13 @@ fn walk(mut ~s: mut ~Shape, i: Int) {
     text = "\${dup(~text)}\${dup(~v[0])}"
     v[0] = dup(~text)
     if Vector.size(~v) == 1 { 0 } else {
-        walk(~Vector.slice(1, Vector.size(~v), ~v), ~text)
+        walk(~Vector.slice(~v, 1, Vector.size(~v)), ~text)
     }
 }
 {
     let mut v = [:"a", "b", "c":]
     let mut text = ""
-    walk(~Vector.slice(0, 3, ~v), ~text)
+    walk(~Vector.slice(~v, 0, 3), ~text)
     (text, dup(~v[1]))
 }`,
             expected: ['abc', 'ab'],

@@ -44,9 +44,14 @@ const descriptions: Readonly<Record<string, string>> = {
     bitRotateRight: 'Rotates a word right by a count modulo its width.',
     // Qualified members.
     array: 'Builds a vector of the given length, each element a copy of the consumed value.',
-    size: 'Number of elements in the focused vector, which is restored unchanged.',
+    size: 'Number of elements in the focused vector, which is restored unchanged. A dot call like `items.size()` lends the vector for the call.',
     swapElements: 'Exchanges two elements of a vector focus by moving them.',
     slice: 'Focuses the elements in `[start, end)` of a vector without copying.',
+    vectorPush:
+        'Appends an element to the focused vector in place. A dot call like `items.push(x)` lends the vector for the call.',
+    vectorMove:
+        'Moves an element of the focused vector to another in-bounds index, shifting the elements between them.',
+    vectorTakeLast: 'Takes the last element out of the focused vector, which has to have one.',
     mapNew: 'Creates an empty map.',
     mapSize: 'Counts the entries in the map.',
     mapContains: 'Tests whether the map contains the key.',
@@ -170,6 +175,15 @@ const descriptions: Readonly<Record<string, string>> = {
             ];
         }),
     ),
+    'Vector.pop': 'Takes the last element out of the vector, if there is one.',
+    'Vector.unshift': 'Puts an element at the front of the vector, moving the others up. O(n).',
+    'Vector.shift': 'Takes the first element out of the vector, if there is one. O(n).',
+    'Vector.insert':
+        'Puts an element at an index up to the size; throws IndexOutOfBounds otherwise. O(n).',
+    'Vector.remove': 'Takes out the element at an index; throws IndexOutOfBounds. O(n).',
+    'Vector.append': 'Consumes another vector, moving its elements to the end of this one.',
+    'Vector.truncate': 'Keeps at most the first length elements, dropping the rest.',
+    'Vector.clear': 'Drops every element.',
     'List.map': 'Applies a pure callback to every element in order, returning owned results.',
     'List.filterMap': 'Keeps the payload of each `Some` result and skips `None`, in order.',
     'List.all':

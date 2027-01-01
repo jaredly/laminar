@@ -116,6 +116,8 @@ export type WasmLowering = {
     readonly constants: { reader: string; build: string; pool: string }[];
     /** Private inline element storage plans, selected per whole program before lowering. */
     storagePlans: Map<string, StoragePlan>;
+    /** Bytes reserved in static memory for `vectorMove`'s held element copy. */
+    moveScratchBytes: number;
     /** The private direct ABI of each concrete code, classified before lowering. */
     directPlans: Map<string, import('./direct-abi.ts').DirectCodePlan>;
 };
@@ -147,17 +149,22 @@ export const physicalField = (low: WasmLowering, id: string, index: number): Fie
     return field ?? unsupported(`Missing physical field ${index} of ${id}`);
 };
 
-/** The two-word physical header of a union, vector or string layout. */
+/** The first two physical header fields of a union, vector or string layout. */
 export const headerField = (low: WasmLowering, id: string, index: 0 | 1): FieldAccess =>
     physicalField(low, id, index);
 
-/** Allocates a two-word runtime header using the physical layout offsets. */
+/**
+ * Allocates a runtime header using the physical layout offsets. A vector header also has a
+ * capacity, which is its length: the data buffer of a new vector holds nothing more.
+ */
 export function headerRecord(low: WasmLowering, b: Builder, id: string, first: I, second: I): I {
     const physical = physicalLayout(low, id);
     if (physical.fields.length < 2) unsupported(`Layout ${id} has no two-word header`);
     const box = b.alloc(physical.size);
     b.emit(storeField(physical.fields[0]!, box, first));
     b.emit(storeField(physical.fields[1]!, box, second));
+    const capacity = physical.fields[2];
+    if (capacity) b.emit(storeField(capacity, box, second));
     return box;
 }
 
@@ -539,6 +546,7 @@ export function startModule(
         bridges: new Map(),
         constants: [],
         storagePlans: new Map(),
+        moveScratchBytes: 0,
         directPlans: new Map(),
     };
 }

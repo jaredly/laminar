@@ -1,0 +1,44 @@
+// A `Vector` used as a stack, then as a queue.
+
+// Take from the end: the last value in is the first one out. `pop` is O(1).
+fn drainStack(mut ~stack: mut ~Vector(Int)) {
+    match stack.pop() {
+        Option.None -> ()
+        Option.Some(value) -> {
+            Console.print("popped ${value}")
+            drainStack(~stack)
+        }
+    }
+}
+
+// Take from the front: the first value in is the first one out. `shift` is O(n).
+fn drainQueue(mut ~queue: mut ~Vector(Int)) {
+    match queue.shift() {
+        Option.None -> ()
+        Option.Some(value) -> {
+            Console.print("served ${value}")
+            if value < 10 {
+                queue.push(value * 10)
+            } else {
+                ()
+            }
+            drainQueue(~queue)
+        }
+    }
+}
+
+fn useStack() {
+    let mut stack = [::]
+    stack.push(1)
+    stack.push(2)
+    stack.push(3)
+    drainStack(~stack)
+}
+
+fn useQueue() {
+    let mut queue = [:1, 2, 3:]
+    drainQueue(~queue)
+}
+
+useStack()
+useQueue()

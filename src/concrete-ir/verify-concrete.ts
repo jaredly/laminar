@@ -369,7 +369,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             descriptor.definition === NATIVE_SLICE &&
             contract.result.kind === 'lens'
         ) {
-            const arg = contract.arguments[2];
+            const arg = contract.arguments[0];
             if (arg?.kind !== 'lens') return undefined;
             const parent = shapes.get(arg.shape)!;
             if (parent.kind !== 'thin') return fail('Invalid native slice argument');

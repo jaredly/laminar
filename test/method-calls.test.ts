@@ -14,6 +14,7 @@ import { captureUses } from '../src/frontend/captures.ts';
 import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
 import { resolveItem } from '../src/frontend/impls.ts';
 import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
+import { expectRun, selectedBackends } from './backend/backends.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { plain, con, type Scheme } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
@@ -278,12 +279,13 @@ impl Outer {
         );
     });
 
-    it('refuses zero-argument and lens-first members, showing the qualified form', () => {
+    it('refuses zero-argument and owned-lens members, and selects borrowed lens receivers', () => {
         const checker = loaded(`type Counter = Int
 impl Counter {
     fn zero() 0
     const constant = 1
     fn bump(mut ~c) { c := !c + 1 }
+    fn take(own ~c) { () }
 }`);
         expect(lookup(checker, 'Counter', 'zero')).toEqual({
             code: 'method-not-callable',
@@ -291,10 +293,16 @@ impl Counter {
                 '`Counter.zero` takes no arguments, so it cannot be called as a method; write `Counter.zero()`',
         });
         expect(lookup(checker, 'Counter', 'constant').code).toBe('method-not-callable');
-        expect(lookup(checker, 'Counter', 'bump').message).toContain(
-            'write `Counter.bump(~receiver, ...)`',
-        );
-        expect(lookup(checker, 'Vector', 'size').code).toBe('method-not-callable');
+        expect(lookup(checker, 'Counter', 'bump').found).toMatchObject({
+            qualified: 'Counter.bump',
+            lensReceiver: true,
+        });
+        expect(lookup(checker, 'Counter', 'take').code).toBe('method-not-callable');
+        expect(lookup(checker, 'Counter', 'take').message).toContain('takes an owned lens');
+        expect(lookup(checker, 'Vector', 'size').found).toMatchObject({
+            qualified: 'Vector.size',
+            lensReceiver: true,
+        });
     });
 
     it('does not select a private top-level helper of the same name', () => {
@@ -443,6 +451,20 @@ fn call(r: R) { (r.f)(1) }
 call(R.{ f: (fn (x) { x + 1 }) })`,
             ),
         ).toBe(2);
+        // A field named like a lens-receiver method is still a field call on a shared receiver.
+        expect(
+            run(`type R = {size: () ={![]}> Int}
+fn call(r: R) { r.size() }
+call(R.{size: fn () 7})`),
+        ).toBe(7);
+        expect(run('fn call(r) { r.size() }\ncall({size: fn () 7})')).toBe(7);
+        expect(
+            run(`type B = {n: Int}
+impl B { fn read(~b: ~B): Int { dup(~b.n) } }
+type R = {read: () ={![]}> Int}
+fn call(r: R) { r.read() }
+call(R.{read: fn () 7})`),
+        ).toBe(7);
     });
 
     it('carries throws, dependencies and callbacks through the ordinary call path', () => {
@@ -544,7 +566,7 @@ fn f(c: Counter) { c.zero() }`).code,
             only(`type Counter = Int
 impl Counter { fn bump(mut ~c) { c := !c + 1 } }
 fn f(c: Counter) { c.bump() }`).code,
-        ).toBe('method-not-callable');
+        ).toBe('plain-lens');
         expect(only('fn pair() { (1, 2) }\nfn f() { pair().m() }').code).toBe('method-receiver');
     });
 
@@ -595,6 +617,107 @@ fn f(t: T) { t.take(1) }`;
     fn f(t: T) { t.take(1) }
 }`);
         expect(rejection!.failure).toBeUndefined();
+    });
+});
+
+describe('dot calls that borrow a lens receiver', () => {
+    const box = `type Box = {n: Int}
+impl Box {
+    fn size(~b: ~Box): Int { dup(~b.n) }
+    fn bump(mut ~b: mut ~Box, by: Int): Int {
+        b.n = dup(~b.n) + by
+        dup(~b.n)
+    }
+    fn take(own ~b: own ~Box): Int { 1 }
+}`;
+    const run = (source: string) => executeTypedProgram(checkSource(source));
+
+    it('borrows shared and mutable receivers for a borrowed lens member', () => {
+        expect(run(`${box}\n{ let b = Box.{n: 3}\n b.size() }`)).toBe(3);
+        expect(run(`${box}\n{ let mut b = Box.{n: 3}\n b.bump(2)\n b.n }`)).toBe(5);
+        expect(
+            run(`${box}\nfn read(~b: ~Box): Int { b.size() }\n{ let b = Box.{n: 3}\n read(~b) }`),
+        ).toBe(3);
+        expect(run(`${box}\n{ let mut v = [:1, 2, 3:]\n (v.size(), v) }`)).toEqual([3, [1, 2, 3]]);
+    });
+
+    it('accepts field and index places, and refuses other receivers', () => {
+        expect(
+            run(`${box}
+type Holder = {box: Box}
+{ let mut h = Holder.{box: Box.{n: 3}}
+  h.box.bump(2)
+  h.box.n }`),
+        ).toBe(5);
+        expect(
+            run(`${box}
+try {
+    let mut items = Vector.array(2, Box.{n: 3})
+    items[1].bump(2)
+    items[1].size()
+} catch {
+    _ -> 0
+}`),
+        ).toBe(5);
+        expect(only(`${box}\nBox.{n: 3}.bump(1)`).code).toBe('method-receiver');
+        expect(only(`${box}\nBox.{n: 3}.size()`).code).toBe('method-receiver');
+        expect(only(`${box}\n{ let mut b = Box.{n: 3}\n b.take() }`).code).toBe(
+            'method-not-callable',
+        );
+    });
+
+    it('refuses writing through a shared binding or a read-only lens', () => {
+        expect(only(`${box}\n{ let b = Box.{n: 3}\n b.bump(1) }`).code).toBe('plain-lens');
+        expect(
+            only(
+                `${box}\nfn write(~b: ~Box): Int { b.bump(1) }\n{ let b = Box.{n: 3}\n write(~b) }`,
+            ).code,
+        ).toBe('lens-access-mismatch');
+        expect(
+            only(
+                `${box}\ntry { let items = Vector.array(1, Box.{n: 3})\n items[0].bump(1) } catch { _ -> () }`,
+            ).code,
+        ).toBe('plain-lens');
+    });
+
+    const lentArgument = `type Bag = {n: Int}
+impl Bag {
+    fn size(~b: ~Bag): Int { dup(~b.n) }
+    fn push(mut ~b: mut ~Bag, x: Int): Int {
+        b.n = dup(~b.n) + x
+        dup(~b.n)
+    }
+}
+{ let mut b = Bag.{n: 3}
+  b.push(b.size()) }`;
+    it('reads an argument before it lends the receiver', () => {
+        expect(run(lentArgument)).toBe(6);
+    });
+    for (const backend of new Set([
+        'reference',
+        'linear',
+        'ts',
+        'wasm',
+        ...selectedBackends(),
+    ] as const))
+        it(`runs the lent receiver argument read on ${backend}`, async () => {
+            await expectRun(backend, lentArgument, { expected: 6 });
+        }, 120_000);
+
+    it('treats v.size() as a harmless read in indexed assignment', () => {
+        expect(
+            run(`fn f(): Vector(Int) {
+    let mut v = [:1, 2:]
+    try {
+        v[0] := v.size()
+        ()
+    } catch {
+        _ -> ()
+    }
+    v
+}
+f()`),
+        ).toEqual([2, 2]);
     });
 });
 
@@ -912,17 +1035,16 @@ describe('builtin and prelude receivers', () => {
         ).toBeGreaterThan(0);
     });
 
-    it('keeps lens-first natives qualified', () => {
+    it('calls lens-first natives as methods', () => {
         expect(
             executeTypedProgram(
                 checkSource(
-                    'fn size(mut ~v) { Vector.size(~v) }\ntry { let mut v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
+                    'fn size(mut ~v) { Vector.size(~v) }\ntry { let mut v = [:1, 2, 3:]\n v.size() + size(~v) } catch { _ -> 0 }',
                 ),
             ),
-        ).toBe(3);
-        const found = only('fn f(v: Vector(Int)) { v.size() }');
-        expect(found.code).toBe('method-not-callable');
-        expect(found.message).toContain('write `Vector.size(~receiver, ...)`');
+        ).toBe(6);
+        expect(executeTypedProgram(checkSource('{ let v = [:1, 2:]\n v.size() }'))).toBe(2);
+        expect(only('fn f() { Vector.array(1, 0).size() }').code).toBe('method-receiver');
     });
 
     it('needs no loader for a builtin receiver', () => {

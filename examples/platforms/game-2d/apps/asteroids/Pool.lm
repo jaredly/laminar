@@ -26,7 +26,7 @@ impl Pool {
     }
 
     fn walkMut(mut ~pool: mut ~Pool(a), mut ~env, ~view, visit) {
-        for mut ~item in ~Vector.slice(0, pool.count, ~pool.items) { visit(~item, ~env, ~view) }
+        for mut ~item in ~Vector.slice(~pool.items, 0, pool.count) { visit(~item, ~env, ~view) }
     }
 
     // Keep the items for which `keep` returns true. `env` is what it may change besides the item.

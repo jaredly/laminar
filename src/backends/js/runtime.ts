@@ -163,7 +163,7 @@ export function createRuntime(host: JsHost = {}) {
                 return vector;
             });
         },
-        slice: (from, to, vector) => {
+        slice: (vector, from, to) => {
             const { items } = vector as Vector;
             const start = from as bigint,
                 end = to as bigint;
@@ -190,7 +190,7 @@ export function createRuntime(host: JsHost = {}) {
             });
         },
         size: (vector) => [BigInt((vector as Vector).items.length), vector],
-        swapElements: (first, second, vector) => {
+        swapElements: (vector, first, second) => {
             const { items } = vector as Vector;
             for (const index of [first, second] as bigint[])
                 if (outside(index, items.length))
@@ -222,6 +222,22 @@ export function createRuntime(host: JsHost = {}) {
         '[:push:]': (vector, value) => {
             (vector as Vector).items.push(value);
             return vector;
+        },
+        vectorPush: (vector, value) => {
+            (vector as Vector).items.push(value);
+            return [null, vector];
+        },
+        vectorTakeLast: (vector) => {
+            const { items } = vector as Vector;
+            return items.length ? [items.pop(), vector] : trap('No element to take');
+        },
+        vectorMove: (vector, from, to) => {
+            const { items } = vector as Vector;
+            if (outside(from as bigint, items.length) || outside(to as bigint, items.length))
+                return trap('Vector index out of bounds');
+            const [value] = items.splice(Number(from), 1);
+            items.splice(Number(to), 0, value);
+            return [null, vector];
         },
     };
     return {

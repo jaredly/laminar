@@ -469,10 +469,10 @@ describe('what a lens of a shared value may not do', () => {
             'fn ap(h, s: State) { h(~s) }\nfn f(s: State) { ap(step, s) }',
             'lens-access-mismatch',
         ],
-        ['be sliced', 'fn f(s: State) { Vector.size(~Vector.slice(0, 1, ~s.v)) }', 'plain-lens'],
+        ['be sliced', 'fn f(s: State) { Vector.size(~Vector.slice(~s.v, 0, 1)) }', 'plain-lens'],
         [
             'have its elements swapped',
-            'fn f(s: State) { Vector.swapElements(0, 1, ~s.v) }',
+            'fn f(s: State) { Vector.swapElements(~s.v, 0, 1) }',
             'plain-lens',
         ],
         ['assign to the value', 'fn f(s: State) { s.n := 2 }', 'plain-lens'],

@@ -31,7 +31,7 @@ export function vectorSlice(low: CLowering, id: string): string {
     );
 }
 
-/** `swapElements(i, j, ~v)`: moves two elements, writing through the shared buffer. */
+/** `swapElements(~v, i, j)`: moves two elements, writing through the shared buffer. */
 export function swapElements(low: CLowering, id: string, result: string): string {
     const { element } = low.layouts;
     const { type } = low.names;
@@ -93,6 +93,46 @@ export function vectorPush(low: CLowering, id: string): string {
                 'value.elements[value.length++] = item;',
                 'return value;',
             ),
+    );
+}
+
+/** `vectorMove(~v, from, to)`: takes the element at `from` to `to`, shifting those between. */
+export function vectorMove(low: CLowering, id: string): string {
+    const { element } = low.layouts;
+    const { type } = low.names;
+    const { cc } = low.code;
+    return low.registry.vectorHelper(
+        'move',
+        id,
+        () => type(id),
+        () => cText`${type(id)} value, int64_t from, int64_t to`,
+        (body) => {
+            // `memmove` is declared by <string.h>, which only programs with strings include.
+            const header = '#include <string.h>';
+            if (!low.registry.declarations.some((d) => typeof d === 'string' && d === header))
+                low.registry.declarations.push(header);
+            body.push(
+                {
+                    head: 'if (from < 0 || (uint64_t)from >= value.length || to < 0 || (uint64_t)to >= value.length)',
+                    body: ['abort();'],
+                },
+                cc`${type(element(id))} held = value.elements[(size_t)from];`,
+                {
+                    head: 'if (from < to)',
+                    body: [
+                        'memmove(&value.elements[(size_t)from], &value.elements[(size_t)from + 1], (size_t)(to - from) * sizeof held);',
+                    ],
+                },
+                {
+                    head: 'else if (from > to)',
+                    body: [
+                        'memmove(&value.elements[(size_t)to + 1], &value.elements[(size_t)to], (size_t)(from - to) * sizeof held);',
+                    ],
+                },
+                'value.elements[(size_t)to] = held;',
+                'return value;',
+            );
+        },
     );
 }
 

@@ -25,9 +25,9 @@ export const lensDescriptor = {
 /** Allocator header bytes before a boxed pointer: union marker at -8, disposer slot at -4. */
 export const wasmHeaderBytes = 8;
 
-/** Two-word runtime box headers. */
+/** Runtime box headers. */
 export const unionBox = { tag: 0, payload: 4, size: 8 } as const;
-export const vectorBox = { data: 0, length: 4, size: 8 } as const;
+export const vectorBox = { data: 0, length: 4, capacity: 8, size: 12 } as const;
 export const stringBox = { bytes: 0, length: 4, size: 8 } as const;
 /** A `StringBuilder`: a buffer with room for `capacity` bytes, of which `length` are its text. */
 export const builderBox = { data: 0, length: 4, capacity: 8, size: 16 } as const;
@@ -114,8 +114,8 @@ export type WasmLayout = {
  * A record stores each fixed scalar field inline at natural alignment. Reference fields (strings,
  * vectors, records, unions, closures, units, code table indices and pointers) remain four-byte
  * references. Record bodies are rounded to eight bytes. Union boxes keep [tag, payload reference];
- * vector and string headers keep [pointer, count]; lens descriptors keep their six words. Scalar
- * values themselves are eight-byte boxes.
+ * string headers keep [pointer, count]; vector headers keep [data, length, capacity]; lens
+ * descriptors keep their six words. Scalar values themselves are eight-byte boxes.
  */
 export function wasmLayout(layout: ConcreteLayout, lookup: LayoutLookup): WasmLayout {
     const lens = layout.origin.kind === 'lens';
@@ -170,6 +170,7 @@ export function wasmLayout(layout: ConcreteLayout, lookup: LayoutLookup): WasmLa
                   ? vectorBox.length
                   : stringBox.length;
         const fields = [referenceField(layout.id, first), referenceField(layout.id, second)];
+        if (layout.kind === 'vector') fields.push(referenceField(layout.id, vectorBox.capacity));
         return {
             kind: layout.kind,
             size: wasmRecordSize(Math.max(unionBox.size, vectorBox.size, stringBox.size)),

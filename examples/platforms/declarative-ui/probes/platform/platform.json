@@ -10,10 +10,26 @@
             "runtimeServices": {
                 "schemaVersion": 1,
                 "operations": {
-                    "Channel.make": { "service": "channel.new", "version": 1, "effects": ["Channel.Transfer"] },
-                    "Channel.put": { "service": "channel.send", "version": 1, "effects": ["Channel.Transfer"] },
-                    "Channel.take": { "service": "channel.receive", "version": 1, "effects": ["Channel.Transfer"] },
-                    "Clock.pause": { "service": "clock.sleep", "version": 1, "effects": ["Clock.Pause"] }
+                    "Channel.make": {
+                        "service": "channel.new",
+                        "version": 1,
+                        "effects": ["Channel.Transfer"]
+                    },
+                    "Channel.put": {
+                        "service": "channel.send",
+                        "version": 1,
+                        "effects": ["Channel.Transfer"]
+                    },
+                    "Channel.take": {
+                        "service": "channel.receive",
+                        "version": 1,
+                        "effects": ["Channel.Transfer"]
+                    },
+                    "Clock.pause": {
+                        "service": "clock.sleep",
+                        "version": 1,
+                        "effects": ["Clock.Pause"]
+                    }
                 },
                 "slots": {
                     "chanNew": "Channel.make",

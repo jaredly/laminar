@@ -268,6 +268,9 @@ const PURE_NATIVES = new Set([
     'swapElements',
     '[:pop:]',
     '[:reverse:]',
+    'vectorPush',
+    'vectorTakeLast',
+    'vectorMove',
     'heapsize',
     '+',
     '-',
@@ -319,7 +322,6 @@ const FRESH_OUTPUT_NATIVES = new Set([
     'stringStripPrefix',
     '[::]',
     'array',
-    '[:push:]',
 ]);
 /** What these give is made of copied bytes, so it can reach nothing that they were given. */
 const COPIED_OUTPUT_NATIVES = new Set([
@@ -431,12 +433,23 @@ function nativeEffect(
         state.unsafe = true;
         return;
     }
-    if (name === 'swapElements') {
-        const arg = args[2];
+    if (
+        name === 'swapElements' ||
+        name === 'vectorPush' ||
+        name === 'vectorMove' ||
+        name === '[:push:]'
+    ) {
+        const arg = args[0];
+        let taint = noTaint();
         if (arg) {
-            const taint = taintOfValue(state, arg);
+            taint = taintOfValue(state, arg);
             markWrite(state, taint);
             for (const root of rootsOfValue(state, arg)) mergePlaceTaint(state, root, taint);
+        }
+        if (name === '[:push:]') {
+            for (const value of args) taint = unionTaint(taint, taintOfValue(state, value));
+            if (pointerLayout(state.low, outLayout)) mergeValueTaint(state, outId, taint);
+            if (arg) mergeRoots(state, outId, rootsOfValue(state, arg));
         }
         return;
     }
@@ -460,7 +473,7 @@ function nativeEffect(
         if (name === '[]') state.pass?.plainLenses.add(outId);
         return;
     }
-    if (name === '[:pop:]' || name === '[:reverse:]') {
+    if (name === '[:pop:]' || name === 'vectorTakeLast' || name === '[:reverse:]') {
         const taint = taintOfValue(state, args[0]!);
         // All that a pop writes is the length, which can reach nothing that the pass made.
         if (!state.pass || name === '[:reverse:]') markWrite(state, taint);
