@@ -47,6 +47,15 @@ export type CheckerCheckRequest = {
 export type CheckerRequestBody = CheckerInspectRequest | CheckerCheckRequest;
 export type CheckerRequest = CheckerRequestBody & { id: number };
 
+/**
+ * Serve the language server on `port`, which is transferred with the message, in place of any
+ * earlier connection. JSON-RPC runs on the port and shares nothing with the requests above.
+ */
+export type CheckerConnectRequest = { kind: 'lsp-connect'; port: MessagePort };
+
+/** Everything the page posts to the checker worker. */
+export type CheckerMessage = CheckerRequest | CheckerConnectRequest;
+
 /** The kinds a client keeps one newest request of. */
 export type CheckerRequestKind = CheckerRequestBody['kind'];
 

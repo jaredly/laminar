@@ -105,7 +105,7 @@ Notes for later phases:
 - `pure` now also reaches package-module checks, which ignored it.
 - A cold check of the tea-ui counter took several seconds under Bun (Phase 3 should measure it).
 
-### Phase 2: worker server and transport (complex)
+### Phase 2: worker server and transport (complex) — complete
 
 Files: new `src/lsp/browser.ts`, `src/lsp/server.ts`, `web/checker.worker.ts`,
 `web/checker-protocol.ts`, `web/checker-client.ts`, `web/item-tiers.ts`.
@@ -129,6 +129,30 @@ Tests: new `test/web-language-server.test.ts` drives the server over a `MessageC
 initialize, open, diagnostics, hover, completion, definition into a bundled file, document content,
 and reconnecting after a simulated restart. Extend the checker client's existing fake-worker tests
 for `onWorker`.
+
+**Done.** `test/web-language-server.test.ts` (which runs the built worker bundle),
+`test/checker-cache.test.ts` and the new `editor tiers` case of `test/item-tiers.test.ts` pass, and
+`vite build web` bundles the worker with no `node:` imports. Not run: the rest of
+`item-tiers.test.ts`, the other users of `web-checker-support.ts`, and the stdio server tests over
+the changed `server.ts`.
+
+Deviations and notes for later phases:
+
+- `serveLanguageServer(port, session, hooks)` returns `{ dispose() }`. `hooks` is
+  `{ platformHost?, prepare?, record? }`; `createTieredEditor` in `web/item-tiers.ts` supplies the
+  last two. The `application`, `sourceRoot` and `profile` settings are ignored in the browser.
+- `CheckerClient.onWorker(listener)` makes the `MessageChannel` itself and passes the listener the
+  page's end, so there is no separate way to post a port. The client closes that port when the
+  worker ends, on unsubscribe and on `dispose`. Subscribing starts the worker; there is one
+  listener. After a timeout the replacement starts with the next request, so a document that hangs
+  the analysis is not reopened at once.
+- `src/lsp/browser-protocol.ts` holds what the page needs, without the server:
+  `documentContentMethod` (`{ uri }` to `{ text } | null`) and `exampleMethod`. Phase 5 must send
+  `laminar/example` with `{ uri, example }` before `didOpen`; without it the precompiled chunks
+  are not fetched, and the first analysis runs cold.
+- `laminar/documentContent` answers from the analysis of the open documents, not from the file
+  registry, so it covers bundled, default-platform and compiler-supplied modules alike, and is
+  null for the open document and for any file its project does not load.
 
 ### Phase 3: parity and measurement (simple)
 

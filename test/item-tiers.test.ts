@@ -16,7 +16,13 @@ import {
 } from '../src/cache/persistent-items.ts';
 import type { CheckerReplyBody, CheckerRequestBody } from '../web/checker-protocol.ts';
 import { checkerCacheEntries, createChecker } from '../web/checker-core.ts';
-import { createTieredServer, openItemTiers, pageItemDatabase, scopeOf } from '../web/item-tiers.ts';
+import {
+    createTieredEditor,
+    createTieredServer,
+    openItemTiers,
+    pageItemDatabase,
+    scopeOf,
+} from '../web/item-tiers.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { fakeIndexedDb } from './fake-indexeddb.ts';
 // Registers the bundled platforms the checker resolves, as the worker entry does.
@@ -290,6 +296,41 @@ describe('when the database does not work', () => {
             await page.flush();
             expect(reply).toEqual(baseline);
         }
+    });
+});
+
+describe('the editor tiers', () => {
+    it('keeps what an analysis read under the edit scope, for the next page', async () => {
+        const db = fakeIndexedDb();
+        const load = async () => {
+            const cache = new ItemCache({ version: 'v1' });
+            const tiers = openItemTiers(cache, {
+                version: 'v1',
+                database: openIndexedItemDatabase(db.factory),
+            });
+            const editor = createTieredEditor(cache, tiers);
+            await editor.prepare('/playground/main.lm', undefined);
+            return { cache, editor, opened: await tiers };
+        };
+        const analyze = (page: Awaited<ReturnType<typeof load>>) =>
+            page.editor.record('/playground/main.lm', () =>
+                checkPlaygroundSource('fn main() { Console.print("x") }\n', {
+                    session: sessionOf(page.cache),
+                }),
+            );
+
+        const first = await load();
+        analyze(first);
+        expect(first.cache.stats.stores).toBeGreaterThan(0);
+        await first.opened.persistent!.flush();
+
+        const second = await load();
+        expect(second.opened.persistent!.isPrepared(scopeOf('edit', '/playground/main.lm'))).toBe(
+            true,
+        );
+        analyze(second);
+        expect(second.cache.stats.stores).toBe(0);
+        expect(second.cache.stats.hits).toBeGreaterThan(0);
     });
 });
 

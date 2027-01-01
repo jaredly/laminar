@@ -9,6 +9,7 @@
 // window, the dev server, whose compiler version is not a build's), no cache index or a failed
 // fetch only means fewer tiers.
 import type { ItemCache } from '../src/item-cache.ts';
+import type { LanguageServerHooks } from '../src/lsp/browser.ts';
 import {
     openIndexedItemDatabase,
     PersistentItemBacking,
@@ -71,8 +72,10 @@ export function pageItemDatabase(
  * inspection and a check differ in the type-error mode, which is in every key) and the
  * document's path. A hot-reload check is an inspection's, so a run worker prepares that scope.
  */
-export const scopeOf = (kind: CheckerRequestBody['kind'], path: string | undefined): string =>
-    `${kind}|${path ?? playgroundMainPath}`;
+export const scopeOf = (
+    kind: CheckerRequestBody['kind'] | 'edit',
+    path: string | undefined,
+): string => `${kind}|${path ?? playgroundMainPath}`;
 
 /** Fetch what the tiers hold for a document, before the check that wants it. Never rejects. */
 export async function prepareTiers(
@@ -86,6 +89,40 @@ export async function prepareTiers(
     ]);
 }
 
+/** The tiers once they have opened, for code that cannot wait for them. */
+function onceOpened(tiers: Promise<ItemTiers> | undefined): () => ItemTiers | undefined {
+    let open: ItemTiers | undefined;
+    void tiers?.then(
+        (opened) => (open = opened),
+        () => (open = {}),
+    );
+    return () => open;
+}
+
+/**
+ * The language server's side of the tiers (`src/lsp/browser.ts`): what an analysis of a document
+ * reads is fetched before it and remembered after it, under the `edit` scope of its path.
+ */
+export function createTieredEditor(
+    cache: ItemCache,
+    tiers: Promise<ItemTiers> | undefined,
+): Required<Pick<LanguageServerHooks, 'prepare' | 'record'>> {
+    const opened = onceOpened(tiers);
+    return {
+        async prepare(path, example) {
+            await tiers
+                ?.then((open) => prepareTiers(open, scopeOf('edit', path), example))
+                .catch(() => {});
+        },
+        record(path, analyze) {
+            const { result, keys } = cache.recordKeys(analyze);
+            // A document that does not parse reads nothing; keep what its last analysis read.
+            if (keys.size) opened()?.persistent?.commit(scopeOf('edit', path), keys);
+            return result;
+        },
+    };
+}
+
 /**
  * The checker worker's request loop: fetch the tiers' items for the request, check, answer, then
  * remember what the check read. A request that has nothing to fetch (the tiers are open, it names
@@ -97,11 +134,7 @@ export function createTieredServer(
     tiers: Promise<ItemTiers> | undefined,
     handle: (request: CheckerRequestBody) => CheckerReplyBody,
 ): (request: CheckerRequestBody, reply: (body: CheckerReplyBody) => void) => void {
-    let open: ItemTiers | undefined;
-    void tiers?.then(
-        (opened) => (open = opened),
-        () => (open = {}),
-    );
+    const openedTiers = onceOpened(tiers);
     const answer = (
         request: CheckerRequestBody,
         reply: (body: CheckerReplyBody) => void,
@@ -115,6 +148,7 @@ export function createTieredServer(
     const exampleOf = (request: CheckerRequestBody) =>
         request.kind === 'inspect' ? request.example : undefined;
     return (request, reply) => {
+        const open = openedTiers();
         const scope = scopeOf(request.kind, request.path);
         const example = exampleOf(request);
         if (

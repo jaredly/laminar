@@ -66,7 +66,8 @@ import { encodeSemanticTokens } from './semantic-tokens.ts';
 type OpenDocument = { text: TextDocument; snapshot: DocumentSnapshot };
 type Analysis = { result: DocumentAnalysis; unit: AnalysisUnit };
 
-type Workspace = {
+/** What the shared server needs of its host: the file system behind the open documents. */
+export type Workspace = {
     documentKey(uri: string): string | undefined;
     uriFor(path: string): string;
     workspaceRoot(uri: string, folders: readonly string[]): string | undefined;
@@ -75,6 +76,11 @@ type Workspace = {
         overlays: readonly DocumentSnapshot[],
         settings: WorkspaceConfiguration,
     ): DocumentAnalysis;
+    /**
+     * Fetch what the next analysis of an open document will read, for a host whose `analyze` is
+     * synchronous but whose inputs are not. It must not reject.
+     */
+    prepare?(uri: string): Promise<void>;
     /** Invalidate cached discovery after watched file changes, if the host caches it. */
     invalidateFiles?(uris: readonly string[]): void;
     logError(context: string, error: unknown): void;
@@ -170,7 +176,20 @@ function hasNewDiagnostics(before: DocumentAnalysis, after: DocumentAnalysis): b
     });
 }
 
-export function registerLanguageServer(connection: Connection, workspace: Workspace): void {
+export type LanguageServer = {
+    /**
+     * The text of a file that an open document's project loads but that is not itself open, such
+     * as a bundled module a definition lands in; null if no open document's project has it.
+     */
+    documentContent(uri: string, token: CancellationToken): Promise<string | null>;
+    /** Forget the documents and cancel the pending check, before dropping the connection. */
+    stop(): void;
+};
+
+export function registerLanguageServer(
+    connection: Connection,
+    workspace: Workspace,
+): LanguageServer {
     const documents = new Map<string, OpenDocument>();
     const analyses = new Map<string, Analysis | null>();
     const published = new Set<string>();
@@ -247,6 +266,8 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
             },
         ] of documents) {
             await yieldToClient();
+            if (generation !== revision || lifecycle !== 'running') return;
+            await workspace.prepare?.(uri);
             if (generation !== revision || lifecycle !== 'running') return;
             // Publish an empty report as well, so a fix clears the previous version.
             if (!reports.has(uri)) reports.set(uri, new Map());
@@ -336,6 +357,8 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
             if (generation !== revision)
                 throw new ResponseError(LSPErrorCodes.ContentModified, 'Analysis inputs changed');
         };
+        const open = documents.get(key);
+        if (open && !analyses.has(key)) await workspace.prepare?.(open.snapshot.uri);
         await yieldToClient();
         isCurrent();
         const analysis = analyze(key);
@@ -948,4 +971,22 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
 
     connection.onShutdown(stop);
     connection.onExit(stop);
+
+    return {
+        async documentContent(uri, token) {
+            const target = workspace.documentKey(uri);
+            if (!target) return null;
+            for (const { snapshot } of [...documents.values()]) {
+                const text = await query(snapshot.uri, token, ({ result }) => {
+                    const unit = result.units.find(
+                        (one) => !one.document && workspace.documentKey(uriFor(one)) === target,
+                    );
+                    return unit?.text ?? null;
+                });
+                if (text !== null) return text;
+            }
+            return null;
+        },
+        stop,
+    };
 }
