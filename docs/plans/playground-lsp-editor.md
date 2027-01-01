@@ -247,7 +247,7 @@ Deviations and notes for later phases:
   find misses the others.
 - The theme (`web/editor/theme.ts`) has no tooltip, lint or completion styles yet (Phase 5).
 
-### Phase 5: language client features (complex)
+### Phase 5: language client features (complex) — complete
 
 Files: new `web/editor/language.ts`, `web/SourceEditor.tsx`, `web/App.tsx`.
 
@@ -270,6 +270,38 @@ Files: new `web/editor/language.ts`, `web/SourceEditor.tsx`, `web/App.tsx`.
 
 Tests: extend `test/web-language-server.test.ts` with the real `LSPClient` over the channel where
 it needs no DOM.
+
+**Done.** `bun run typecheck` passes, and `test/web-editor.test.ts` and
+`test/web-language-server.test.ts` pass (22 of 22); no other test files were run. Checked by hand
+in the built-in browser against `vite build web` (without `web:precompile`) and `vite preview`:
+diagnostics and their hover, type hover, completion, signature help, Mod-click into the default
+platform's `Console.lm`, F12 into the tea-ui counter's `Model.lm`, Back, references, rename,
+Shift-Alt-F, Run, and switching to a pure example. Not checked: doc-comment Markdown in a hover
+(the sanitizer runs only in a browser), a timeout restart in the browser, narrow screens, macOS
+keys, Firefox and Safari.
+
+Deviations and notes for later phases:
+
+- `web/editor/language.ts` exports `createEditorLanguage(checker, { pure, sanitizeHTML })`,
+  which returns `{ client, connect, setPure, extension }`. `App` creates one and `connect()`s it
+  in an effect; `SourceEditor` calls `extension({ path, example, show })` for each document.
+  `connect` follows `CheckerClient.onWorker`, which has one listener.
+- `portTransport` there is the transport to wrap in Phase 6, and the client's `extensions` array
+  is where to add capabilities.
+- `web/editor/edits.ts` replaces the client's rename, which applies only unversioned `changes`,
+  and its formatting, which replaces the whole document and so loses the caret.
+  `versionedChanges(edit, uri, version, doc)` is what `workspace/applyEdit` needs in Phase 6; it
+  answers undefined for a stale or foreign edit.
+- `web/editor/markdown.ts` sanitizes with DOMPurify and colors `laminar` code blocks.
+- The read-only view covers the editor, which stays mounted below with its scroll and selection.
+- The request timeout is 30 s: requests, `initialize` among them, wait behind a cold check.
+- **Cold starts can trip the checker's 10 s watchdog** on a bundled platform when nothing is
+  prebuilt (seen with the tea-ui counter). A build that does not connect the language client does
+  so too. The server's analysis adds to the queued check's wait, so check this in Phase 7 with a
+  precompiled build, on an edited document.
+- For Phase 7: `bun scripts/precompile-examples.ts` fails on Windows (`URL.pathname` in
+  `scripts/checked-examples.ts` and the script's default `--out`). With those worked around, it
+  then crashed Bun 1.5.0.
 
 ### Phase 6: CodeLens and signature insertion (complex)
 

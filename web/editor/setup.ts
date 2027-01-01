@@ -47,6 +47,36 @@ const extensions: Extension = [
     EditorView.contentAttributes.of({ 'aria-label': 'Laminar source code', spellcheck: 'false' }),
 ];
 
+/** A file shown beside the document: colored, with a caret, and no language features. */
+export function createReadOnlyState(doc: string, { onBack }: { onBack: () => void }): EditorState {
+    return EditorState.create({
+        doc,
+        extensions: [
+            lineNumbers(),
+            highlightSpecialChars(),
+            drawSelection(),
+            EditorState.readOnly.of(true),
+            EditorState.tabSize.of(4),
+            keymap.of([
+                {
+                    key: 'Escape',
+                    run: () => {
+                        onBack();
+                        return true;
+                    },
+                },
+                ...defaultKeymap,
+            ]),
+            highlighting,
+            theme,
+            EditorView.contentAttributes.of({
+                'aria-label': 'Definition source, read only',
+                spellcheck: 'false',
+            }),
+        ],
+    });
+}
+
 export function createEditorState(
     doc: string,
     { onRun, extra = [] }: { onRun: (source: string) => void; extra?: Extension },

@@ -3,6 +3,7 @@ import { history, insertNewlineAndIndent, redo, undo } from '@codemirror/command
 import { EditorState, Text, type StateCommand, type TransactionSpec } from '@codemirror/state';
 import { highlightSource } from '../src/highlight.ts';
 import { highlighting, setHighlights } from '../web/editor/highlighting.ts';
+import { highlightedHTML } from '../web/editor/markdown.ts';
 import { createEditorState } from '../web/editor/setup.ts';
 import { normalizeLineEndings, replaceDocument, ValueSync } from '../web/editor/sync.ts';
 
@@ -150,5 +151,15 @@ describe('a new line', () => {
     it('goes one deeper after an open bracket, and splits a pair', () => {
         expect(enter('fn f() {')).toBe('fn f() {\n    ');
         expect(enter('    f(', ')')).toBe('    f(\n        \n    )');
+    });
+});
+
+describe('code in documentation', () => {
+    it('keeps the text, escaped, and colors its tokens', () => {
+        const html = highlightedHTML('add :: fn(Int) <a> & Int');
+        expect(html).toContain('<span class="syntax-type">Int</span>');
+        expect(html).toContain('&lt;');
+        expect(html).toContain('&amp;');
+        expect(html).not.toContain('<a>');
     });
 });

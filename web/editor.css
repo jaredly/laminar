@@ -115,6 +115,38 @@ select {
     flex: 1;
     min-height: 0;
     min-width: 0;
+    position: relative;
+}
+.source-editor-document {
+    height: 100%;
+}
+/* A read-only file over the document, which keeps its layout and scroll position below. */
+.source-viewer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    background: #111a26;
+}
+.source-viewer[hidden] {
+    display: none;
+}
+.source-viewer-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-bottom: 1px solid #283344;
+    color: #93a4b8;
+    font-size: 11px;
+}
+.source-viewer-bar button {
+    padding: 2px 9px;
+}
+.source-viewer-body {
+    flex: 1;
+    min-height: 0;
 }
 /* Lexical colors. Identifiers keep the text color. */
 .syntax-keyword {

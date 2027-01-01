@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
 import { ReplPane, ReplStatus } from './ReplPane.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
+import { createEditorLanguage } from './editor/language.ts';
 import { normalizeLineEndings } from './editor/sync.ts';
 import { Tabs } from './Tabs.tsx';
 import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
@@ -17,6 +18,7 @@ import {
     writeQueryBase,
     writeScratchpad,
 } from './scratchpad.ts';
+import { sharedChecker } from './shared-checker.ts';
 import { useInspection } from './useInspection.ts';
 import { useNarrowScreen } from './useNarrowScreen.ts';
 import { useRepl } from './useRepl.ts';
@@ -123,6 +125,8 @@ export function App() {
     };
     const { highlights, ...inspection } = useInspection(code, backend, pure, path, sample);
     const editor = React.useRef<SourceEditorHandle>(null);
+    const [language] = React.useState(() => createEditorLanguage(sharedChecker(), { pure }));
+    React.useEffect(() => language.connect(), [language]);
     return (
         <main className="workspace">
             <h1 className="visually-hidden">Laminar playground</h1>
@@ -218,6 +222,10 @@ export function App() {
                         onChange={setCode}
                         onRun={run}
                         documentKey={sample}
+                        language={language}
+                        path={path}
+                        example={sample}
+                        pure={pure}
                         highlights={highlights}
                     />
                     <footer className="panel-footer">

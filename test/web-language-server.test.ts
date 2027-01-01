@@ -1,5 +1,8 @@
 // The playground's language server (`src/lsp/browser.ts`), driven over a real `MessagePort`: the
 // built checker worker, connected to by the checker client as the page connects.
+import { LSPPlugin } from '@codemirror/lsp-client';
+import { ChangeSet, EditorState, Text, type TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +16,7 @@ import {
     type Location,
     type ProtocolConnection,
     type PublishDiagnosticsParams,
+    type WorkspaceEdit,
 } from 'vscode-languageserver/browser.js';
 import {
     documentContentMethod,
@@ -23,6 +27,8 @@ import { virtualUri } from '../src/language-service/virtual-project.ts';
 import { LineIndex } from '../src/language-service/documents.ts';
 import { CheckerClient, type CheckerWorkerLike } from '../web/checker-client.ts';
 import type { CheckerMessage, CheckerReply } from '../web/checker-protocol.ts';
+import { versionedChanges } from '../web/editor/edits.ts';
+import { createEditorLanguage } from '../web/editor/language.ts';
 
 const uri = virtualUri('/playground/main.lm');
 const source = [
@@ -223,5 +229,83 @@ describe('the browser language server', () => {
         await third.open(uri, source);
         expect(await third.diagnostics(uri)).toEqual([]);
         for (const page of [first, second, third]) page.connection.dispose();
+    }, 60_000);
+
+    test("serves the editor's language client, across a restart", async () => {
+        const { client: checker, state } = workers();
+        live.push(checker);
+        const language = createEditorLanguage(checker, { sanitizeHTML: (html) => html });
+        const { client } = language;
+
+        // The client needs of a view only its text, its plugin and `dispatch`.
+        const dispatched: TransactionSpec[] = [];
+        let wake = () => {};
+        const plugin = {
+            unsyncedChanges: ChangeSet.empty(source.length),
+            syncedDoc: Text.of(source.split('\n')),
+            fromPosition: (p: { line: number; character: number }) =>
+                plugin.syncedDoc.line(p.line + 1).from + p.character,
+            clear() {},
+        };
+        const view = {
+            state: EditorState.create({ doc: source }),
+            plugin: () => plugin,
+            dispatch(spec: TransactionSpec) {
+                dispatched.push(spec);
+                wake();
+            },
+        } as unknown as EditorView;
+        const report = () => new Promise<void>((resolve) => (wake = resolve));
+        expect(LSPPlugin.get(view)).toBe(plugin as unknown as LSPPlugin);
+
+        const shown: [string, string][] = [];
+        const viewer = {} as EditorView;
+        language.extension({
+            path: '/playground/main.lm',
+            example: 'hello',
+            show: (path, text) => (shown.push([path, text]), viewer),
+        });
+        // As the editor does: the view is built before the page connects.
+        client.workspace.openFile(uri, 'laminar', view);
+        const first = report();
+        const disconnect = language.connect();
+        await first;
+        await client.initializing;
+        expect(client.serverCapabilities?.renameProvider).toBeTruthy();
+
+        const definition = await client.request<object, Location>(
+            'textDocument/definition',
+            at(source, source.indexOf('print(') + 1),
+        );
+        expect(await client.workspace.displayFile(definition.uri)).toBe(viewer);
+        expect(shown[0]![0]).toBe('/@laminar/default/Console.lm');
+        expect(shown[0]![1]).toContain('print');
+        expect(await client.workspace.displayFile(uri)).toBe(view);
+        expect(await client.workspace.displayFile(virtualUri('/nothing.lm'))).toBeNull();
+
+        const version = client.workspace.getFile(uri)!.version;
+        const edit = await client.request<object, WorkspaceEdit>('textDocument/rename', {
+            ...at(source, source.indexOf('total =') + 1),
+            newName: 'sum',
+        });
+        const doc = Text.of(source.split('\n'));
+        const changes = versionedChanges(edit, uri, version, doc)!;
+        expect(EditorState.create({ doc }).update({ changes }).state.doc.toString()).toBe(
+            source.replaceAll('total', 'sum'),
+        );
+        expect(versionedChanges(edit, uri, version + 1, doc)).toBeUndefined();
+        expect(versionedChanges(edit, virtualUri('/other.lm'), version, doc)).toBeUndefined();
+
+        state.crash = true;
+        await checker.inspect({ source, backend: 'reference' });
+        const reopened = report();
+        await checker.inspect({ source, backend: 'reference' });
+        await reopened;
+        expect(state.spawned).toBe(2);
+        expect(client.workspace.getFile(uri)!.version).toBeGreaterThan(version);
+
+        client.workspace.closeFile(uri, view);
+        expect(client.workspace.files).toEqual([]);
+        disconnect();
     }, 60_000);
 });

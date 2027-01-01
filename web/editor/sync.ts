@@ -8,20 +8,24 @@ export const external = Annotation.define<boolean>();
 /** CodeMirror ends lines with `\n`, and offsets into the page's text must be offsets into it. */
 export const normalizeLineEndings = (text: string) => text.replace(/\r\n?/g, '\n');
 
-/** The transaction that turns `doc` into `value`: one change, one undo step of its own. */
-export function replaceDocument(doc: Text, value: string): TransactionSpec {
-    const old = doc.toString();
+/** One change that turns `old` into `value`, leaving what they share at both ends. */
+export function changedRange(old: string, value: string) {
     const shared = Math.min(old.length, value.length);
     let prefix = 0;
     while (prefix < shared && old[prefix] === value[prefix]) prefix++;
     let suffix = 0;
     while (suffix < shared - prefix && old.at(-1 - suffix) === value.at(-1 - suffix)) suffix++;
     return {
-        changes: {
-            from: prefix,
-            to: old.length - suffix,
-            insert: value.slice(prefix, value.length - suffix),
-        },
+        from: prefix,
+        to: old.length - suffix,
+        insert: value.slice(prefix, value.length - suffix),
+    };
+}
+
+/** The transaction that turns `doc` into `value`: one change, one undo step of its own. */
+export function replaceDocument(doc: Text, value: string): TransactionSpec {
+    return {
+        changes: changedRange(doc.toString(), value),
         annotations: [external.of(true), isolateHistory.of('full')],
     };
 }
