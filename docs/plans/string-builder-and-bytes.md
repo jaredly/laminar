@@ -177,11 +177,15 @@ Done.
 
 ### Phase 7: Go (simple)
 
+Done.
+
 - A struct holding a `[]byte`. Append displayed text; `take` returns `string(buffer)` and truncates.
   `dup` copies the slice. Do not use `strings.Builder`, which panics when copied by value.
 - Tests: the phase 4 tests on Go.
 
 ### Phase 8: direct Wasm (complex)
+
+Done.
 
 - A box `{data, length, capacity}` with doubling growth. `take` copies into a new string box.
 - The arena does not free an outgrown buffer, and region reclamation must not release a buffer that
