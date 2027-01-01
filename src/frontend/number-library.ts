@@ -198,9 +198,10 @@ fn writeSigned(value: Int, radix: U64): String {
     }
 }
 
-// Decimal to binary64, rounding halves to even. A text is read into its significant digits, the
-// last one first, and a power of ten. A short one is one exact multiplication or division. The rest
-// go through exact integer arithmetic.
+// Decimal to binary64, rounding halves to even. A text is read once, into the number that its
+// significant digits spell and a power of ten. A short one is then one exact multiplication or
+// division, with no list of its digits. The rest read the digits again, for exact integer
+// arithmetic.
 //
 // The integers stay within 2^53, which is all that default TypeScript integers hold.
 
@@ -214,62 +215,70 @@ fn parseFloat(text: String): Option(Float) {
     } else {
         let mut chars = String.charList(text)
         match chars {
-            mut ['-', ...unsigned] -> floatWhole(unsigned, [], 0, false, true)
-            mut unsigned -> floatWhole(unsigned, [], 0, false, false)
+            mut ['-', ...unsigned] -> floatValue(text, floatWhole(unsigned, 0, 0, 0, false), true)
+            mut unsigned -> floatValue(text, floatWhole(unsigned, 0, 0, 0, false), false)
         }
     }
 }
 
-// The digits before any point. Leading zeros are not significant, and are not kept.
-fn floatWhole(mut chars: List(Char), mut digits: List(Int), count: Int, seen: Bool, negative: Bool): Option(Float) {
+// What the scan of a text finds: the number its significant digits spell, how many they are and the
+// power of ten they are times. The scan does not carry the text along, which would allocate at each
+// character in direct Wasm.
+// The significant digits run from the first that is not zero to the last. \`count\` is how many have
+// been read, and \`zeros\` how many zeros follow them so far, which are significant only if another
+// digit does. \`whole\` is what they spell, while there are at most 15.
+fn floatAppend(whole: Int, places: Int, digit: Int): Int {
+    if places == 0 { whole * 10 + digit } else { floatAppend(whole * 10, places - 1, digit) }
+}
+
+// The digits before any point.
+fn floatWhole(mut chars: List(Char), whole: Int, count: Int, zeros: Int, seen: Bool): Option((Int, Int, Int)) {
     match chars {
-        mut [] -> if seen { floatValue(digits, count, 0, negative) } else { Option.None }
+        mut [] -> if seen { Option.Some((whole, count, zeros)) } else { Option.None }
         mut [char, ...rest] -> {
             let digit = digitValue(Char.code(char))
-            if digit < 10 {
-                if count == 0 && digit == 0 {
-                    floatWhole(rest, digits, 0, true, negative)
-                } else {
-                    floatWhole(rest, [digit, ...digits], count + 1, true, negative)
-                }
+            if digit == 0 {
+                floatWhole(rest, whole, count, if count == 0 { 0 } else { zeros + 1 }, true)
+            } else if digit < 10 {
+                let next = count + zeros + 1
+                floatWhole(rest, if next <= 15 { floatAppend(whole, zeros, digit) } else { whole }, next, 0, true)
             } else if seen == false {
                 Option.None
             } else if char == '.' {
-                floatFraction(rest, digits, count, 0, negative)
+                floatFraction(rest, whole, count, zeros, 0)
             } else {
-                floatSuffix(char, rest, digits, count, 0, negative)
+                floatSuffix(char, rest, whole, count, zeros, 0)
             }
         }
     }
 }
 
-fn floatFraction(mut chars: List(Char), mut digits: List(Int), count: Int, places: Int, negative: Bool): Option(Float) {
+fn floatFraction(mut chars: List(Char), whole: Int, count: Int, zeros: Int, places: Int): Option((Int, Int, Int)) {
     match chars {
-        mut [] -> if places > 0 { floatValue(digits, count, 0 - places, negative) } else { Option.None }
+        mut [] -> if places > 0 { Option.Some((whole, count, zeros - places)) } else { Option.None }
         mut [char, ...rest] -> {
             let digit = digitValue(Char.code(char))
-            if digit < 10 {
-                if count == 0 && digit == 0 {
-                    floatFraction(rest, digits, 0, places + 1, negative)
-                } else {
-                    floatFraction(rest, [digit, ...digits], count + 1, places + 1, negative)
-                }
+            if digit == 0 {
+                floatFraction(rest, whole, count, if count == 0 { 0 } else { zeros + 1 }, places + 1)
+            } else if digit < 10 {
+                let next = count + zeros + 1
+                floatFraction(rest, if next <= 15 { floatAppend(whole, zeros, digit) } else { whole }, next, 0, places + 1)
             } else if places == 0 {
                 Option.None
             } else {
-                floatSuffix(char, rest, digits, count, places, negative)
+                floatSuffix(char, rest, whole, count, zeros, places)
             }
         }
     }
 }
 
 // What follows the digits can only be an exponent.
-fn floatSuffix(mark: Char, mut chars: List(Char), mut digits: List(Int), count: Int, places: Int, negative: Bool): Option(Float) {
+fn floatSuffix(mark: Char, mut chars: List(Char), whole: Int, count: Int, zeros: Int, places: Int): Option((Int, Int, Int)) {
     if mark == 'e' || mark == 'E' {
         match chars {
-            mut ['+', ...power] -> floatPower(power, digits, count, places, 1, 0, false, negative)
-            mut ['-', ...power] -> floatPower(power, digits, count, places, -1, 0, false, negative)
-            mut power -> floatPower(power, digits, count, places, 1, 0, false, negative)
+            mut ['+', ...power] -> floatPower(power, whole, count, zeros - places, 1, 0, false)
+            mut ['-', ...power] -> floatPower(power, whole, count, zeros - places, -1, 0, false)
+            mut power -> floatPower(power, whole, count, zeros - places, 1, 0, false)
         }
     } else {
         Option.None
@@ -277,14 +286,14 @@ fn floatSuffix(mark: Char, mut chars: List(Char), mut digits: List(Int), count: 
 }
 
 // The exponent stops growing once it is past any that the digits of a text could make up for.
-fn floatPower(mut chars: List(Char), mut digits: List(Int), count: Int, places: Int, sign: Int, power: Int, seen: Bool, negative: Bool): Option(Float) {
+fn floatPower(mut chars: List(Char), whole: Int, count: Int, shift: Int, sign: Int, power: Int, seen: Bool): Option((Int, Int, Int)) {
     match chars {
-        mut [] -> if seen { floatValue(digits, count, sign * power - places, negative) } else { Option.None }
+        mut [] -> if seen { Option.Some((whole, count, sign * power + shift)) } else { Option.None }
         mut [char, ...rest] -> {
             let digit = digitValue(Char.code(char))
             if digit < 10 {
                 let next = power * 10 + digit
-                floatPower(rest, digits, count, places, sign, if next > 1000000000 { 1000000000 } else { next }, true, negative)
+                floatPower(rest, whole, count, shift, sign, if next > 1000000000 { 1000000000 } else { next }, true)
             } else {
                 Option.None
             }
@@ -297,63 +306,48 @@ fn floatSigned(magnitude: Float, negative: Bool): Option(Float) {
     Option.Some(if negative { magnitude * (0.0 - 1.0) } else { magnitude })
 }
 
-// The value of \`count\` significant digits, the last one first, times 10 to the \`exponent\`. Trailing
-// zeros go into the exponent. Past 1100 digits, all that matters to the rounding is that something
-// nonzero was dropped, which the last digit is.
-fn floatValue(mut digits: List(Int), count: Int, exponent: Int, negative: Bool): Option(Float) {
-    match digits {
-        mut [] -> floatSigned(0.0, negative)
-        mut [digit, ...rest] -> {
-            if digit == 0 {
-                floatValue(rest, count - 1, exponent + 1, negative)
-            } else if count > 1100 {
-                floatRounded(floatReverse(floatDrop(rest, count - 1101), []), 1100, exponent + count - 1100, true, negative)
-            } else {
-                floatRounded(floatReverse([digit, ...rest], []), count, exponent, false, negative)
-            }
-        }
+// The value of \`count\` significant digits times 10 to the \`exponent\`. Past 1100 digits, all that
+// matters to the rounding is that something nonzero was dropped, which the last digit is.
+fn floatValue(text: String, scanned: Option((Int, Int, Int)), negative: Bool): Option(Float) {
+    match scanned {
+        Option.None -> Option.None
+        Option.Some((whole, count, exponent)) -> floatScaled(text, whole, count, exponent, negative)
     }
 }
 
-fn floatDrop(mut digits: List(Int), dropped: Int): List(Int) {
-    match digits {
-        mut [] -> []
-        mut [digit, ...rest] -> if dropped == 0 { [digit, ...rest] } else { floatDrop(rest, dropped - 1) }
-    }
-}
-
-// The digits in the other order, consuming them.
-fn floatReverse(mut digits: List(Int), mut reversed: List(Int)): List(Int) {
-    match digits {
-        mut [] -> reversed
-        mut [first, ...rest] -> floatReverse(rest, [first, ...reversed])
-    }
-}
-
-// The same, with the first digit first.
-fn floatRounded(mut digits: List(Int), count: Int, exponent: Int, sticky: Bool, negative: Bool): Option(Float) {
+fn floatScaled(text: String, whole: Int, count: Int, exponent: Int, negative: Bool): Option(Float) {
     let scale = exponent + count
-    if scale >= 310 {
+    if count == 0 {
+        floatSigned(0.0, negative)
+    } else if scale >= 310 {
         Option.None
     } else if scale <= -324 {
         floatSigned(0.0, negative)
     } else if count <= 15 && exponent >= -22 && exponent <= 22 {
         // Both the digits and the power of ten are exact, so one operation rounds once.
-        let whole = Float.fromInt(floatInteger(digits, 0))
         if exponent >= 0 {
-            floatSigned(whole * powerOfTen(exponent), negative)
+            floatSigned(Float.fromInt(whole) * powerOfTen(exponent), negative)
         } else {
-            floatSigned(whole / powerOfTen(0 - exponent), negative)
+            floatSigned(Float.fromInt(whole) / powerOfTen(0 - exponent), negative)
         }
     } else {
-        floatExact(bigFromDigits(digits, [], 0, 1), exponent, sticky, negative)
+        let kept = if count > 1100 { 1100 } else { count }
+        let mantissa = bigFromDigits(floatFirstDigit(String.charList(text)), kept, [], 0, 1)
+        floatExact(mantissa, exponent + count - kept, count > kept, negative)
     }
 }
 
-fn floatInteger(mut digits: List(Int), sum: Int): Int {
-    match digits {
-        mut [] -> sum
-        mut [digit, ...rest] -> floatInteger(rest, sum * 10 + digit)
+// What is left of a text from its first significant digit.
+fn floatFirstDigit(mut chars: List(Char)): List(Char) {
+    match chars {
+        mut [] -> []
+        mut [char, ...rest] -> {
+            if char == '-' || char == '0' || char == '.' {
+                floatFirstDigit(rest)
+            } else {
+                [char, ...rest]
+            }
+        }
     }
 }
 
@@ -459,16 +453,21 @@ fn bigAddSmall(a: List(Int), c: Int): List(Int) {
     }
 }
 
-// The digits are taken six at a time: \`group\` is the value of those not yet added, and \`weight\` is
-// 10 to their number.
-fn bigFromDigits(mut digits: List(Int), acc: List(Int), group: Int, weight: Int): List(Int) {
-    match digits {
+// The number of the next \`wanted\` digits, passing over a point. They are taken six at a time:
+// \`group\` is the value of those not yet added, and \`weight\` is 10 to their number.
+fn bigFromDigits(mut chars: List(Char), wanted: Int, acc: List(Int), group: Int, weight: Int): List(Int) {
+    match chars {
         mut [] -> bigAddSmall(bigMulSmall(acc, weight), group)
-        mut [digit, ...rest] -> {
-            if weight == 100000 {
-                bigFromDigits(rest, bigAddSmall(bigMulSmall(acc, 1000000), group * 10 + digit), 0, 1)
+        mut [char, ...rest] -> {
+            let digit = digitValue(Char.code(char))
+            if wanted == 0 {
+                bigAddSmall(bigMulSmall(acc, weight), group)
+            } else if digit >= 10 {
+                bigFromDigits(rest, wanted, acc, group, weight)
+            } else if weight == 100000 {
+                bigFromDigits(rest, wanted - 1, bigAddSmall(bigMulSmall(acc, 1000000), group * 10 + digit), 0, 1)
             } else {
-                bigFromDigits(rest, acc, group * 10 + digit, weight * 10)
+                bigFromDigits(rest, wanted - 1, acc, group * 10 + digit, weight * 10)
             }
         }
     }
