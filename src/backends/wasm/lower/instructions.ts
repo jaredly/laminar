@@ -7,6 +7,7 @@ import { lowerCase, lowerLoop, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { directCopyRead, directMoveToken, directScalarRead, directSwapToken } from './direct.ts';
 import { directPlaceForLens, extendDirectPlace, readDirectPlacePointer } from './direct-place.ts';
+import { interpolate } from './interpolate.ts';
 import {
     layout,
     literal,
@@ -16,7 +17,6 @@ import {
     scalarKind,
     tableIndex,
     tag,
-    text,
     unit,
     unsupported,
     variantLayout,
@@ -46,7 +46,7 @@ import {
     type LoweredValue,
 } from './state.ts';
 import { inlineRecordPlanForLayout, planForElement } from './storage.ts';
-import { clone, display, disposer } from './values.ts';
+import { clone, disposer } from './values.ts';
 
 /** The instruction with a given `op`. */
 type Of<Op extends ConcreteInstruction['op']> = Extract<ConcreteInstruction, { op: Op }>;
@@ -151,7 +151,7 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(f.low, i.out, literal(f.b, i.value));
         }
         case 'string':
-            return valueFromPointer(f.low, i.out, lowerString(f, i));
+            return valueFromPointer(f.low, i.out, interpolate(f, i.head, i.parts));
         case 'tuple': {
             const plan = f.inlineValues.has(i.out.id)
                 ? inlineRecordPlanForLayout(f.low, i.out.layout)
@@ -346,20 +346,6 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             i satisfies never;
     }
     return unsupported(`Concrete operation ${i.op}`);
-}
-
-function lowerString(f: FunctionState, i: Of<'string'>): I {
-    const { low, b } = f;
-    let result = text(low, b, i.head);
-    for (const part of i.parts) {
-        const shown = call(
-            display(low, f.types.get(part.value)!),
-            pointerWord(f, value(f, part.value), 'interpolation operand'),
-        );
-        result = b.save(call('string_concat', result, shown));
-        result = b.save(call('string_concat', result, text(low, b, part.tail)));
-    }
-    return result;
 }
 
 /** Builds one physical record from lowered field values using `layout.ts` accessors. */

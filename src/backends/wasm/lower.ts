@@ -8,7 +8,7 @@ import type { WasmModule } from './syntax.ts';
 
 /**
  * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
- * All computation and control flow execute in Wasm; the host only formats scalar output.
+ * All computation and control flow execute in Wasm; the host prints results and quotes text.
  */
 export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): WasmModule {
     const maxPages = checkOptions(program, options);

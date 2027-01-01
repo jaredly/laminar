@@ -694,7 +694,7 @@ fn pickPair(flag) {
             }
         expect(found).toBe(true);
         const allocating =
-            /^(allocate|make_union|string_concat|lens_get|lens_set|lens_finish|reborrow_target|wrapper\d+|copy\d+)$/;
+            /^(allocate|make_union|lens_get|lens_set|lens_finish|reborrow_target|wrapper\d+|copy\d+)$/;
         expect(calls.filter((name) => allocating.test(name))).toEqual([]);
     });
 });
@@ -901,7 +901,7 @@ fn step(n: Int, acc: Int): Int {
             }
         expect(found).toBe(true);
         const allocating =
-            /^(allocate|make_union|string_concat|lens_get|lens_set|lens_finish|reborrow_target|wrapper\d+|copy\d+)$/;
+            /^(allocate|make_union|lens_get|lens_set|lens_finish|reborrow_target|wrapper\d+|copy\d+)$/;
         expect(calls.filter((name) => allocating.test(name))).toEqual([]);
     });
 });

@@ -11,6 +11,8 @@ export type Instruction = {
      * the table and rewrites these slots; plain constants without it are never treated as slots.
      */
     tableTarget?: string;
+    /** On an `i32.const`: it is the address of a data segment. Pruning drops a segment without one. */
+    dataAddress?: true;
 };
 export const ins = (
     op: string,

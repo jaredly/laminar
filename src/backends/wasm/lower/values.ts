@@ -21,7 +21,6 @@ import {
     scalarType,
     tableIndex,
     tag,
-    text,
     unsupported,
     variantLayout,
     type WasmLowering,
@@ -257,36 +256,6 @@ const equalityShape = (low: WasmLowering, id: string, active = new Set<string>()
         if (l.kind === 'unit') return key('unit');
         return key('scalar', scalarType(low, id));
     });
-};
-
-const displayShape = (
-    low: WasmLowering,
-    id: string,
-    nested: boolean,
-    active = new Set<string>(),
-): string => {
-    const l = layout(low, id);
-    return shapeVisit(
-        `display:${id}:${nested}`,
-        active,
-        key('cycle', 'display', id, nested),
-        () => {
-            if (l.kind === 'unit') return key('unit');
-            if (l.kind === 'string') return key('string', nested);
-            if (l.kind === 'record')
-                return key(
-                    'record',
-                    child(fieldsShape(low, id)),
-                    ...children(low, id).map((c) => child(displayShape(low, c, true, active))),
-                );
-            if (l.kind === 'bool') return key('bool');
-            if (l.kind === 'f64' || l.kind === 'i64' || l.kind === 'char')
-                return key('fmt', l.kind);
-            if (l.kind === 'u8' || l.kind === 'u32') return key('fmt', 'word32');
-            if (l.kind === 'u64') return key('fmt', 'word64');
-            return unsupported(`String interpolation of ${l.kind}`);
-        },
-    );
 };
 
 /**
@@ -766,66 +735,6 @@ export function equality(low: WasmLowering, id: string): string {
         result = op(`${scalarType(low, id)}.eq`, scalarRead(low, id, p), scalarRead(low, id, q));
     b.emit(result);
     return name;
-}
-
-/** A function that returns the text of a value for string interpolation. */
-function scalarDisplay(low: WasmLowering, b: Builder, id: string, raw: I): I {
-    const l = layout(low, id);
-    if (l.kind === 'bool') {
-        const out = b.local();
-        const yes = b.into(() => b.emit(set(out, text(low, b, 'true')))),
-            no = b.into(() => b.emit(set(out, text(low, b, 'false'))));
-        b.emit(iff(raw, yes, no));
-        return get(out);
-    }
-    if (l.kind === 'f64') return call('format_number', raw);
-    if (l.kind === 'i64') return call('format_int', raw);
-    if (l.kind === 'char') return call('format_char', raw);
-    if (['u8', 'u32', 'u64'].includes(l.kind))
-        return call('format_word', l.kind === 'u64' ? raw : op('i64.extend_i32_u', raw));
-    return unsupported(`String interpolation of ${l.kind}`);
-}
-
-export function display(low: WasmLowering, id: string, nested = false): string {
-    const key = displayShape(low, id, nested),
-        old = low.displayNames.get(key);
-    if (old) return old;
-    const fn = func(`display${low.displayNames.size}`, 1),
-        b = new Builder(fn),
-        l = layout(low, id),
-        p = get('p0');
-    low.displayNames.set(key, fn.name);
-    low.module.functions.push(fn);
-    let result: I;
-    if (l.kind === 'unit') result = text(low, b, '()');
-    else if (l.kind === 'string') {
-        const bytesField = headerField(low, id, 0),
-            lengthField = headerField(low, id, 1);
-        result = nested
-            ? call('quote_string', loadField(bytesField, p), loadField(lengthField, p))
-            : p;
-    } else if (l.kind === 'record') {
-        result = text(low, b, '(');
-        const fields = physicalFields(low, id);
-        children(low, id).forEach((child, n) => {
-            if (n) result = b.save(call('string_concat', result, text(low, b, ', ')));
-            const field = fields[n]!;
-            const shown =
-                field.access === 'inline'
-                    ? scalarDisplay(low, b, child, loadField(field, p))
-                    : call(display(low, child, true), loadField(field, p));
-            result = b.save(call('string_concat', result, shown));
-        });
-        result = call('string_concat', result, text(low, b, ')'));
-    } else if (l.kind === 'bool') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
-    else if (l.kind === 'f64') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
-    else if (l.kind === 'i64') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
-    else if (l.kind === 'char') result = scalarDisplay(low, b, id, scalarRead(low, id, p));
-    else if (['u8', 'u32', 'u64'].includes(l.kind))
-        result = scalarDisplay(low, b, id, scalarRead(low, id, p));
-    else return unsupported(`String interpolation of ${l.kind}`);
-    b.emit(result);
-    return fn.name;
 }
 
 /**

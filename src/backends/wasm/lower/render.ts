@@ -7,17 +7,20 @@ import {
     type DisplayShape,
 } from '@/src/display-shape.ts';
 import { child, key } from '@/src/keys.ts';
-import { loadField, type FieldAccess } from '../layout.ts';
-import { add, drop, load, op } from '../runtime.ts';
+import { loadField, stringBox, type FieldAccess } from '../layout.ts';
+import { add, drop, global, globalSet, load, op } from '../runtime.ts';
 import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import type { ValueType } from '../syntax.ts';
+import { poisonReclaimed } from './arena.ts';
 import { Builder, blockLoop, each } from './builder.ts';
+import { floatText } from './interpolate.ts';
 import {
     element,
     headerField,
     layout,
     physicalFields,
     scalarRead,
+    staticText,
     tag,
     unsupported,
     type WasmLowering,
@@ -26,8 +29,8 @@ import { eachSlot, slotKey, slotValue } from './tables.ts';
 import { loadStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 
 /**
- * The host builds the text of an assertion's operands, since it writes numbers, Chars and
- * Strings. A module imports these only if it renders.
+ * The host builds the text of an assertion's operands, since it writes whole numbers, Chars
+ * and Strings. A module imports these only if it renders.
  */
 function host(low: WasmLowering, name: string, params: ValueType[], ...args: I[]): I {
     const results: ValueType[] = name === 'display_finish' ? ['i32'] : [];
@@ -38,15 +41,37 @@ function host(low: WasmLowering, name: string, params: ValueType[], ...args: I[]
 
 /** Append the same text for every value. */
 export function appendLiteral(low: WasmLowering, b: Builder, value: string): void {
-    const bytes = new TextEncoder().encode(value),
-        offset = low.dataEnd;
-    low.module.data.push({ offset, bytes });
-    low.dataEnd += bytes.length;
-    b.emit(host(low, 'display_text', ['i32', 'i32'], i32(offset), i32(bytes.length)));
+    const bytes = new TextEncoder().encode(value);
+    b.emit(host(low, 'display_text', ['i32', 'i32'], staticText(low, bytes), i32(bytes.length)));
 }
 
 /** The text appended since the last call, as a new String. */
 export const finishText = (low: WasmLowering): I => host(low, 'display_finish', []);
+
+/** A function that appends a Float as source writes it, and gives back what that allocated. */
+function floatRenderer(low: WasmLowering): string {
+    const name = 'show_float';
+    if (low.module.functions.some((fn) => fn.name === name)) return name;
+    const fn = func(name, 1, []),
+        b = new Builder(fn);
+    fn.params[0]!.type = 'f64';
+    low.module.functions.push(fn);
+    const mark = b.save(global('heap')),
+        text = b.save(floatText(low, 'literal', get('p0')));
+    b.emit(
+        host(
+            low,
+            'display_text',
+            ['i32', 'i32'],
+            load(text, stringBox.bytes),
+            load(text, stringBox.length),
+        ),
+    );
+    if (low.options.poisonReclaimed)
+        poisonReclaimed(b, mark, global('heap')).forEach((one) => b.emit(one));
+    b.emit(globalSet('heap', mark));
+    return name;
+}
 
 /** Append a scalar that is a raw Wasm value, so not a String. */
 function appendScalar(low: WasmLowering, b: Builder, scalar: DisplayScalar, value: I): void {
@@ -58,7 +83,7 @@ function appendScalar(low: WasmLowering, b: Builder, scalar: DisplayScalar, valu
                 b.into(() => appendLiteral(low, b, 'false')),
             ),
         );
-    else if (scalar === 'f64') b.emit(host(low, 'display_float', ['f64'], value));
+    else if (scalar === 'f64') b.emit(call(floatRenderer(low), value));
     else if (scalar === 'i64') b.emit(host(low, 'display_int', ['i64'], value));
     else if (scalar === 'u64') b.emit(host(low, 'display_word', ['i64'], value));
     else if (scalar === 'u8' || scalar === 'u32')

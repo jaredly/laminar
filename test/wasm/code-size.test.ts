@@ -168,7 +168,7 @@ describe('phase 6 reachability, shape-keyed helpers and cold outlining', () => {
         const compiled = compile('1 + 2');
         const module = lowerWasm(compiled.concrete(), { maxMemoryPages: 4096 });
         expect(module.functions.some((f) => f.name === 'lens_finish')).toBe(false);
-        expect(module.functions.some((f) => f.name === 'string_concat')).toBe(false);
+        expect(module.functions.some((f) => f.name === 'word_length')).toBe(false);
         expect(WebAssembly.validate(encodeWasm(module))).toBe(true);
     });
 

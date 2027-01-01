@@ -9,8 +9,8 @@ import type { Instruction as I, WasmModule } from '../syntax.ts';
  * `reset` and `allocate`, and standalone `main`), the start function, and any table slot named by
  * a reachable tagged `tableTarget` constant (closures, disposers, restoration callbacks, header
  * table slots). Table entries are compacted in their original relative order and tagged slots
- * are rewritten; slot zero is still reserved by the encoder. Functions, signatures and names
- * stay deterministic.
+ * are rewritten; slot zero is still reserved by the encoder. Static bytes that no kept function
+ * has the address of are dropped. Functions, signatures and names stay deterministic.
  */
 export type PruneResult = {
     readonly removed: readonly string[];
@@ -21,12 +21,17 @@ export type PruneResult = {
     readonly tableSlots: ReadonlyMap<string, number>;
 };
 
-type Refs = { readonly calls: Set<string>; readonly tableTargets: Set<string> };
+type Refs = {
+    readonly calls: Set<string>;
+    readonly tableTargets: Set<string>;
+    readonly data: Set<number>;
+};
 
 const collectRefs = (instructions: readonly I[], out: Refs): void => {
     for (const i of instructions) {
         if (i.op === 'call' && typeof i.immediate === 'string') out.calls.add(i.immediate);
         if (i.tableTarget !== undefined) out.tableTargets.add(i.tableTarget);
+        if (i.dataAddress) out.data.add(Number(i.immediate));
         collectRefs(i.args, out);
         if (i.then) collectRefs(i.then, out);
         if (i.else) collectRefs(i.else, out);
@@ -36,7 +41,7 @@ const collectRefs = (instructions: readonly I[], out: Refs): void => {
 const references = (module: WasmModule): Map<string, Refs> => {
     const map = new Map<string, Refs>();
     for (const fn of module.functions) {
-        const refs: Refs = { calls: new Set(), tableTargets: new Set() };
+        const refs: Refs = { calls: new Set(), tableTargets: new Set(), data: new Set() };
         collectRefs(fn.body, refs);
         map.set(fn.name, refs);
     }
@@ -88,6 +93,9 @@ export function pruneUnreachable(module: WasmModule): PruneResult {
     for (const fn of kept) rewrite(fn.body);
     const removed = module.functions.filter((fn) => !reachable.has(fn.name)).map((fn) => fn.name);
     module.functions = kept;
+    // A segment keeps its address, so what is dropped leaves a gap in memory but no bytes here.
+    const data = new Set(kept.flatMap((fn) => [...refs.get(fn.name)!.data]));
+    module.data = module.data.filter((segment) => data.has(segment.offset));
     module.table = table;
     return { removed, reachable, table, tableSlots };
 }

@@ -1467,17 +1467,18 @@ export function beginArenaRegion(f: FunctionState, _region: ArenaRegion): void {
     f.b.emit(set(mark, global('heap')));
 }
 
-function poisonReclaimed(b: Builder, mark: I): I[] {
+/** Overwrites the bytes from `from` to `end`, which were given back. */
+export function poisonReclaimed(b: Builder, from: I, end: I): I[] {
     const tmp = b.local();
     const label = `scrub${b.fn.locals.length}`;
     const body: I[] = [
-        ins('br_if', [op('i32.ge_u', get(tmp), global('heap'))], label + 'end'),
+        ins('br_if', [op('i32.ge_u', get(tmp), end)], label + 'end'),
         ins('i32.store8', [get(tmp), i32(0xa5)]),
         set(tmp, op('i32.add', get(tmp), i32(1))),
         ins('br', [], label),
     ];
     const loop: I = { op: 'loop', args: [], immediate: label, then: body };
-    return [set(tmp, mark), { op: 'block', args: [], immediate: label + 'end', then: [loop] }];
+    return [set(tmp, from), { op: 'block', args: [], immediate: label + 'end', then: [loop] }];
 }
 
 /**
@@ -1506,7 +1507,7 @@ export function endArenaRegion(f: FunctionState, region: ArenaRegion): void {
 /** Gives back what was allocated since `mark` was saved, unless an error is pending. */
 export function rewindArena({ low, b }: FunctionState, mark: string): void {
     const rewind: I[] = [];
-    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, get(mark)));
+    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, get(mark), global('heap')));
     rewind.push(globalSet('heap', get(mark)));
     b.emit(iff(op('i32.eqz', global('error')), rewind));
 }

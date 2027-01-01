@@ -5,6 +5,7 @@ import {
     func,
     get,
     i32,
+    i64,
     iff,
     ins,
     set,
@@ -480,25 +481,88 @@ export function runtime(module: WasmModule): void {
         i32(0),
     ];
     module.functions.push(lensPlace(), listStep());
-    const concat = func('string_concat', 2);
-    concat.locals = ['length', 'bytes', 'result'].map((name) => ({ name, type: 'i32' }));
-    concat.body = [
-        set('length', add(load(get('p0'), stringBox.length), load(get('p1'), stringBox.length))),
-        set('bytes', call('allocate', get('length'))),
-        ins('memory.copy', [
-            get('bytes'),
-            load(get('p0'), stringBox.bytes),
-            load(get('p0'), stringBox.length),
-        ]),
-        ins('memory.copy', [
-            add(get('bytes'), load(get('p0'), stringBox.length)),
-            load(get('p1'), stringBox.bytes),
-            load(get('p1'), stringBox.length),
-        ]),
-        set('result', call('allocate', i32(stringBox.size))),
-        store(get('result'), get('bytes'), stringBox.bytes),
-        store(get('result'), get('length'), stringBox.length),
-        get('result'),
+    // The number of decimal digits of the unsigned `p0`, from 1 to 20.
+    const wordLength = func('word_length', 1);
+    wordLength.params[0]!.type = 'i64';
+    wordLength.locals = [
+        { name: 'count', type: 'i32' },
+        { name: 'power', type: 'i64' },
+    ];
+    wordLength.body = [
+        set('count', i32(1)),
+        set('power', i64(10n)),
+        {
+            op: 'block',
+            immediate: 'done',
+            args: [],
+            then: [
+                {
+                    op: 'loop',
+                    immediate: 'again',
+                    args: [],
+                    then: [
+                        ins('br_if', [op('i64.lt_u', get('p0'), get('power'))], 'done'),
+                        set('count', add(get('count'), i32(1))),
+                        set('power', op('i64.mul', get('power'), i64(10n))),
+                        // 10^20 does not fit, and no word has more digits.
+                        ins('br_if', [op('i32.lt_u', get('count'), i32(20))], 'again'),
+                    ],
+                },
+            ],
+        },
+        get('count'),
+    ];
+    // Writes the decimal digits of the unsigned `p1`, of which the last goes before `p0`. Eight at a
+    // time are taken from a number over 32 bits, as division of the smaller type is faster.
+    const writeWord = func('write_word', 2, []);
+    writeWord.params[1]!.type = 'i64';
+    writeWord.locals = [{ name: 'rest', type: 'i64' }, ...i32Locals(['part', 'least', 'tens'])];
+    writeWord.body = [
+        {
+            op: 'loop',
+            immediate: 'again',
+            args: [],
+            then: [
+                set('rest', i64(0n)),
+                set('least', i32(1)),
+                iff(op('i64.gt_u', get('p1'), i64(0xffffffffn)), [
+                    set('rest', op('i64.div_u', get('p1'), i64(100000000n))),
+                    set('least', i32(8)),
+                ]),
+                set(
+                    'part',
+                    op(
+                        'i32.wrap_i64',
+                        op('i64.sub', get('p1'), op('i64.mul', get('rest'), i64(100000000n))),
+                    ),
+                ),
+                {
+                    op: 'loop',
+                    immediate: 'digit',
+                    args: [],
+                    then: [
+                        set('tens', op('i32.div_u', get('part'), i32(10))),
+                        set('p0', op('i32.sub', get('p0'), i32(1))),
+                        ins('i32.store8', [
+                            get('p0'),
+                            add(
+                                i32(48),
+                                op('i32.sub', get('part'), op('i32.mul', get('tens'), i32(10))),
+                            ),
+                        ]),
+                        set('part', get('tens')),
+                        set('least', op('i32.sub', get('least'), i32(1))),
+                        ins(
+                            'br_if',
+                            [op('i32.or', get('part'), op('i32.gt_s', get('least'), i32(0)))],
+                            'digit',
+                        ),
+                    ],
+                },
+                set('p1', get('rest')),
+                ins('br_if', [op('i64.ne', get('p1'), i64(0n))], 'again'),
+            ],
+        },
     ];
     // A new string holding `p2` bytes copied from `p0 + p1`.
     const slice = func('string_slice', 3);
@@ -630,7 +694,8 @@ export function runtime(module: WasmModule): void {
         lensGet,
         lensSet,
         lensFinish,
-        concat,
+        wordLength,
+        writeWord,
         slice,
         hasPrefix,
         find,
