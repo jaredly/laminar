@@ -520,12 +520,16 @@ function scanCode(
 }
 
 /** Classifies the one private direct ABI of every concrete code in the program. */
-export function classifyDirectCodes(low: WasmLowering): Map<string, DirectCodePlan> {
+export function classifyDirectCodes(
+    low: WasmLowering,
+    /** Lens parameters to keep boxed, as `codeId/index`. */
+    boxed: ReadonlySet<string> = new Set(),
+): Map<string, DirectCodePlan> {
     const forms = new Map<string, DirectParamForm[]>();
     const initial = (c: ConcreteCode): DirectParamForm[] =>
-        c.parameters.map((p) => {
+        c.parameters.map((p, n) => {
             if (p.lensPlace) {
-                if (changesType((id) => layout(low, id), p.layout))
+                if (boxed.has(`${c.id}/${n}`) || changesType((id) => layout(low, id), p.layout))
                     return { kind: 'boxed', layout: p.layout, lens: true };
                 const valueLayout = endpoint(low, p.layout);
                 const scalar = scalarKind(low, valueLayout);
@@ -583,7 +587,7 @@ export function classifyDirectCodes(low: WasmLowering): Map<string, DirectCodePl
                 const root = rootKey('param', String(n));
                 const unsup = mergedUnsupported.has(root);
                 if (p.lensPlace) {
-                    if (changesType((id) => layout(low, id), p.layout))
+                    if (boxed.has(`${c.id}/${n}`) || changesType((id) => layout(low, id), p.layout))
                         return { kind: 'boxed', layout: p.layout, lens: true };
                     const valueLayout = endpoint(low, p.layout);
                     const scalar = scalarKind(low, valueLayout);
