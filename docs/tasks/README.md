@@ -69,6 +69,8 @@ It splits into six tasks:
   [owned-box reuse plan](../plans/owned-box-reuse.md).
 - [Unify browser host adapters](../done/unify-browser-host-adapters.md): one implementation per platform,
   shared by the reference and compiled TypeScript engines.
+- [Reuse inferred and lowered modules between compiles](module-level-backend-caching.md): cache the C, Go
+  and Wasm pipeline per module, starting with the Float formatter.
 - Left over from closed plans: [code generation candidates](codegen-optimization-candidates.md),
   [comments in generated code](compiler-output-comments.md),
   [highlighting large files](highlight-large-files.md) and
