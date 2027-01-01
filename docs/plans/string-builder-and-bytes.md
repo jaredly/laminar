@@ -153,12 +153,16 @@ Done.
 
 ### Phase 5: TypeScript (simple)
 
+Done.
+
 - A `StringBuilder` class in `backends/ts/runtime.ts` that concatenates onto one JavaScript string
   and tracks the UTF-8 byte count. Reserve the name, map the type, and add copying, following what
   phase 4 of [Map and Set](../done/map-and-set.md) did for its classes.
 - Tests: the phase 4 tests on `ts` and `ts-browser`.
 
 ### Phase 6: concrete layout and C (complex)
+
+Done.
 
 - Add a `string_builder` layout kind to the concrete IR and verifier, following the `map` kind.
 - C: a heap cell holding the existing `string_builder` struct. Append reuses `appendValue` and the
