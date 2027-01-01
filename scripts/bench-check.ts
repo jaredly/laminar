@@ -1,4 +1,4 @@
-// Check benchmark (docs/plans/check-performance.md, Phase 0): wall time of `laminar check` on the
+// Check benchmark (docs/done/check-performance.md, Phase 0): wall time of `laminar check` on the
 // game-2d asteroids and empty apps, cold and warm. Run with `bun run bench:check`.
 //
 // Each app is checked in a child process `RUNS` times with an empty item cache (a new temporary
