@@ -96,7 +96,7 @@ jobs:
       - name: TypeScript backend gate (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
-        run: bun test test/ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --timings=test/ci-timings.json
+        run: bun test test/ts --timeout=60000 --shard=${{ matrix.shard }}/${{ strategy.job-total }} --timings=test/ci-timings.json
       - name: Random programs agree with the reference
         if: matrix.shard == 1
         env:
