@@ -111,7 +111,12 @@ export function platformGraph(
     graph.additionalSources = declared.map(({ source }) => source);
     graph.validateHeaders = (source, found) => {
         if (source.id !== input.root.id || found.length !== 1 || found[0]?.type !== 'app-header')
-            fail(source, 'header-context', 'Only the application root may select a platform');
+            failAt(
+                source,
+                { start: found[0]!.loc, end: found[0]!.loc + 1 },
+                'header-context',
+                'Only the application root may select a platform',
+            );
         headerItems(source, input.session?.parse);
     };
     // Contract type names resolve in the platform scope, independently of application
