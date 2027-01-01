@@ -126,7 +126,7 @@ the full suite.
   passed as a value, and forwarding through a generic function's clause. Run on reference, TS, C,
   Go and Wasm, following `test/where-clauses-integration.test.ts`.
 
-### Phase 2: `String.compare` (simple)
+### Phase 2: `String.compare` (simple) (complete)
 
 - Add a `stringCompare` native returning `Int` (-1, 0, 1), with visibility `library`, and define
   `String.compare` over it in the order library. Follow every site that handles

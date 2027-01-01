@@ -490,7 +490,7 @@ literals and interpolation, tuples, records and record updates, constructors, mo
 constructor lenses and temporary lenses), closures and named local functions, calls of any
 function value, owned lenses (in the typed IR; see above), and these natives: the scalar ones
 (`scalarNativeNames` in [`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`,
-`stringCharCount`, `stringByteCount`, `stringSplit`, `stringJoin`, `stringStripPrefix`,
+`stringCharCount`, `stringByteCount`, `stringSplit`, `stringJoin`, `stringStripPrefix`, `stringCompare`,
 `panic`, `assert`, `print`, `write`, `fst`, and the vector ones: `[::]`, `[:push:]`, `[]`,
 `array`, `size`, `swapElements` and `slice`, with `[:reverse:]` and `[:pop:]`, which only loops use. Also `throw` and `try`, and so every error
 that these natives throw.

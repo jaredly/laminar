@@ -614,6 +614,15 @@ const importDefinitions: readonly RuntimeImport[] = [
             'The rest of a string after a prefix it starts with, in Some; None otherwise; an empty prefix gives the whole string',
     },
     {
+        name: 'stringCompare',
+        signature: () => fn([reads(string), reads(string)], plain(int)),
+        arguments: ['owned', 'owned'],
+        result: 'owned',
+        backends: all,
+        semantics:
+            'Compares two strings by Unicode scalar value: -1, 0 or 1 as the first is less than, equal to or greater than the second; a proper prefix is less',
+    },
+    {
         name: 'getInput',
         signature: () => fn([reads(string)], plain(string)),
         arguments: ['owned'],
@@ -900,6 +909,7 @@ const tsImports = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringCompare',
     'print',
     'getInput',
 ]);
@@ -955,6 +965,7 @@ const wasmImports = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringCompare',
     '[::]',
     '[:push:]',
     'array',

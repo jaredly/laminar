@@ -105,6 +105,8 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     ),
     // Only the compiler names it, once a program is checked: `src/specialize/held-sends.ts`.
     { native: 'chanSendLinear', visibility: 'internal' },
+    // What the compiler's own `laminar:order` library is written with.
+    { native: 'stringCompare', visibility: 'library' },
 ];
 
 /** Old spellings are diagnostic hints only, never source bindings. */

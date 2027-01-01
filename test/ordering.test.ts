@@ -136,6 +136,33 @@ const samples: { name: string; source: string; expected: unknown }[] = [
 }`,
         expected: [-1, 1, 0, -1, -1],
     },
+    {
+        name: 'String.compare orders empty strings and proper prefixes',
+        source: `{
+    (sign(String.compare("", "")), sign(String.compare("", "a")), sign(String.compare("a", "")),
+     sign(String.compare("ab", "abc")), sign(String.compare("abc", "ab")), sign(String.compare("abc", "abc")),
+     sign(String.compare("b", "abc")))
+}`,
+        expected: [0, -1, 1, -1, 1, 0, 1],
+    },
+    {
+        name: 'String.compare sorts an embedded NUL as a byte',
+        source: `{
+    (sign(String.compare("a${'$'}{Char.fromCode(0)}b", "a${'$'}{Char.fromCode(0)}c")),
+     sign(String.compare("a${'$'}{Char.fromCode(0)}", "a")), sign(String.compare("a", "a${'$'}{Char.fromCode(0)}")),
+     sign(String.compare("${'$'}{Char.fromCode(0)}", "")), sign(String.compare("a${'$'}{Char.fromCode(0)}", "a${'$'}{Char.fromCode(0)}")))
+}`,
+        expected: [-1, 1, -1, 1, 0],
+    },
+    {
+        name: 'String.compare uses code points, not UTF-16 units',
+        source: `{
+    (sign(String.compare("😀", "Ａ")), sign(String.compare("Ａ", "😀")), sign(String.compare("é", "z")),
+     sign(String.compare("€", "😀")), sign(String.compare("e\u0301", "é")), sign(String.compare("é", "é")),
+     sign(String.compare("aé€😀", "aé€😀")))
+}`,
+        expected: [1, -1, 1, -1, -1, 0, 0],
+    },
 ];
 
 // A compiled backend with a small stack shows whether `List.compare` is tail recursive. The

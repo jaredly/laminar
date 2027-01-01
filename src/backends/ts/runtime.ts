@@ -1960,6 +1960,20 @@ export function stringStripPrefix(
         : { tag: 'None', items: [] };
 }
 
+/** Code point order, which is not `<` on JavaScript strings: that compares UTF-16 units. */
+export function stringCompare(left: string, right: string): number {
+    let i = 0,
+        j = 0;
+    while (i < left.length && j < right.length) {
+        const a = left.codePointAt(i)!,
+            b = right.codePointAt(j)!;
+        if (a !== b) return a < b ? -1 : 1;
+        i += a > 0xffff ? 2 : 1;
+        j += b > 0xffff ? 2 : 1;
+    }
+    return i < left.length ? 1 : j < right.length ? -1 : 0;
+}
+
 /** Metadata is copied with values; result formatting stops before the payload. */
 export function markReported<T>(value: T, descriptor?: { opaque: string }): T {
     if (descriptor && value && typeof value === 'object')

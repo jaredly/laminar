@@ -389,6 +389,17 @@ function stringStripPrefix({ low, b, a, c, argLayouts }: NativeCall): I {
     return get(result);
 }
 
+/** `String.compare`: -1, 0 or 1 by the bytes of the two strings, then by their lengths. */
+function stringCompare({ low, b, a, c, argLayouts, box }: NativeCall): I {
+    const bytes = b.save(loadField(headerField(low, argLayouts[0]!, 0), a)),
+        length = b.save(loadField(headerField(low, argLayouts[0]!, 1), a)),
+        otherBytes = b.save(loadField(headerField(low, argLayouts[1]!, 0), c)),
+        otherLength = b.save(loadField(headerField(low, argLayouts[1]!, 1), c));
+    return box(
+        op('i64.extend_i32_s', call('string_compare', bytes, length, otherBytes, otherLength)),
+    );
+}
+
 /** `String.split`: literal non-overlapping fields, or scalar fields for an empty separator. */
 function stringSplit({ low, b, a, c, result, argLayouts }: NativeCall): I {
     const cons = tag(low, 'cons'),
@@ -1250,6 +1261,7 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['stringSplit', boxed(stringSplit)],
     ['stringJoin', boxed(stringJoin)],
     ['stringStripPrefix', boxed(stringStripPrefix)],
+    ['stringCompare', boxed(stringCompare)],
     ['[::]', boxed(({ low, b, result }) => headerRecord(low, b, result, i32(0), i32(0)))],
     ['[:push:]', boxed(push)],
     ['[:reverse:]', boxed(reverse)],

@@ -22,6 +22,7 @@ import { preludeConstructors, preludeTypes } from './builtins.ts';
 import type { ResolvedPlatformSelection } from '../runtime-services.ts';
 import { builtinSourceBindings, libraryBindings } from './builtin-modules.ts';
 import { taskModuleId } from './task-library.ts';
+import { orderModuleId } from './order-library.ts';
 import { resolveMethod, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
@@ -244,7 +245,10 @@ export class Checker {
             environment === undefined
                 ? new Map([
                       ...builtinSourceBindings(),
-                      ...(unitId === unitIdentity(taskModuleId) ? libraryBindings() : []),
+                      ...(unitId === unitIdentity(taskModuleId) ||
+                      unitId === unitIdentity(orderModuleId)
+                          ? libraryBindings()
+                          : []),
                   ])
                 : new Map(
                       // Effectful services are never custom natives; they exist only as

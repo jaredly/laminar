@@ -73,6 +73,8 @@ const descriptions: Readonly<Record<string, string>> = {
         'Joins a list of strings with a separator between neighbours, in one buffered pass.',
     stringStripPrefix:
         'The rest of a string after a prefix it starts with, in `Some`; `None` otherwise; an empty prefix gives the whole string.',
+    stringCompare:
+        'Compares two strings by Unicode scalar value: -1, 0 or 1. A proper prefix is less.',
     'Char.isAsciiAlpha': 'Whether a `Char` is an ASCII letter: `A`-`Z` or `a`-`z`.',
     'Char.isAsciiDigit': 'Whether a `Char` is an ASCII digit: `0`-`9`.',
     'Char.isAsciiAlnum': 'Whether a `Char` is an ASCII letter or digit.',

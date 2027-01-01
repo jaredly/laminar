@@ -77,6 +77,10 @@ export function simpleNative(
     if (op === '%') return go`${floatRemainder(low)}(${args[0]}, ${args[1]})`;
     if (op === 'charList') return go`${charList(low, result)}(${args[0]})`;
     if (op === 'stringByteCount') return go`int64(len(${args[0]}))`;
+    if (op === 'stringCompare') {
+        low.registry.pkg('strings');
+        return go`int64(strings.Compare(${args[0]}, ${args[1]}))`;
+    }
     if (op === 'stringCharCount') return go`${stringCharCount(low)}(${args[0]})`;
     if (op === 'stringSplit') return go`${stringSplit(low, result)}(${args[0]}, ${args[1]})`;
     if (op === 'stringJoin')

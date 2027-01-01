@@ -75,6 +75,7 @@ export const linearNatives = [
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringCompare',
     'panic',
     'assert',
     'print',

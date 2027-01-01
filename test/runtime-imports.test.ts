@@ -109,6 +109,7 @@ const probes: Record<string, string> = {
     stringSplit: 'String.split("a,b", ",")',
     stringJoin: 'String.join(["a", "b"], ",")',
     stringStripPrefix: 'String.stripPrefix("abc", "a")',
+    stringCompare: 'String.compare("a", "b")',
     getInput: 'getInput("")',
     print: 'print("x")',
     write: 'write("x")',

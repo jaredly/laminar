@@ -21,6 +21,7 @@ export const orderMemberSpellings = [
     'Char.compare',
     'Bool.compare',
     'Float.compare',
+    'String.compare',
     'Option.compare',
     'Result.compare',
     'List.compare',
@@ -163,6 +164,22 @@ impl Float {
             }
         } else {
             Ordering.Equal
+        }
+    }
+}
+
+impl String {
+    // The order of Unicode scalar values, as stringCompare gives it. Not the less-than operator,
+    // which compares UTF-16 code units.
+    compare :: (String, String) => Ordering
+    fn compare(a, b) {
+        let c = stringCompare(a, b)
+        if c < 0 {
+            Ordering.Less
+        } else if c == 0 {
+            Ordering.Equal
+        } else {
+            Ordering.Greater
         }
     }
 }
