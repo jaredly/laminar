@@ -2,6 +2,7 @@ import { UNWRAP, type SemanticType } from '@/src/frontend/elaborated.ts';
 import { cleanupPermissions } from '@/src/optimized-ir/permissions.ts';
 import {
     wrapperStep,
+    stepName,
     type Cleanup,
     type SlotRef,
     type UnwindStep,
@@ -17,7 +18,7 @@ export function pathOf(f: FunctionState, s: SlotRef): (string | number)[] {
     let t = f.placeTypes.get(s.place);
     const path: (string | number)[] = [];
     for (const step of s.path) {
-        const wrap = t && wrapperStep(f.m.program.imports, t, step);
+        const wrap = t && wrapperStep(f.m.program.imports, t, stepName(step));
         if (wrap) {
             path.push('items', 0);
             t = wrap.held;
@@ -27,12 +28,13 @@ export function pathOf(f: FunctionState, s: SlotRef): (string | number)[] {
             path.push('items', 0);
             t = undefined;
         } else {
-            path.push(step);
+            const name = stepName(step);
+            path.push(name);
             t =
                 t?.tag === 'tuple'
-                    ? t.items[step as number]
+                    ? t.items[name as number]
                     : t?.tag === 'record'
-                      ? t.fields.find((field) => field.name === step)?.type
+                      ? t.fields.find((field) => field.name === name)?.type
                       : undefined;
         }
     }

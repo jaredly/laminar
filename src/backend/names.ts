@@ -1,9 +1,9 @@
 import { isWordStorage } from '../scalars.ts';
-import { nestedBlocks } from '../typed-ir/typed-ir.ts';
+import { nestedBlocks, sameStep } from '../typed-ir/typed-ir.ts';
 import { presentationName } from '../concrete-ir/layout-definitions.ts';
 import type { ConcreteCode, ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
-import type { BindingRecord, SemanticType } from '../frontend/elaborated.ts';
-import type { IRBlock, IRPattern, SlotRef } from '../typed-ir/typed-ir.ts';
+import type { SemanticType } from '../frontend/elaborated.ts';
+import type { IRBinding, IRBlock, IRPattern, SlotRef } from '../typed-ir/typed-ir.ts';
 
 /** A target's identifier namespace: words it reserves (keywords, predeclared and
  * runtime names) and the spelling of compiler-generated symbols, which source
@@ -44,13 +44,13 @@ export const patternSlots = (p: IRPattern): SlotRef[] =>
           : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
             ? p.items.flatMap(patternSlots)
             : [];
-export const sourceBinding = (bindings: readonly BindingRecord[], slot: SlotRef) =>
+export const sourceBinding = (bindings: readonly IRBinding[], slot: SlotRef) =>
     bindings.find(
         (b) =>
             b.kind !== 'global' &&
             b.place === slot.place &&
             b.path.length === slot.path.length &&
-            b.path.every((v, i) => v === slot.path[i]) &&
+            b.path.every((v, i) => sameStep(v, slot.path[i])) &&
             b.borrow === slot.permit &&
             !b.name.startsWith('$'),
     );

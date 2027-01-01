@@ -3,9 +3,8 @@
  * the tuple of its name-sorted fields: field paths become positions, record patterns become
  * tuple patterns, and record updates become moves out of their sources and one tuple.
  */
-import { semanticRecord, type SemanticType, type Step } from '../core/semantic.ts';
+import { semanticRecord, UNWRAP, type SemanticType } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
-import { child, key, pathKey } from '../keys.ts';
 import { onePattern, withArmsExpanded, type ArmChoice } from '../typed-ir/expand-arms.ts';
 import {
     armPatterns,
@@ -18,13 +17,13 @@ import {
     type IRBlock,
     type IRArmPattern,
     type IRPattern,
+    type IRStep,
     type IRUnit,
     type SlotRef,
     type TypedProgram,
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { alsoDropping } from '../ir-unwind.ts';
-import { verifyTypedProgram, type PositionObserver } from '../typed-ir/verify-ir.ts';
 
 type RecordUpdate = Extract<Instruction, { op: 'record' }>;
 type Field = { name: string; type: SemanticType };
@@ -34,13 +33,21 @@ type ErasedPattern = { pattern: IRPattern; after: Instruction[]; places: string[
 const fail = (message: string, origin?: string): never => {
     throw new BackendDiagnostic('record-erasure', message, origin);
 };
-const named = (path: Step[]) => path.some((step) => typeof step === 'string');
 const fieldsOf = (t: SemanticType, origin: string): Field[] => {
     const record = t.tag === 'tuple' && !t.items.length ? semanticRecord([]) : t;
     return record.tag === 'record' && !record.rest
         ? record.fields
         : fail('A record is still open after specialization', origin);
 };
+/** Where each step of `path` goes in the tuples that records are stored as. */
+const positionsOf = (path: IRStep[], origin: string): number[] =>
+    path.map((step) => {
+        if (typeof step === 'number') return step;
+        // What a wrapper holds is its position 0.
+        if (step === UNWRAP) return 0;
+        const at = fieldsOf(step.of, origin).findIndex((f) => f.name === step.field);
+        return at < 0 ? fail(`A step to ${step.field} is of a record without it`, origin) : at;
+    });
 const drops = (places: string[]): Cleanup[] =>
     places.map((place) => ({ kind: 'drop-place', slot: { place, path: [] } }));
 
@@ -58,34 +65,6 @@ const buildsRest: ArmChoice = (arm) => armPatterns(arm.pattern).some(bindsRest);
 /** `program` must be specialized: no type variables, though records and field names remain. */
 export function eraseRecordForms(input: TypedProgram): TypedProgram {
     const program = withArmsExpanded(input, buildsRest);
-    // This traversal is required even when assertion-only IR verification is disabled.
-    // Which position a name has depends on the record a place holds at that point, which the
-    // verifier tracks. One path object is one use; the key serves the declarations of a use.
-    const byUse = new Map<Step[], { key: string; positions: number[] }>();
-    const byKey = new Map<string, Map<string, number[]>>();
-    const positionKey = (unit: string, place: string, path: Step[]) =>
-        key('record-position', unit, place, child(pathKey(path)));
-    const positionsKey = (positions: readonly number[]) => key('positions', ...positions);
-    const observe: PositionObserver = (unit, place, path, positions) => {
-        if (!named(path)) return;
-        const found = positionsKey(positions);
-        const held = byUse.get(path);
-        if (held && held.key !== found) fail(`One use of a field path in ${unit} has two layouts`);
-        byUse.set(path, { key: found, positions: [...positions] });
-        const k = positionKey(unit, place, path);
-        const layouts = byKey.get(k) ?? new Map<string, number[]>();
-        layouts.set(found, [...positions]);
-        byKey.set(k, layouts);
-    };
-    verifyTypedProgram(program, { observe });
-    const positionsOf = (unit: string, place: string, path: Step[]): number[] | undefined => {
-        if (!named(path)) return path as number[];
-        const use = byUse.get(path);
-        if (use) return use.positions;
-        const all = byKey.get(positionKey(unit, place, path));
-        return all?.size === 1 ? [...all.values()][0] : undefined;
-    };
-
     const eraseUnit = (unit: IRUnit): IRUnit => {
         let next = 0;
         const fresh = (kind: string) => `${unit.id}/record-${kind}${next++}`;
@@ -103,9 +82,7 @@ export function eraseRecordForms(input: TypedProgram): TypedProgram {
             into.push({ op: 'bind', origin, value, pattern: { kind: 'drop', type } });
         const slot = (ref: SlotRef, origin: string): SlotRef => ({
             ...ref,
-            path:
-                positionsOf(unit.id, ref.place, ref.path) ??
-                fail('A field path has no known position', origin),
+            path: positionsOf(ref.path, origin),
         });
 
         const pattern = (p: IRPattern, origin: string): ErasedPattern => {
@@ -359,13 +336,11 @@ export function eraseRecordForms(input: TypedProgram): TypedProgram {
                 k,
                 k === 'path' ? v : visit(v),
             ]);
-            if (typeof object.place === 'string' && Array.isArray(object.path)) {
-                const positions = positionsOf(unit.id, object.place, object.path as Step[]);
-                // A binding nothing uses has no position to give; only its name is read later.
-                if (!positions && !('initialType' in object))
-                    fail(`A field path in ${unit.id} has no known position`);
-                return { ...Object.fromEntries(entries), path: positions ?? [] };
-            }
+            if (typeof object.place === 'string' && Array.isArray(object.path))
+                return {
+                    ...Object.fromEntries(entries),
+                    path: positionsOf(object.path as IRStep[], unit.id),
+                };
             return Object.fromEntries(entries);
         };
         return visit(rewritten) as IRUnit;

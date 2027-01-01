@@ -2,7 +2,7 @@
 // so that `compiler-version.ts`, which the build configuration loads, needs none of the compiler.
 
 /** Bump when `lowerTypedUnit` changes what it makes of an elaboration. */
-export const LOWERING_VERSION = 7;
+export const LOWERING_VERSION = 8;
 /**
  * Bump when any optimizer pass changes what it makes of a unit, or the table of native
  * semantics it reads (`src/native-semantics.ts`) does.

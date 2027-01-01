@@ -2,7 +2,7 @@ import { closedShape } from '../display-shape.ts';
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
-import { CANCELLED, eachParameter, receiverType } from '../core/semantic.ts';
+import { CANCELLED, eachParameter, fieldsOnly, receiverType } from '../core/semantic.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { pathKey } from '../keys.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
@@ -66,6 +66,11 @@ import {
     type IRScheme,
     type UnwindStep,
     wrapperStep,
+    type IRStep,
+    stepName,
+    pathNames,
+    pathPrefix,
+    pathsOverlap,
     definedFunction,
     rewrapped,
 } from './typed-ir.ts';
@@ -91,11 +96,11 @@ import {
 const NATIVE_SLICE = nativeDefinition('slice');
 const NATIVE_DUP = nativeDefinition('dup');
 
-type Revision = { readonly path: Step[]; readonly count: number };
+type Revision = { readonly path: IRStep[]; readonly count: number };
 type Revisions = Map<string, Revision>;
 type Slot = {
     type: SemanticType;
-    empty: Step[][];
+    empty: IRStep[][];
     version: Revisions;
     excluded?: ReadonlySet<string>;
     /**
@@ -129,7 +134,7 @@ type Cap =
           effects: { cap: Cap; type: SemanticType }[];
           /** What ending this lens performs, beside what ending those it rests on does. */
           ends?: SemanticEffects;
-          guards: { place: string; path: Step[]; version: number }[];
+          guards: { place: string; path: IRStep[]; version: number }[];
       }
     | { kind: 'scope'; inner: Cap; cleanup: Cleanup[]; retire: string[] }
     /**
@@ -161,7 +166,7 @@ type Cap =
           places: string[];
           versions: Map<string, Revisions>;
           baseLoans: string[];
-          guards: { place: string; path: Step[]; version: number }[];
+          guards: { place: string; path: IRStep[]; version: number }[];
           arms: { state: State; cap: Cap; restored: Cleanup[] }[];
       };
 type Value = {
@@ -185,23 +190,9 @@ type State = {
 };
 
 /**
- * Told, for a path through a place that names record fields, which positions those fields have
- * at that point of the program. A place can be reassigned a record of another shape.
- */
-export type PositionObserver = (
-    unit: string,
-    place: string,
-    path: Step[],
-    positions: number[],
-) => void;
-
-/**
  * Independent typed-IR validation: does not inspect source ASTs, inference state, or evaluator values.
  */
-export function verifyTypedProgram(
-    program: TypedProgram,
-    { observe }: { observe?: PositionObserver } = {},
-): void {
+export function verifyTypedProgram(program: TypedProgram): void {
     try {
         verifyRuntimeAuthority(program);
     } catch (error) {
@@ -444,9 +435,20 @@ export function verifyTypedProgram(
     /** The type one step into `t`, and its position in the tuple that stores `t`. */
     const component = (
         t: SemanticType,
-        step: Step,
+        step: IRStep,
     ): { type: SemanticType; at: number } | undefined => {
-        return placeComponent(program.imports, t, step);
+        // Record erasure takes the field's position from the step, so it must be of `t`.
+        if (typeof step === 'object') {
+            const holds = asRecord(t),
+                said = fieldsOnly(step.of);
+            if (holds.tag === 'record' && typeKey(fieldsOnly(holds)) !== typeKey(said))
+                fail(
+                    `A step to ${step.field} is of ${typeKey(said)}, not of ${typeKey(
+                        fieldsOnly(holds),
+                    )}`,
+                );
+        }
+        return placeComponent(program.imports, t, stepName(step));
     };
     /** Whether `i` is the constructor `name`: a declared one, or one of an erased union. */
     const constructs = (i: Instance, name: string): boolean => {
@@ -639,11 +641,11 @@ export function verifyTypedProgram(
                 origin,
             );
     };
-    const prefix = (a: Step[], b: Step[]) => a.length <= b.length && a.every((v, i) => v === b[i]);
-    const overlap = (a: Step[], b: Step[]) => prefix(a, b) || prefix(b, a);
+    const prefix = pathPrefix;
+    const overlap = pathsOverlap;
     // Each exact write path has a counter. A focus observes writes to itself,
     // descendants, and ancestors, but not disjoint siblings of the same root.
-    const revision = (versions: Revisions | undefined, path: Step[]): number =>
+    const revision = (versions: Revisions | undefined, path: IRStep[]): number =>
         versions
             ? [...versions.values()].reduce(
                   (n, entry) => n + (overlap(entry.path, path) ? entry.count : 0),
@@ -676,7 +678,8 @@ export function verifyTypedProgram(
         return advanced;
     };
     /** The paths of a set, in canonical order, as keys for comparison. */
-    const pathSet = (paths: Step[][]): string[] => [...new Set(paths.map(pathKey))].sort();
+    const pathSet = (paths: IRStep[][]): string[] =>
+        [...new Set(paths.map((path) => pathKey(pathNames(path))))].sort();
     if (program.schemaVersion !== 1) fail('Unknown IR version');
     const closedScheme = (scheme: IRUnit['signature'], definition: string): void => {
         validType(scheme.type);
@@ -995,7 +998,7 @@ export function verifyTypedProgram(
         const cap = (v: Value): Cap =>
             v.type.tag === 'flow' && v.cap ? v.cap : fail('Expected a lens capability');
         const access = (s: State, r: SlotRef): Slot => {
-            if (r.path.some((p) => typeof p !== 'string' && (!Number.isSafeInteger(p) || p < 0)))
+            if (r.path.some((p) => typeof p === 'number' && (!Number.isSafeInteger(p) || p < 0)))
                 fail('Invalid slot path');
             const slot = s.slots.get(r.place) ?? fail(`Unknown or retired place ${r.place}`);
             if (slot.released)
@@ -1025,13 +1028,8 @@ export function verifyTypedProgram(
         };
         const focus = (s: State, r: SlotRef): SemanticType => {
             let type = access(s, r).type;
-            const positions: number[] = [];
-            for (const step of r.path) {
-                const next = component(type, step) ?? fail('Invalid focus projection');
-                positions.push(next.at);
-                type = next.type;
-            }
-            observe?.(u.id, r.place, r.path, positions);
+            for (const step of r.path)
+                type = (component(type, step) ?? fail('Invalid focus projection')).type;
             return type;
         };
         /** Whether two lenses would alias storage that one of them might write. */
@@ -1046,13 +1044,11 @@ export function verifyTypedProgram(
             // Ending a lens of a shared value leaves it as it was; only its scope drops it.
             if (shared.has(r.place) && !empty) return eq(focus(s, r), value);
             unborrowed(s, r);
-            const positions: number[] = [];
-            const update = (t: SemanticType, path: Step[]): SemanticType => {
+            const update = (t: SemanticType, path: IRStep[]): SemanticType => {
                 if (!path.length) return value;
                 const next = component(t, path[0]!) ?? fail('Cannot update this projection');
-                positions.push(next.at);
                 const inner = update(next.type, path.slice(1));
-                const wrapper = wrapperStep(program.imports, t, path[0]!);
+                const wrapper = wrapperStep(program.imports, t, stepName(path[0]!));
                 if (wrapper) return rewrapped(program.imports, wrapper.whole, inner);
                 return t.tag === 'record'
                     ? {
@@ -1070,10 +1066,9 @@ export function verifyTypedProgram(
             };
             delete slot.excluded;
             slot.type = update(slot.type, r.path);
-            observe?.(u.id, r.place, r.path, positions);
             slot.empty = slot.empty.filter((p) => !overlap(p, r.path));
             if (empty) slot.empty.push(r.path);
-            const path = pathKey(r.path);
+            const path = pathKey(pathNames(r.path));
             const prior = slot.version.get(path);
             slot.version.set(path, {
                 path: prior?.path ?? [...r.path],
@@ -1131,7 +1126,7 @@ export function verifyTypedProgram(
                           : c.kind === 'focus'
                             ? fail('A focus is read through its view')
                             : c.read;
-        const empty = (s: State, c: Cap): Step[][] => {
+        const empty = (s: State, c: Cap): IRStep[][] => {
             switch (c.kind) {
                 case 'place':
                     return access(s, c.slot)
@@ -1670,16 +1665,17 @@ export function verifyTypedProgram(
             p: IRPattern,
             t: SemanticType,
             alias?: string,
-            path: Step[] = [],
-            at: number[] = [],
+            path: IRStep[] = [],
         ): void => {
             eq(p.type, t);
             switch (p.kind) {
                 case 'bind':
                     if (alias) {
-                        if (p.slot.place !== alias || !structuralEqual(p.slot.path, path))
+                        if (
+                            p.slot.place !== alias ||
+                            !structuralEqual(pathNames(p.slot.path), pathNames(path))
+                        )
                             fail('Lens parameter binding has an invalid projection');
-                        observe?.(u.id, p.slot.place, p.slot.path, at);
                     } else {
                         if (p.slot.path.length || p.slot.permit)
                             fail('Owned pattern binding is not an owning slot');
@@ -1702,25 +1698,20 @@ export function verifyTypedProgram(
                     if (t.tag !== 'tuple' || tupleItems(t).length !== p.items.length)
                         fail('Tuple pattern arity mismatch');
                     p.items.forEach((v, i) =>
-                        pattern(s, v, tupleItems(t)[i]!, alias, [...path, i], [...at, i]),
+                        pattern(s, v, tupleItems(t)[i]!, alias, [...path, i]),
                     );
                     return;
                 case 'record': {
                     const matched = matchedRecord(t);
                     if (matched.tag !== 'record')
                         return fail('Record pattern on a value that is not one');
+                    const of = fieldsOnly(matched);
                     for (const f of p.fields) {
+                        const step = { field: f.name, of };
                         const part =
-                            component(matched, f.name) ??
+                            component(matched, step) ??
                             fail('Record pattern names a missing field');
-                        pattern(
-                            s,
-                            f.pattern,
-                            part.type,
-                            alias,
-                            [...path, f.name],
-                            [...at, part.at],
-                        );
+                        pattern(s, f.pattern, part.type, alias, [...path, step]);
                     }
                     if (new Set(p.fields.map((f) => f.name)).size !== p.fields.length)
                         fail('Record pattern repeats a field');
@@ -1827,7 +1818,7 @@ export function verifyTypedProgram(
                     : p.kind === 'record'
                       ? [p.kind, p.fields.map((f) => [f.name, shape(f.pattern)])]
                       : p.kind === 'bind'
-                        ? [p.kind, p.slot]
+                        ? [p.kind, p.slot.place, pathNames(p.slot.path), p.slot.permit ?? null]
                         : [p.kind];
         /**
          * The patterns of a focus arm that has several. Each binds every part of the view, once, at
@@ -1906,7 +1897,7 @@ export function verifyTypedProgram(
             )
                 fail('Invalid focus loan');
             const refs = targets(owner);
-            const key = (r: SlotRef) => [r.place, r.path, r.permit ?? null];
+            const key = (r: SlotRef) => [r.place, pathNames(r.path), r.permit ?? null];
             if (!structuralEqual(refs.map(key), loan.owners!.map(key)))
                 fail('Focus owner protection mismatch');
             refs.forEach((r) => access(s, r));
@@ -2054,7 +2045,7 @@ export function verifyTypedProgram(
                         if (s.loans.has(i.loan) || loan.path.length || loan.parent)
                             fail('Invalid computed loan acquisition');
                         const refs = targets(c);
-                        const key = (r: SlotRef) => [r.place, r.path, r.permit ?? null];
+                        const key = (r: SlotRef) => [r.place, pathNames(r.path), r.permit ?? null];
                         if (!structuralEqual(refs.map(key), loan.owners.map(key)))
                             fail('Computed loan owner protection mismatch');
                         refs.forEach((r) => access(s, r));
@@ -2073,7 +2064,7 @@ export function verifyTypedProgram(
                         s.loans.has(i.loan) ||
                         c.kind !== 'place' ||
                         loan.place !== c.slot.place ||
-                        !structuralEqual(loan.path, c.slot.path) ||
+                        !structuralEqual(pathNames(loan.path), pathNames(c.slot.path)) ||
                         loan.parent !== c.slot.permit
                     )
                         fail('Invalid lexical loan acquisition');
@@ -2156,7 +2147,7 @@ export function verifyTypedProgram(
                                 );
                                 if (empty.some((p) => p.length <= depth))
                                     fail('Use after move', i.origin);
-                                holes = empty.map((p) => p[depth]!);
+                                holes = empty.map((p) => stepName(p[depth]!));
                                 type = focus(s, slot);
                                 write(s, slot, irUnit(), true);
                             } else type = plain(take(s, part.source.value));

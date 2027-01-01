@@ -38,6 +38,10 @@ import {
     type FocusArm,
     type RecordPart,
     type SlotRef,
+    type IRStep,
+    stepName,
+    pathNames,
+    sameStep,
     type TypedProgram,
     type UnwindStep,
     type ValueId,
@@ -122,7 +126,7 @@ type Lens =
      * Storage, which it has not read. With `reads`, others may read that storage while this lens
      * is in use, so the lens is given a view of what it holds and puts nothing back.
      */
-    | { kind: 'direct'; slot: SlotRef; reads: boolean }
+    | { kind: 'direct'; slot: Spot; reads: boolean }
     | { kind: 'bundle'; items: Lens[] }
     /** A constructor of lenses, whose focus is built from theirs. */
     | {
@@ -142,7 +146,12 @@ type Lens =
      * A focus already in hand: of a call's result, of a join, or of a temporary lens.
      * `owners` is the storage that `back` writes.
      */
-    | { kind: 'computed'; focus: Owned; owners: SlotRef[]; back: (value: Owned) => void };
+    | {
+          kind: 'computed';
+          focus: Owned;
+          owners: Spot[];
+          back: (value: Owned) => void;
+      };
 /** The lens parameters of a function that returns a lens: what `back` gives, and the released. */
 type TailFinals = { kept: (restored: Map<string, Owned>) => Var[]; released: string[] };
 /** A cleanup that waits for a lens's put-back. `restored` collects the lens parameters. */
@@ -167,13 +176,19 @@ type Argument = { value: Owned } | LensArgument | { moved: LensArgument };
  * Where the put-back of the owned lens in `place` is kept, as a place of its own, so that
  * arms and put-back functions track it as they do any other. The focus is in `place`.
  */
-const backOf = (place: string): SlotRef => ({ place: `${place} back`, path: [] });
+/**
+ * A slot of the typed IR, or a part of one. Only the names of its path are looked at, so a step
+ * added here to a record's field does not say what record it is of.
+ */
+type Spot = Omit<SlotRef, 'path'> & { path: readonly (IRStep | Step)[] };
+
+const backOf = (place: string): Spot => ({ place: `${place} back`, path: [] });
 /** Whether a place is one the lowering made to keep a put-back in. */
 const isBackPlace = (place: string): boolean => place.endsWith(' back');
 const EMPTY: Held = { kind: 'empty' };
 const LENT: Held = { kind: 'empty', lent: true };
 /** A slot of nothing, which is named only `t`. */
-const NOWHERE: SlotRef = { place: '', path: [] };
+const NOWHERE: Spot = { place: '', path: [] };
 const UNIT: Owned = { kind: 'unit' };
 
 const unsupported = (construct: string, origin?: string): never => {
@@ -202,7 +217,7 @@ const isSame = (a: Held, b: Held): boolean =>
             a.items.every((item, n) => isSame(item, b.items[n]!))
           : b.kind === 'empty';
 
-type Loan = { owners: SlotRef[]; close: () => void };
+type Loan = { owners: Spot[]; close: () => void };
 
 /**
  * One path of what is being written: the block at its end, and what holds there. A call that
@@ -299,7 +314,7 @@ class Lowering {
     /** The statements that take a variable apart, with the parts each makes. */
     private readonly splits = new WeakMap<Statement, Held & { kind: 'parts' }>();
     /** The storage behind the focus of such a loan, by the focus's place. */
-    private readonly loanOwners = new Map<string, SlotRef[]>();
+    private readonly loanOwners = new Map<string, Spot[]>();
     /** The natives whose call throws nothing, though they may: see `restoreErrors`. */
     private readonly silent = new Set<ValueId>();
     private next = 0;
@@ -976,19 +991,19 @@ class Lowering {
     // Places.
 
     /** What the source calls the storage at `slot`, or failing that what holds it. */
-    private nameOf(slot: SlotRef): string {
+    private nameOf(slot: Spot): string {
         if (isBackPlace(slot.place)) return 'back';
         const here = this.unit.bindings.filter(
             (b) =>
                 b.place === slot.place &&
                 b.path.length === slot.path.length &&
-                b.path.every((step, n) => step === slot.path[n]),
+                b.path.every((step, n) => sameStep(step, slot.path[n])),
         );
         const found = here.find((b) => b.borrow === slot.permit) ?? here[0];
         if (found && /^[A-Za-z][A-Za-z0-9_']*$/.test(found.name)) return found.name;
         if (!slot.path.length) return 't';
         // A field has a name of its own.
-        const step = slot.path.at(-1)!;
+        const step = stepName(slot.path.at(-1)!);
         if (typeof step === 'string' && step !== UNWRAP) return step;
         return this.nameOf({ ...slot, path: slot.path.slice(0, -1) });
     }
@@ -1024,7 +1039,7 @@ class Lowering {
     }
 
     /** Takes a whole value at `slot` apart, so that a part of it can move. */
-    private split(held: Held & { kind: 'whole' }, slot: SlotRef): Held & { kind: 'parts' } {
+    private split(held: Held & { kind: 'whole' }, slot: Spot): Held & { kind: 'parts' } {
         const { shape, types } = this.shapeOf(held.type);
         const items = types.map((type, n) => {
             const step = stepAt(shape, n);
@@ -1049,7 +1064,7 @@ class Lowering {
         return parts;
     }
 
-    private root(slot: SlotRef): Held {
+    private root(slot: Spot): Held {
         return this.places.get(slot.place) ?? broken(`no place ${slot.place}`);
     }
 
@@ -1057,14 +1072,15 @@ class Lowering {
      * Rejects use of storage that a joined lens holds. Typed IR protects what such a lens
      * focuses, but not what only a loan that one arm leaves open will put back.
      */
-    private available(slot: SlotRef, origin: string): void {
+    private available(slot: Spot, origin: string): void {
         const lent = (held: Held): boolean =>
             held.kind === 'parts' ? held.items.some(lent) : held.kind === 'empty' && !!held.lent;
         let held = this.root(slot);
         for (const step of slot.path) {
             if (held.kind !== 'parts') break;
             held =
-                held.items[partAt(held.shape, step)] ?? broken('a path outside what a value holds');
+                held.items[partAt(held.shape, stepName(step))] ??
+                broken('a path outside what a value holds');
         }
         if (lent(held))
             unsupported(
@@ -1074,7 +1090,7 @@ class Lowering {
     }
 
     /** Replaces what is at `slot`, giving what was there. */
-    private exchange(slot: SlotRef, replacement: Held): Held {
+    private exchange(slot: Spot, replacement: Held): Held {
         let old: Held = EMPTY;
         const visit = (held: Held, depth: number): Held => {
             if (depth === slot.path.length) {
@@ -1087,7 +1103,7 @@ class Lowering {
                     : held.kind === 'whole'
                       ? this.split(held, { ...slot, path: slot.path.slice(0, depth) })
                       : broken('a path into an empty place');
-            const at = partAt(parts.shape, slot.path[depth]!);
+            const at = partAt(parts.shape, stepName(slot.path[depth]!));
             if (!parts.items[at]) return broken('a path outside what a value holds');
             return {
                 ...parts,
@@ -1099,19 +1115,20 @@ class Lowering {
     }
 
     /** Whether `slot` is inside storage that has not been moved out as a whole. */
-    private reaches(slot: SlotRef): boolean {
+    private reaches(slot: Spot): boolean {
         let held = this.root(slot);
         for (const step of slot.path) {
             if (held.kind === 'empty') return false;
             if (held.kind === 'whole') return true;
             held =
-                held.items[partAt(held.shape, step)] ?? broken('a path outside what a value holds');
+                held.items[partAt(held.shape, stepName(step))] ??
+                broken('a path outside what a value holds');
         }
         return true;
     }
 
     /** One value for what is held at `slot`, with a unit in each emptied part. */
-    private assemble(held: Held, slot: SlotRef): Owned {
+    private assemble(held: Held, slot: Spot): Owned {
         switch (held.kind) {
             case 'empty':
                 return UNIT;
@@ -1133,7 +1150,7 @@ class Lowering {
     }
 
     /** Like `assemble`, but a tuple in parts is not built unless something needs it whole. */
-    private unbuilt(held: Held, slot: SlotRef): Owned {
+    private unbuilt(held: Held, slot: Spot): Owned {
         if (held.kind !== 'parts' || held.shape.kind !== 'tuple') return this.assemble(held, slot);
         const parts = held.items.map((item, n) =>
             this.unbuilt(item, { ...slot, path: [...slot.path, n] }),
@@ -1182,7 +1199,7 @@ class Lowering {
     // Lenses.
 
     /** What is held at `slot`, for something that only reads it. It stays there too. */
-    private viewed(slot: SlotRef): Held {
+    private viewed(slot: Spot): Held {
         const view = (held: Held): { seen: Held; kept: Held } => {
             if (held.kind === 'empty') return { seen: held, kept: held };
             if (held.kind === 'parts') {
@@ -1261,7 +1278,7 @@ class Lowering {
     }
 
     /** The storage a lens is named after, if it focuses storage. */
-    private slotOf(lens: Lens): SlotRef {
+    private slotOf(lens: Lens): Spot {
         if (lens.kind === 'direct') return lens.slot;
         return lens.kind === 'scope' ? this.slotOf(lens.inner) : NOWHERE;
     }
@@ -1397,14 +1414,14 @@ class Lowering {
         else this.putFocus(lens, this.assemble(held, this.slotOf(lens)));
     }
 
-    private fill(slot: SlotRef, held: Held): void {
+    private fill(slot: Spot, held: Held): void {
         if (this.exchange(slot, held).kind !== 'empty') broken('a value is put over another');
     }
 
     // The storage behind lenses. The typed verifier derives this for itself, to protect it.
 
     /** The storage that putting a lens back writes, as its places are named here. */
-    private ownersOf(lens: Lens): SlotRef[] {
+    private ownersOf(lens: Lens): Spot[] {
         switch (lens.kind) {
             case 'direct':
                 return lens.reads ? [] : [lens.slot];
@@ -1423,7 +1440,7 @@ class Lowering {
      * `slots` in terms of the places `outer`. A place made since is behind them if it is the
      * focus of a loan, and is otherwise storage of its own.
      */
-    private external(slots: SlotRef[], outer: ReadonlyMap<string, Held>): SlotRef[] {
+    private external(slots: Spot[], outer: ReadonlyMap<string, Held>): Spot[] {
         return slots.flatMap((slot) =>
             outer.has(slot.place)
                 ? [slot]
@@ -1432,7 +1449,7 @@ class Lowering {
     }
 
     /** Splits what is held along the way to `slot`, so that it can move on its own. */
-    private isolate(slot: SlotRef): void {
+    private isolate(slot: Spot): void {
         if (this.reaches(slot)) this.exchange(slot, this.exchange(slot, EMPTY));
     }
 
@@ -1442,7 +1459,7 @@ class Lowering {
     }
 
     /** The storage that releasing these loans writes. */
-    private releasedOwners(loans: string[]): SlotRef[] {
+    private releasedOwners(loans: string[]): Spot[] {
         return loans.flatMap((loan) => this.loans.get(loan)?.owners ?? []);
     }
 
@@ -1527,13 +1544,13 @@ class Lowering {
      * that joins see which paths have called it: one that some paths call, and others
      * leave for later, the others give back.
      */
-    private keepBack(back: Var): SlotRef {
+    private keepBack(back: Var): Spot {
         const slot = backOf(back.id);
         this.places.set(slot.place, { kind: 'whole', var: back, type: irUnit() });
         return slot;
     }
 
-    private takeBack(slot: SlotRef): Var {
+    private takeBack(slot: Spot): Var {
         const held = this.exchange(slot, EMPTY);
         return held.kind === 'whole' ? held.var : broken('a put-back that is not there');
     }
@@ -1937,7 +1954,7 @@ class Lowering {
                 continue;
             }
             let held: Held;
-            let slot: SlotRef | undefined;
+            let slot: Spot | undefined;
             if ('slot' in part.source) {
                 slot = part.source.slot;
                 this.available(slot, i.origin);
@@ -2557,11 +2574,11 @@ class Lowering {
         const lists = raised.map((r) => r.deferred);
         const [first = [], ...others] = lists;
         const everywhere = first.filter((step) =>
-            others.every((list) => list.some((other) => structuralEqual(other, step))),
+            others.every((list) => list.some((other) => sameStepTaken(other, step))),
         );
         // Dropping a place does nothing that can be seen, so it can come before the rest.
         const early = lists.map((list) =>
-            list.filter((step) => !everywhere.some((other) => structuralEqual(other, step))),
+            list.filter((step) => !everywhere.some((other) => sameStepTaken(other, step))),
         );
         const dropsOnly = early.flat().every((step) => step.kind === 'drop-place');
         const shared = dropsOnly ? everywhere : commonSuffix(lists);
@@ -2578,7 +2595,7 @@ class Lowering {
     }
 
     /** Adds what a pass leaves in the parameters it was given to `next`, in their order. */
-    private settle(entry: Entry, held: Held, slot: SlotRef, next: Var[]): void {
+    private settle(entry: Entry, held: Held, slot: Spot, next: Var[]): void {
         if (entry.leaf) {
             if (entry.leaf.used) next.push(this.var(this.assemble(held, slot)));
         } else if (entry.items && entry.held.kind === 'parts') {
@@ -2599,7 +2616,7 @@ class Lowering {
         outer: Held,
         paths: Context[],
         held: Held[],
-        slot: SlotRef,
+        slot: Spot,
         rebound: Var[],
     ): Held {
         if (!isUsed(entry) && held.every((h) => isSame(h, entry.held))) return outer;
@@ -2630,7 +2647,7 @@ class Lowering {
         scrutinee: Var;
         sources: ArmSource[];
         /** The storage that every arm puts back, besides what its own lens does. */
-        owners: SlotRef[];
+        owners: Spot[];
     } {
         if (i.op === 'case') {
             const scrutinee = this.var(this.owned(i.value));
@@ -2677,7 +2694,7 @@ class Lowering {
      */
     private view(
         p: IRPattern,
-        slot: SlotRef,
+        slot: Spot,
         origin: string,
         discarded?: Var[],
     ): { pattern: Pattern; held: Held } {
@@ -2747,7 +2764,7 @@ class Lowering {
     }
 
     /** The value a view is put back as: `view` run backwards, through the written pattern. */
-    private unview(p: IRPattern, slot: SlotRef): Owned {
+    private unview(p: IRPattern, slot: Spot): Owned {
         const parts = (items: IRPattern[]) =>
             items.map((item, n) => this.unview(item, { ...slot, path: [...slot.path, n] }));
         const made = (value: Expr): Owned => ({
@@ -2853,7 +2870,7 @@ class Lowering {
         groups: Context[][],
         earlier: Held | undefined,
         held: Held[][],
-        slot: SlotRef,
+        slot: Spot,
         rebound: Var[][],
     ): { after: Held[]; left: Held } {
         if (earlier && held.every((paths) => paths.every((h) => isSame(h, earlier))))
@@ -2894,7 +2911,7 @@ class Lowering {
         arms: Context[],
         earlier: Held | undefined,
         held: Held[],
-        slot: SlotRef,
+        slot: Spot,
         rebound: Var[],
     ): Held {
         if (earlier && held.every((h) => isSame(h, earlier))) return earlier;
@@ -3359,16 +3376,16 @@ const replaced = (
           : outer;
 
 /** Whether what is at `b` is part of what is at `a`, or all of it. */
-const covers = (a: SlotRef, b: SlotRef): boolean =>
+const covers = (a: Spot, b: Spot): boolean =>
     a.place === b.place &&
     a.path.length <= b.path.length &&
-    a.path.every((step, n) => step === b.path[n]);
+    a.path.every((step, n) => sameStep(step, b.path[n]));
 
 /**
  * `slots` without any that another covers, in the order of their places and then of their
  * paths, so that the order does not depend on which arm borrowed what.
  */
-function distinctSlots(slots: SlotRef[], places: string[]): SlotRef[] {
+function distinctSlots(slots: Spot[], places: string[]): Spot[] {
     const compare = (a: Step, b: Step): number =>
         typeof a === 'number' && typeof b === 'number' ? a - b : String(a) < String(b) ? -1 : 1;
     return slots
@@ -3381,8 +3398,8 @@ function distinctSlots(slots: SlotRef[], places: string[]): SlotRef[] {
         .sort((a, b) => {
             const place = places.indexOf(a.place) - places.indexOf(b.place);
             if (place) return place;
-            const at = a.path.findIndex((step, n) => step !== b.path[n]);
-            return compare(a.path[at]!, b.path[at]!);
+            const at = a.path.findIndex((step, n) => !sameStep(step, b.path[n]));
+            return compare(stepName(a.path[at]!), stepName(b.path[at]!));
         });
 }
 
@@ -3405,6 +3422,15 @@ const lensActs = (lens: Lens): boolean =>
         ? lens.items.some(lensActs)
         : lens.kind !== 'direct';
 
+/** Whether two steps do the same, whatever each says of the records on the way. */
+const sameStepTaken = (a: UnwindStep, b: UnwindStep): boolean => {
+    const named = (step: UnwindStep) =>
+        'slot' in step
+            ? { ...step, slot: { ...step.slot, path: pathNames(step.slot.path) } }
+            : step;
+    return structuralEqual(named(a), named(b));
+};
+
 /** The steps that every list ends with. */
 function commonSuffix(lists: UnwindStep[][]): UnwindStep[] {
     const [first = [], ...others] = lists;
@@ -3414,7 +3440,7 @@ function commonSuffix(lists: UnwindStep[][]): UnwindStep[] {
         others.every(
             (list) =>
                 list.length > length &&
-                structuralEqual(list[list.length - 1 - length]!, first[first.length - 1 - length]!),
+                sameStepTaken(list[list.length - 1 - length]!, first[first.length - 1 - length]!),
         )
     )
         length++;
@@ -3440,7 +3466,7 @@ function reachable<T extends { pattern: IRArmPattern }>(arms: T[], origin: strin
 }
 
 /** The step from `slot`, which holds a value of this shape, to its part `n`. */
-const partOf = (slot: SlotRef, shape: Shape, n: number): SlotRef => {
+const partOf = (slot: Spot, shape: Shape, n: number): Spot => {
     const step = stepAt(shape, n);
     return { ...slot, path: step === undefined ? slot.path : [...slot.path, step] };
 };

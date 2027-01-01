@@ -327,6 +327,7 @@ function openFocus(
             {
                 place: owner.root.place!,
                 path: [...owner.path],
+                ...ctx.ownership.records(owner.root.type, owner.path),
                 permit: owner.permit?.id,
             },
         ],

@@ -112,6 +112,20 @@ export function semanticRecord(
     const sorted = [...fields].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return { tag: 'record', fields: sorted, ...(rest ? { rest } : {}) };
 }
+/**
+ * A record with unit for the type of each field: its names and row, which is all that says where
+ * each field is. A type that is not a record is returned as it is.
+ */
+export const fieldsOnly = (type: SemanticType): SemanticType =>
+    type.tag === 'record'
+        ? semanticRecord(
+              type.fields.map((f) => ({
+                  name: f.name,
+                  type: { tag: 'tuple', items: [] },
+              })),
+              type.rest,
+          )
+        : type;
 /** A structural union over `row`. A row nothing constrained is the union with no cases. */
 export function semanticUnion(row: SemanticType): SemanticType {
     return {

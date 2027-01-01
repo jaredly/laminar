@@ -139,9 +139,32 @@ export function decodeNumber(value: EncodedNumber): number {
               ? -Infinity
               : -0;
 }
-export type SlotRef = { place: string; path: Step[]; permit?: string };
+/**
+ * A step to a field, by name. `of` is the record that it is a field of, its names and row, with
+ * nothing for what the fields hold: record erasure makes the step a position from it. It is on the
+ * step so that no pass that copies, slices or joins paths can leave it behind. Two steps are the
+ * same if they name the same field.
+ */
+export type FieldStep = { field: string; of: SemanticType };
+/** `Step`, as the IR has it. `UNWRAP` needs no type, as it is always position 0. */
+export type IRStep = number | typeof UNWRAP | FieldStep;
+export const stepName = (step: IRStep | Step): Step =>
+    typeof step === 'object' ? step.field : step;
+export const pathNames = (path: readonly (IRStep | Step)[]): Step[] => path.map(stepName);
+export const sameStep = (a: IRStep | Step, b: IRStep | Step | undefined): boolean =>
+    b !== undefined && stepName(a) === stepName(b);
+/** Whether the place at `path` is at or holds the one at `other`. */
+export const pathPrefix = (path: readonly IRStep[], other: readonly IRStep[]): boolean =>
+    path.length <= other.length && path.every((step, n) => sameStep(step, other[n]));
+export const pathsOverlap = (a: readonly IRStep[], b: readonly IRStep[]): boolean =>
+    pathPrefix(a, b) || pathPrefix(b, a);
+export type SlotRef = { place: string; path: IRStep[]; permit?: string };
+/** A binding of a unit: its path has what record erasure needs on its steps. */
+export type IRBinding = Omit<BindingRecord, 'path' | 'records'> & {
+    path: IRStep[];
+};
 /** A path in specialized IR, where records are gone and every step is a position. */
-export const positions = (path: Step[]): number[] => path as number[];
+export const positions = (path: IRStep[]): number[] => path as number[];
 export type IRPattern = { type: SemanticType } & (
     | { kind: 'bind'; slot: SlotRef }
     | { kind: 'drop' }
@@ -598,8 +621,14 @@ export type IRUnit = {
         'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'constraints' | 'type'
     >;
     origins: { id: string; loc?: number; sourceId?: string }[];
-    bindings: BindingRecord[];
-    loans: { id: string; place: string; path: Step[]; parent?: string; owners?: SlotRef[] }[];
+    bindings: IRBinding[];
+    loans: {
+        id: string;
+        place: string;
+        path: IRStep[];
+        parent?: string;
+        owners?: SlotRef[];
+    }[];
     /**
      * Places of shared values that some lens is of (`Elaboration.shared`). Other holders may
      * see what they hold, so nothing writes them or moves out of them, a loan does not lock
@@ -683,7 +712,7 @@ export function nominalCase(
  * and the type is returned as it is whole.
  */
 export function wrapperStep(
-    imports: readonly IRScheme[],
+    imports: Schemes,
     type: SemanticType,
     step: Step,
 ): { whole: SemanticType & { tag: 'con' }; held: SemanticType } | undefined {

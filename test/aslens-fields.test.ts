@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'bun:test';
 import { nestedBlocks, type Instruction, type IRBlock } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import type { SemanticType } from '../src/frontend/elaborated.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
 import { typedProgram } from './backend/typed-program.ts';
 
@@ -238,6 +239,12 @@ function restoration(source = oneField) {
 
 describe('IR verification of what such a cleanup holds', () => {
     const mismatch = 'Temporary cleanup dependency protection mismatch';
+    const unit: SemanticType = { tag: 'tuple', items: [] };
+    /** What a step into the record of `oneField` says it is of. */
+    const document: SemanticType = {
+        tag: 'record',
+        fields: ['n', 'title'].map((name) => ({ name, type: unit })),
+    };
 
     it('accepts the whole binding', () => {
         const { program, lens } = restoration();
@@ -251,12 +258,12 @@ describe('IR verification of what such a cleanup holds', () => {
     });
     it('rejects a hold of another field', () => {
         const { program, lens } = restoration();
-        lens.holds[0]!.path = ['n'];
+        lens.holds[0]!.path = [{ field: 'n', of: document }];
         expect(() => verifyTypedProgram(program)).toThrow(mismatch);
     });
     it('rejects a hold of only the field, which leaves the rest unlocked', () => {
         const { program, lens } = restoration();
-        lens.holds[0]!.path = ['title'];
+        lens.holds[0]!.path = [{ field: 'title', of: document }];
         expect(() => verifyTypedProgram(program)).toThrow(mismatch);
     });
     it('rejects a hold of something the cleanup does not use', () => {

@@ -19,6 +19,7 @@ import { displayChar, displayFloat, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 import {
+    pathNames,
     armPatterns,
     decodeLiteral,
     nestedBlocks,
@@ -738,7 +739,7 @@ function* runTypedProgram(
             base,
         );
         whole.forwards = base;
-        return whole.project(r.path);
+        return whole.project(pathNames(r.path));
     };
     const move = (v: Lens): Data => {
         const old = owned(v.peek());

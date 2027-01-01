@@ -248,6 +248,45 @@ needs re-recording where it passes (`--update-snapshots`).
   `headerItems`, `resolveRuntimeServices` and the module graph should share the session's
   `ParseMemo`), and fix any that bypass it.
 
+Result: two changes.
+
+- The directory listings are remembered per compilation. `loadModuleGraph` creates one token per
+  call and passes it in each `ImportRequest` (`compilation`); `createFilesystemModuleHost` keeps
+  listings in a `WeakMap` keyed by that token. A request without a token reads the disk, as before.
+  A token lives only for its call, so the next compilation through the same host sees new files.
+  `test/modules.test.ts` covers one listing per directory per compilation, a file created between
+  two compilations through one host, and the letter-case rejection after that.
+- Parsing: counting `parseSource` calls per text during a cold `check` of `asteroids.lm` found 20
+  repeats, all from `elaborateSignature` in `src/frontend/unit-check.ts`, which parsed each
+  requirement signature directly. The unit checker now takes the session's `parse` (threaded from
+  `analyzeFile` in `src/module-check.ts`). The other callers (`usesDefaultPlatform`,
+  `headerItems`, `resolveRuntimeServices`, the module graph) already share the memo. Counts on a
+  cold check: before 48 parses of 28 distinct texts; after 28 parses, no repeats.
+
+Benchmark (`bun run bench:check`, run twice each; base `eb26abfe` from a `git archive` export in a
+temp directory, same session). The machine drifted by more than this phase changes:
+
+| App | Run | Base, run 1 / run 2 | Phase 4, run 1 / run 2 |
+| --- | --- | --- | --- |
+| asteroids | cold | 4.73 s / 7.03 s | 4.31 s / 4.29 s |
+| asteroids | warm | 3.02 s / 4.05 s | 3.91 s / 2.69 s |
+| empty | cold | 1.32 s / 1.55 s | 1.71 s / 1.26 s |
+| empty | warm | 0.95 s / 1.05 s | 1.19 s / 0.89 s |
+
+Within noise; this phase is not measurable here. It removes about 20 parses of short texts and a
+few hundred directory reads, which is less than the 0.3 s estimated above.
+
+Tests: `test/modules.test.ts` (17 pass; the three failures are the symlink EPERM test, and two
+tests that inject `/project` paths that resolve to `C:/project` on Windows, all failing the same
+way on the base). `test/module-check-outcomes`, `test/module-integration`, `test/module-scopes`,
+`test/where-modules`, `test/language-service/*` (five files), `test/dev/host-check`,
+`test/bundled-snapshot`, `test/parse-memo`, `test/platforms/check-context-cli`,
+`test/platforms/assembly-defaults`, `test/platforms/package-check`, `test/checker-cache`,
+`test/internal-faults`, `test/entry` all pass. `test/dev/session.test.ts` has three failures that
+also fail on the base. `test/import-rules.test.ts` has two failures, on files this phase does not
+touch (`boundary-wire.ts`, `place-semantics.ts`, the C and Go `equality.ts`/`maps.ts` cycles,
+and the WASM `tables.ts`/`values.ts` cycle), so they were not caused by it.
+
 ## Phase 5: freeze and clone only under verification (complex) — done
 
 - Make the frozen-DTO assertions (`ElaborationBuilder.finish`, `Checker.publish` and `install`,
@@ -372,7 +411,7 @@ The candidates above:
 - **Caching across runs** helps warm checks only (now 2.1 s). Worth considering only if warm time
   becomes a goal; parsing (about 0.5 s) would be the first thing to cache.
 
-## Phase 7: field positions without the verifier (complex)
+## Phase 7: field positions without the verifier (complex) — done
 
 `eraseRecordForms` turns field names into positions. Laminar is flow typed, so a place can hold
 records with different fields at different points, and today erasure runs `verifyTypedProgram` with
@@ -396,42 +435,44 @@ an `observe` callback to follow that. It took about 0.4s of a roughly 9s native 
   one wrong. With `LAMINAR_VERIFY_IR` off, nothing does.
 - Lowering also runs during `check`, so compare `bench:check` before and after.
 
+Result: a step of the typed IR is now `IRStep` (`src/typed-ir/typed-ir.ts`): a position, `UNWRAP`,
+or `{field, of}`. Erasure computes positions from the steps, and the verifier has no `observe`
+option.
 
-Result: two changes.
+Confirmed first: the elaboration did **not** record enough. A binding, a loan, a loan's owners and a
+loop's places had only the type at the end of their path. The checker now records, beside each such
+path, the record at each field step (`records`, `PlaceEnvironment.records`). The paths of edge
+drops come from states that have the type of the whole place, so lowering reads the records from it.
+Specialization needed no new rewrite, since it already substitutes every type in a unit;
+`lowerNeeds` builds its own field steps. Lowering throws on a field step without a record.
 
-- The directory listings are remembered per compilation. `loadModuleGraph` creates one token per
-  call and passes it in each `ImportRequest` (`compilation`); `createFilesystemModuleHost` keeps
-  listings in a `WeakMap` keyed by that token. A request without a token reads the disk, as before.
-  A token lives only for its call, so the next compilation through the same host sees new files.
-  `test/modules.test.ts` covers one listing per directory per compilation, a file created between
-  two compilations through one host, and the letter-case rejection after that.
-- Parsing: counting `parseSource` calls per text during a cold `check` of `asteroids.lm` found 20
-  repeats, all from `elaborateSignature` in `src/frontend/unit-check.ts`, which parsed each
-  requirement signature directly. The unit checker now takes the session's `parse` (threaded from
-  `analyzeFile` in `src/module-check.ts`). The other callers (`usesDefaultPlatform`,
-  `headerItems`, `resolveRuntimeServices`, the module graph) already share the memo. Counts on a
-  cold check: before 48 parses of 28 distinct texts; after 28 parses, no repeats.
+Decisions:
 
-Benchmark (`bun run bench:check`, run twice each; base `eb26abfe` from a `git archive` export in a
-temp directory, same session). The machine drifted by more than this phase changes:
+- `of` holds only the names and row of the record, with unit for each field's type (`fieldsOnly`).
+  Nothing else says where a field is, and field types could go stale as the place is written.
+- The verifier compares these layouts at each field step it walks.
+- `linear-ir` builds paths of its own, by name, which only it reads.
+- `LOWERING_VERSION` is 8. The item cache is keyed by the compiler's sources, and the bundled
+  snapshot came out unchanged.
 
-| App | Run | Base, run 1 / run 2 | Phase 4, run 1 / run 2 |
-| --- | --- | --- | --- |
-| asteroids | cold | 4.73 s / 7.03 s | 4.31 s / 4.29 s |
-| asteroids | warm | 3.02 s / 4.05 s | 3.91 s / 2.69 s |
-| empty | cold | 1.32 s / 1.55 s | 1.71 s / 1.26 s |
-| empty | warm | 0.95 s / 1.05 s | 1.19 s / 0.89 s |
+Output equivalence, against `b2cf857c`: `emit` for native, Go, Wasm, TypeScript and JS of 149 programs
+(the examples and seven written for flow-changing shapes, row polymorphism, cleanups, loans, lens
+parameters, focus matches and walkers) gave the same generated files, and `run` on the reference
+and native targets gave the same output (Go and TypeScript `run` did not work in the capture script,
+before or after). Only `recipe.json` (the lowering fingerprint) and its hash in `artifact.json` differ. Many of
+the 149 do not emit for every target, before and after alike. A run of `emit` with verification
+also on the input of erasure found no bad step.
 
-Within noise; this phase is not measurable here. It removes about 20 parses of short texts and a
-few hundred directory reads, which is less than the 0.3 s estimated above.
+Timings (Windows, quiet machine, base and change alternated from copies at equal path lengths):
 
-Tests: `test/modules.test.ts` (17 pass; the three failures are the symlink EPERM test, and two
-tests that inject `/project` paths that resolve to `C:/project` on Windows, all failing the same
-way on the base). `test/module-check-outcomes`, `test/module-integration`, `test/module-scopes`,
-`test/where-modules`, `test/language-service/*` (five files), `test/dev/host-check`,
-`test/bundled-snapshot`, `test/parse-memo`, `test/platforms/check-context-cli`,
-`test/platforms/assembly-defaults`, `test/platforms/package-check`, `test/checker-cache`,
-`test/internal-faults`, `test/entry` all pass. `test/dev/session.test.ts` has three failures that
-also fail on the base. `test/import-rules.test.ts` has two failures, on files this phase does not
-touch (`boundary-wire.ts`, `place-semantics.ts`, the C and Go `equality.ts`/`maps.ts` cycles,
-and the WASM `tables.ts`/`values.ts` cycle), so they were not caused by it.
+| | Before | After |
+| --- | --- | --- |
+| `bench:check` asteroids cold (median of three runs' medians) | 3.84 s | 3.89 s |
+| `bench:check` asteroids warm | 2.47 s | 2.45 s |
+| `bench:check` empty cold / warm | 1.14 / 0.84 s | 1.15 / 0.83 s |
+| native `emit` of asteroids, empty cache (median of 7) | 6.60 s | 6.47 s |
+
+Found on the way, and present on the base: direct Wasm drops a write through a lens that a function
+passes on to a field of a field (`bump(~r.inner)` inside a function of `mut ~r`), and writes wrong
+values through a lens of two fields (`fn both(mut ~r) ~(r.left, r.right)`).
+`test/record-positions.test.ts` leaves Wasm out for the programs affected.
