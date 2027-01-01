@@ -12,6 +12,7 @@ import { waits } from './typed-ir/hosted-waits.ts';
 import {
     constructorsOfType,
     nominalCase,
+    typeKey,
     wrapperStep,
     type TypedProgram,
 } from './typed-ir/typed-ir.ts';
@@ -56,14 +57,19 @@ export function planType(
     program: BrowserHostProgram,
     resources: ReadonlySet<string>,
     where: string,
+    /** The declared types that `type` is inside of. */
+    inside: ReadonlySet<string> = new Set(),
 ): CodecPlan {
-    const recur = (inner: SemanticType) => planType(inner, program, resources, where);
+    const recur = (inner: SemanticType, within: ReadonlySet<string> = inside) =>
+        planType(inner, program, resources, where, within);
     const refuse = (reason: string): never => {
         throw new HostAdapterError(`${where}: ${reason} (${show(type)})`);
     };
     switch (type.tag) {
         case 'tuple':
-            return type.items.length ? { k: 'tuple', items: type.items.map(recur) } : { k: 'unit' };
+            return type.items.length
+                ? { k: 'tuple', items: type.items.map((item) => recur(item)) }
+                : { k: 'unit' };
         case 'record':
             if (type.rest) return refuse('open records are not supported');
             return {
@@ -85,8 +91,15 @@ export function planType(
             }
             if (type.name === 'List' && type.args.length === 1)
                 return { k: 'list', item: recur(type.args[0]!) };
+            // A plan is a finite tree, so a type that contains itself has none. The limit ends a
+            // type whose arguments grow at each level.
+            const key = typeKey(type);
+            if (inside.has(key) || inside.size >= 64)
+                return refuse('recursive types are not supported');
+            const within = new Set(inside).add(key);
             const wrapper = wrapperStep(program.imports, type, 0);
-            if (wrapper) return { k: 'wrapper', name: type.name, held: recur(wrapper.held) };
+            if (wrapper)
+                return { k: 'wrapper', name: type.name, held: recur(wrapper.held, within) };
             const cases = constructorsOfType(program.imports, type.name);
             if (cases.length) {
                 return {
@@ -95,7 +108,7 @@ export function planType(
                     cases: cases.map((name) => {
                         const payload = nominalCase(program.imports, type, name);
                         if (!payload) return refuse(`case ${name} has no payload shape`);
-                        return { name, items: payload.map(recur) };
+                        return { name, items: payload.map((item) => recur(item, within)) };
                     }),
                 };
             }

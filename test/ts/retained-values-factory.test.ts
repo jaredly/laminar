@@ -416,9 +416,11 @@ describe('emission without an operations module', () => {
         const program = emitted.files.find(
             (f) => f.path === 'host/ts/laminar_generated/program.ts',
         )!.text;
-        // The only value import is the runtime's sibling throw vocabulary.
+        // The only value imports are the runtime's sibling files.
         expect(program.match(/^import (?!type).*$/gm)).toEqual([
             "import { LaminarThrow, LaminarTrap } from './errors.js';",
+            "import { OpenTable } from './open-table.js';",
+            "import { hashStructural, type StructuralHashValue } from './structural-hash.js';",
         ]);
     });
 

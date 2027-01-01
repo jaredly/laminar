@@ -128,8 +128,8 @@ test('expression parentheses preserve member, call and binary binding', () => {
     const native = code('fn add(mut x: Float, mut y: Float) {x + y}\nadd(1.5,2.5)');
     expect(native).toContain('x + y');
     expect(native).not.toContain('=>');
-    // A native outside the direct-call set keeps its first-class wrapper.
-    const wrapped = code('fn widen(mut x: Int) {Float.fromInt(x)}\nwiden(3)');
+    // A native that is used as a value, not only called, keeps its first-class wrapper.
+    const wrapped = code('fn apply(mut f: (mut Int) => Float) {f(3)}\napply(Float.fromInt)');
     expect(wrapped).toContain('=> Number(a0)');
     expect(
         new Function(
