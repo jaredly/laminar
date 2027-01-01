@@ -20,9 +20,9 @@ import {
     ANDROID_ABI_TRIPLES,
     androidIconStagePath,
     androidRecipeMetadata,
-    loadAndroidAppConfig,
     type ResolvedAndroidApp,
 } from './backends/c/android-config.ts';
+import { loadAndroidAppConfig } from './backends/c/android-config-load.ts';
 import {
     assembleArtifact,
     canonicalJson,

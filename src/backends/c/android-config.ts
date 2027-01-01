@@ -1,9 +1,8 @@
 // Toolchain-free Android app metadata (`android.json` beside an application) and defaults.
+// Browser-safe: reading the file and its icon from disk is `android-config-load.ts`.
 //
 // The recipe carries the canonical resolved metadata, so a packaging-only change invalidates the
 // Android package without changing the generated C source or its lowering fingerprints.
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import type { AndroidAppMetadata } from '@/src/boundary/emit/types.ts';
 import type { AndroidTargetTriple } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/core/errors.ts';
@@ -73,9 +72,19 @@ export type AndroidConfigResult =
     | { readonly ok: true; readonly value: ResolvedAndroidApp }
     | { readonly ok: false; readonly problems: readonly AndroidConfigProblem[] };
 
+const fileName = (path: string): string => path.split(/[\\/]/).at(-1)!;
+
+/** The extension of a path's last segment, with its dot; empty for none or a dotfile. */
+export function androidFileExtension(path: string): string {
+    const name = fileName(path);
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(dot) : '';
+}
+
 /** The application filename stem, used for development defaults. */
 export function androidAppName(file: string): string {
-    const stem = basename(file, extname(file));
+    const name = fileName(file);
+    const stem = name.slice(0, name.length - androidFileExtension(name).length);
     return stem.length > 0 ? stem : 'app';
 }
 
@@ -95,7 +104,7 @@ export function androidProjectName(name: string): string {
 
 /** Stable staged path of an application icon inside the artifact inventory. */
 export function androidIconStagePath(icon: string): string {
-    return `android-metadata/icon${extname(icon).toLowerCase()}`;
+    return `android-metadata/icon${androidFileExtension(icon).toLowerCase()}`;
 }
 
 const APPLICATION_ID = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
@@ -250,7 +259,6 @@ export function resolveAndroidAppConfig(appName: string, raw: unknown): AndroidC
     if (icon !== undefined) {
         const normalized = icon.replaceAll('\\', '/');
         if (
-            isAbsolute(icon) ||
             /^[A-Za-z]:/.test(icon) ||
             normalized.startsWith('/') ||
             normalized.split('/').includes('..') ||
@@ -312,89 +320,6 @@ export function parseAndroidJson(appFile: string, text: string): AndroidConfigRe
         };
     }
     return resolveAndroidAppConfig(androidAppName(appFile), raw);
-}
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-function validateAndroidIconFile(appFile: string, configPath: string, icon: string): void {
-    const iconPath = join(dirname(appFile), ...icon.replaceAll('\\', '/').split('/'));
-    const fail = (message: string): never => {
-        throw new CompileError(
-            'build',
-            'android/invalid-config',
-            `${configPath}: android.json field "icon" ${message}`,
-        );
-    };
-    let stat;
-    try {
-        stat = statSync(iconPath);
-    } catch {
-        return fail(`does not exist: ${iconPath}`);
-    }
-    if (!stat.isFile()) return fail(`is not a file: ${iconPath}`);
-    const bytes = readFileSync(iconPath);
-    if (bytes.length === 0) return fail(`is empty: ${iconPath}`);
-    const extension = extname(icon).toLowerCase();
-    if (extension === '.png') {
-        if (
-            bytes.length < PNG_SIGNATURE.length ||
-            PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)
-        )
-            fail(`must be a valid PNG (bad signature): ${iconPath}`);
-    } else if (extension === '.xml') {
-        const text = new TextDecoder().decode(bytes);
-        if (!/^\s*(?:<\?xml[^>]*\?>\s*)?</.test(text))
-            fail(`must be a valid Android XML resource: ${iconPath}`);
-    } else {
-        fail(`must be a .png or .xml path inside the application directory`);
-    }
-}
-
-/**
- * The optional Android metadata file beside an application. An application-specific
- * `<app-name>.android.json` lets several applications share one directory; a directory-wide
- * `android.json` is the fallback.
- */
-function findAndroidConfigPath(appFile: string): string | undefined {
-    const directory = dirname(appFile);
-    for (const name of [`${androidAppName(appFile)}.android.json`, 'android.json']) {
-        const path = join(directory, name);
-        if (existsSync(path)) return path;
-    }
-    return undefined;
-}
-
-/**
- * Load the optional Android metadata beside an application. Missing file means development
- * defaults; invalid content (including a missing or malformed icon) is reported as
- * `android/invalid-config`.
- */
-export function loadAndroidAppConfig(appFile: string): ResolvedAndroidApp {
-    const path = findAndroidConfigPath(appFile);
-    if (path === undefined) {
-        const defaults = resolveAndroidAppConfig(androidAppName(appFile), undefined);
-        if (!defaults.ok) throw Error('Android development defaults must be valid');
-        return defaults.value;
-    }
-    let text: string;
-    try {
-        text = readFileSync(path, 'utf8');
-    } catch (error) {
-        throw new CompileError(
-            'build',
-            'android/invalid-config',
-            `Cannot read ${path}: ${(error as Error).message}`,
-        );
-    }
-    const result = parseAndroidJson(appFile, text);
-    if (!result.ok)
-        throw new CompileError(
-            'build',
-            result.problems[0]?.code ?? 'android/invalid-config',
-            `${path}: ${result.problems.map((problem) => problem.message).join('; ')}`,
-        );
-    if (result.value.icon !== undefined) validateAndroidIconFile(appFile, path, result.value.icon);
-    return result.value;
 }
 
 /** The recipe-facing metadata (canonical, with defaults applied). */
