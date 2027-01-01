@@ -15,9 +15,11 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` | `charCode`, `charFromCode` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` | `toFloat`, `round`, `floor`, `ceil`, `trunc` |
 | `Float` | `fromInteger`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` | none |
+| `Float` | `toBits`, `fromBits` | none |
 | `Int` | `fromInteger` | `toInt` |
 | `Int` | `abs`, `min`, `max` | none |
 | `U8`, `U32`, `U64` | `fromInteger` | `toU8`, `toU32`, `toU64`, respectively |
+| `U64` | `mulHigh` | none |
 | `Bool` | `not` | `not` (operator keyword) |
 | `List` | `map`, `filterMap`, `all`, `tryMap` | none (`List` collection members are new) |
 
@@ -87,6 +89,11 @@ bundled Laminar definitions too (`src/frontend/number-library.ts`, stable module
   `sin` and `cos` from its host, as it has no instruction for them), the C library for C, and package
   `math` for Go. Do not compare them with `==`, and do not expect a simulation that uses them to
   repeat bit for bit on another target.
+
+`Float.toBits(x)` is the IEEE-754 bit pattern of `x` as a `U64`, and `Float.fromBits(bits)` is the `Float`
+with those bits. `Float.toBits` gives 0x7FF8000000000000 for every NaN, and neither function keeps NaN
+payloads. `U64.mulHigh(a, b)` is the high 64 bits of the full 128-bit product of two `U64`s, so it is never
+more than 2^64 - 2 and does not wrap.
 
 `Range`, `Vector` and `List` have the walkers that `for` loops use: `walkShared` and `walkOwned`, and,
 but for `Range`, `walk` and `walkMut`. They satisfy the `where` clause of a function that loops over

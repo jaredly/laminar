@@ -36,7 +36,7 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
-| String interpolation & builtin members (`String.*`, `Vector.*`, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
+| String interpolation²⁹ & builtin members (`String.*`, `Vector.*`, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
 | Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Opaque types (`type opaque T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
@@ -162,6 +162,10 @@ explain the non-obvious cells.
 28. Each target's own math library computes `Float.sin` and `Float.cos`, so their last digits can
     differ. Every other member gives the same result on every backend, `Float.sqrt` included. See
     [builtin modules](builtin-modules.md).
+29. Float display (string interpolation and assertion messages) is ECMAScript `Number::toString` text on every
+    target. C, Go and direct Wasm compile one Laminar definition; the reference evaluator and generic TypeScript use
+    JavaScript `String`. Both are checked against the same vectors, including NaN, infinities, `-0`, subnormals and
+    random bit patterns.
 
 ## Host boundary and platform profiles
 

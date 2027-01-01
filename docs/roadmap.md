@@ -93,7 +93,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Mutable box benchmark follow-ups](tasks/mutable-boxes-benchmark-followups.md) — Isolated compiler on/off comparisons, allocation/GC evidence and broader workloads following the [mutable box measurements](../bench/mutable-boxes/results.md); the compiler change itself is [owned box reuse](plans/owned-box-reuse.md).
 
-- [ ] [Define `Number::toString` in Laminar](tasks/number-to-string-in-laminar.md) — Write ECMAScript number formatting once in Laminar so C, Go, direct Wasm and generic TS stop keeping per-target copies, within a measured size/speed budget. The shared backend core added only a TypeScript oracle.
+- [x] [Define `Number::toString` in Laminar](done/tasks/number-to-string-in-laminar.md) — Write ECMAScript number formatting once in Laminar so C, Go, direct Wasm and generic TS stop keeping per-target copies, within a measured size/speed budget. The shared backend core added only a TypeScript oracle.
 
 - [ ] [Code generation optimization candidates](tasks/codegen-optimization-candidates.md) — Left over from the closed C and TypeScript code generation plans. Each needs a measured reason first.
 

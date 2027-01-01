@@ -40,7 +40,7 @@ and tea-ui to prove binary compatibility.
   app. [Go lowering](../../src/backends/go/lower.ts) branches to boundary assembly before its
   standalone string-helper registration. Check that both paths register the helpers required by
   reachable interpolation and that unused helpers still disappear. Keep this fix focused on
-  availability and use the [number formatting task](../tasks/number-to-string-in-laminar.md)
+  availability and use the [number formatting task](tasks/number-to-string-in-laminar.md)
   as the reference for a later implementation shared across targets.
 - Record which cases reproduce on the implementation branch. Use the small fixtures even when
   the go-chat integration test skips because its Go modules are unavailable.

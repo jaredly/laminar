@@ -70,7 +70,7 @@ are now `«$71bb…»` and `«$2f17…»`. With the two names replaced, the proo
 - `==` on every type the guide calls comparable, including user sum types and records (derive `BEq`
   and, if proofs need it, `DecidableEq` on emitted types).
 - `Char`, string concatenation, interpolation, string literal patterns, and number-to-string.
-  [Number-to-string in Laminar](number-to-string-in-laminar.md) may change how the last one lowers.
+  [Number-to-string in Laminar](../done/tasks/number-to-string-in-laminar.md) may change how the last one lowers.
 
 ### 3. Recursion and containers
 

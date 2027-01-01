@@ -1,7 +1,7 @@
 # Number display benchmark
 
 Measures what one `Float` interpolation (`"${x}"`) costs on C, Go and direct Wasm, and how much
-of the program's time that is. It is phase 1 of [the `Number::toString` plan](../../docs/plans/number-to-string-in-laminar.md).
+of the program's time that is. It was phase 1 of [the `Number::toString` plan](../../docs/done/number-to-string-in-laminar.md).
 
 ## Usage
 

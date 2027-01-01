@@ -85,7 +85,7 @@ Beyond the [Map and Set plan](../done/map-and-set.md) and
   operations without allocating a `List(Char)`, with consistent Unicode behavior across targets.
 - [Number parsing, formatting, and float bit access](number-parse-and-format.md): source-facing
   text/number conversion and IEEE-754 bit access, coordinating with
-  [Number::toString](number-to-string-in-laminar.md).
+  [Number::toString](../done/tasks/number-to-string-in-laminar.md).
 - [Ordering and comparators](../done/tasks/ordering-and-comparators.md): a general ordering capability beyond
   numeric/`Char` `<`/`>` operators; foundation for sorting and ordered structures.
 - [Map and Set iteration and entry access](../done/tasks/map-set-iteration.md): `for`/walker integration and

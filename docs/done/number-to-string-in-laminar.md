@@ -1,7 +1,7 @@
 # Plan: `Number::toString` in Laminar
 
-Status: proposed, 2026-12-31. Task: [Define `Number::toString` in
-Laminar](../tasks/number-to-string-in-laminar.md).
+Status: done, 2027-01-01. Task: [Define `Number::toString` in
+Laminar](tasks/number-to-string-in-laminar.md).
 
 ## Goal
 
@@ -9,21 +9,22 @@ C, Go and direct Wasm compile one Laminar definition of Float display. The copie
 `backends/c/strings.ts` (`builder_number`), `backends/go/strings.ts` (`formatNumber`), the Wasm
 host import `format_number`, and `src/backend/number-format.ts` are deleted.
 
-## Where things stand
+## Where things stood (before this work)
 
 - **C** finds the shortest digits by calling `snprintf` and `strtod` at rising precision, up to 17
   times each. **Go** calls `strconv.FormatFloat` and builds the layout with string concatenation.
-- **Direct Wasm has no routine of its own.** `format_number` is a host import, answered with JS
+- **Direct Wasm had no routine of its own.** `format_number` was a host import, answered with JS
   `String(n)` in `wasm/run.ts`. The task describes it as a separate implementation.
-- **Direct Wasm formats integers in the host too** (`format_int`, `format_word`), and joins the parts of
-  an interpolation two at a time. Each `Int` or `U64` in an interpolation costs about 650 ns.
-- **C gives a digit too many for some values.** The shortest text of `2^-24` is
+- **Direct Wasm formatted integers in the host too** (`format_int`, `format_word`), and joined the parts of
+  an interpolation two at a time. Each `Int` or `U64` in an interpolation cost about 650 ns. Phase 7 moved
+  both into the module.
+- **C gave a digit too many for some values.** The shortest text of `2^-24` is
   `5.960464477539063e-8`, and `builder_number` gives `5.9604644775390625e-8`: `snprintf` rounds the
-  exact half to even, and that 16-digit text does not read back. Phase 5 fixes it.
+  exact half to even, and that 16-digit text does not read back. Phase 5 fixed it.
 - The generated platform loader (`wasm/loader.ts`) answers `format_number` with
   `JSON.stringify(encodeNumber(n))`, so interpolating NaN, an infinity or `-0` there would give an
-  object such as `{"number":"NaN"}`. This is from reading the code and has not been run. Phase 7
-  removes the import; add a platform test that covers these values.
+  object such as `{"number":"NaN"}`. This was from reading the code and was not run. Phase 7 removed the
+  import, and its platform test covers these values.
 - Bundled Laminar already exists (`laminar:number` and others, `src/bundled-members.ts`), but it is
   linked only when checked source names a member. A Float can reach display through a generic
   function, which is known only after specialization.
@@ -43,7 +44,7 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
    interpolated. It needs no bits, shift or table.
 3. **A new bundled module, `laminar:float-display`, with no public spelling.** It has two functions:
    `display` (`Number::toString`) and `literal` (source form: `.0` on an integral value, and
-   `-0.0`). `Float.toString` from the [number parsing plan](number-parse-and-format.md) is
+   `-0.0`). `Float.toString` from the [number parsing plan](../plans/number-parse-and-format.md) is
    interpolation, so it follows without change.
 4. **The specializer demands it.** When a reached instance displays a layout containing a Float
    (interpolation, or the assertion renderers), `display` or `literal` is specialized and added to
@@ -51,7 +52,7 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
    lowers none of it. Backends call the recorded ID instead of naming a runtime helper.
 5. **Digits are built with integer arithmetic and interpolation.** The mantissa is a `U64`. The
    point is placed with `/` and `%` by a power of ten, and zeros come from literal strings. This
-   needs neither string slicing nor [string builders](string-builder-and-bytes.md). The formatter
+   needs neither string slicing nor [string builders](../plans/string-builder-and-bytes.md). The formatter
    must never interpolate a Float.
 6. **Tables are `match` functions on an `Int`,** not constant vectors, so reading an entry neither
    copies nor allocates.
@@ -143,7 +144,8 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
   (decision 9). The verifier rejects a program that shows a Float without the function to show it.
 - No backend calls it yet. The IDs stay alive through the concrete program, and then each backend
   drops the functions, since nothing it emits calls them: a call in phases 5 to 7 is what keeps them.
-  Until phase 7, Wasm keeps their string literals, about 1 KB, as it does not prune data.
+  Before phase 7, Wasm kept their string literals, about 1 KB, as it did not prune data. Phase 7 prunes
+  unused Wasm string data, so they are gone from programs that do not use them.
 - C did not prune the prototype of a native wrapper that can fail, and pruned the types it names. The
   library's use of `Float.trunc` made that an error for every C program that shows a Float. The
   prototype is now pruned with its function.
@@ -157,7 +159,7 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
   show only Ints, Bools and Strings, or only compute with Floats, contain none of the library.
   Check cached and uncached builds agree, and update the IR snapshots that change.
 
-### 5. Switch C (simple)
+### 5. Switch C (simple) — done
 
 - The `f64` cases of interpolation, assertion display and `print_number` call the recorded function.
 - Delete `builder_number`. `builder_float_literal` goes too, replaced by `literal`. In
@@ -165,7 +167,7 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
 - Update `test/c/functions.test.ts`, which names the helpers. Run the C runtime-spec tests, the
   phase 3 test and the leak counters, then the benchmark.
 
-### 6. Switch Go (simple)
+### 6. Switch Go (simple) — done
 
 - The same for `formatNumber` and `displayFloat` in `backends/go`, including the reserved names in
   `names.ts` and the protocol printer.
@@ -173,7 +175,7 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
   `test/platforms/go-float-interpolation.test.ts` and `test/strings.test.ts`, which match the old
   name. Run them, the Go runtime-spec tests and the benchmark.
 
-### 7. Switch direct Wasm (complex)
+### 7. Switch direct Wasm (complex) — done
 
 - Interpolation and assertion display call the compiled function.
 - Remove the `format_number` and `display_float` imports from `lower/module.ts`, `run.ts`,
@@ -184,9 +186,10 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
   reclaims them in a long output loop.
 - Add the platform loader test for NaN, infinities and `-0`. Run the benchmark.
 
-### 8. Close performance gaps (complex)
+### 8. Close performance gaps (complex) — not needed
 
-Only for sets that miss the gate. Profile and read the generated code, then fix the compiler. Likely
+Not needed: every set met its gate in phases 5 to 7, once Wasm formatted integers in the module and
+allocated each interpolation once (see the task's outcome). Only for sets that miss the gate. Profile and read the generated code, then fix the compiler. Likely
 places, none yet confirmed:
 
 - `match` on an `Int` lowering to a chain of comparisons where a switch or `br_table` would do;
@@ -197,7 +200,7 @@ places, none yet confirmed:
 
 Each fix gets its own test and should help other code too. Record each in the task's outcome.
 
-### 9. Remove the TS reference and document (simple)
+### 9. Remove the TS reference and document (simple) — done
 
 - Delete `src/backend/number-format.ts` and its tests in `test/backend-text.test.ts`, whose vectors
   moved in phase 3.

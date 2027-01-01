@@ -610,8 +610,9 @@ Every target reimplements parts of the runtime contract:
 - `eval-typed.ts` (reference), `backends/ts/runtime.ts`, `backends/js/runtime.ts`,
   `backends/c/strings.ts` + `numbers.ts`, `backends/go/strings.ts` + `words.ts`,
   and `backends/wasm/runtime.ts` all implement scalar/string/vector behavior.
-- C and Go both hand-write ECMAScript `Number::toString` layout
-  (`backends/c/strings.ts:212`, `backends/go/strings.ts:27`); C and Go both define
+- C and Go both hand-wrote ECMAScript `Number::toString` layout
+  (`backends/c/strings.ts:212`, `backends/go/strings.ts:27`) until it became one Laminar definition
+  (`docs/done/tasks/number-to-string-in-laminar.md`); C and Go both define
   `string_same`, vector bounds checks, equality helpers and printing.
 - `runtime-imports.ts`, `native-semantics.ts`, `reporting.ts`, and
   `runtime-values.ts` centralize some tables and contracts, but the executable

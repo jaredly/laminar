@@ -1,7 +1,7 @@
 # Define `Number::toString` in Laminar
 
-Status: proposed (2026-12-19). Found while doing phase 1 of
-[shared-backend-core](../done/shared-backend-core.md).
+Status: done (2027-01-01). Found while doing phase 1 of
+[shared-backend-core](../shared-backend-core.md).
 
 ## Goal
 
@@ -34,7 +34,7 @@ the language.
 - Write the digit generation (shortest round-trip digits and decimal exponent) and the layout step (positional
   versus exponent form, sign, special values) as Laminar source.
 - Decide where it lives and how it is compiled: a prelude or builtin module available without an import (see
-  [builtin type modules](../builtin-modules.md)), and how a target links it only when a program interpolates or
+  [builtin type modules](../../builtin-modules.md)), and how a target links it only when a program interpolates or
   prints a Number, as the C string runtime already does for its other helpers.
 - Decide how it reaches the primitives it needs, such as bit access to a `Float`, 64-bit unsigned integer
   arithmetic and multiplication wider than 64 bits. If the language lacks one, add it as a general primitive
@@ -78,10 +78,51 @@ speed and size, and number-heavy output loops are common in examples and benchma
 
 ## Depends on
 
-- [Runtime-spec conformance tables](../done/shared-backend-core.md) (phase 2 of shared-backend-core), which
+- [Runtime-spec conformance tables](../shared-backend-core.md) (phase 2 of shared-backend-core), which
   provide the vector harness for every target.
 - Whatever primitives the algorithm turns out to need (see Scope).
 
+## Outcome
+
+Done 2027-01-01. Each target was switched in phases 5 to 7 of the [plan](../number-to-string-in-laminar.md),
+and its benchmark was run before and after. Phase 8 (compiler fixes for gaps) was not needed: every set met
+its gate.
+
+Official results, net ns per formatted value, before -> after (ratio). Measured on one Windows machine, 5
+samples each. Several "after" samples were 30 to 90 ms, so small ratios are approximate.
+
+| Target | Small integers | Typical decimals | Extreme magnitudes | Random bits |
+| --- | --- | --- | --- | --- |
+| C | 3106 -> 363 (0.12) | 5247 -> 523 (0.10) | 40053 -> 760 (0.02) | 32973 -> 824 (0.03) |
+| Go | 365 -> 40 (0.11) | 421 -> 190 (0.45) | 1047 -> 308 (0.29) | 1228 -> 332 (0.27) |
+| Wasm | 724 -> 166 (0.23) | 847 -> 579 (0.68) | 779 -> 632 (0.81) | 912 -> 708 (0.78) |
+
+Every ratio is below 1, so every set passes its gate (1.25 for small integers and typical decimals, 2 for
+extreme magnitudes and random bits).
+
+Code size of the formatting part: C about 26 KB -> 18.5 KB; Go about 12 KB -> 27 KB; Wasm 1.5 KB -> 20 KB.
+The Wasm baseline was a host import, so almost no code was in the module.
+
+Fixed along the way:
+
+- C gave one digit too many for some values. `builder_number` printed `5.9604644775390625e-8` for `2^-24`,
+  because `snprintf` rounds the exact half to even, and that 16-digit text does not read back. The shortest
+  text is `5.960464477539063e-8`, which the Laminar digits give.
+- Go failed to build (`"math" imported and not used`) for a program that discards a pure value whose code
+  names a package, such as `let _ = "${-0.0}"`. Imports are now kept only if the finished text names them.
+
+Compiler work: no general optimisation was needed for the gate. Wasm needed two changes in phase 7: an
+interpolation allocates its text once, and `Int` and `U64` digits are formatted inside the module.
+
+Known costs:
+
+- A program that shows a Float compiles more slowly. For a one-line program to Go, the first compile in a
+  process went from about 1.0 s to 2.4 s, and later compiles from about 30 ms to 200 to 280 ms. The first is
+  the library being checked and prepared; the later cost is inferring, lowering and emitting its functions,
+  which happens for every program. Keeping the prepared library on disk would avoid most of the first cost.
+- Sanitized (ASan) C has not been run, because this machine has no ASan runtime. The `in C under sanitizers`
+  lane of `test/float-display.test.ts` is unverified here.
+
 ## Plan
 
-[`Number::toString` in Laminar](../plans/number-to-string-in-laminar.md).
+[`Number::toString` in Laminar](../number-to-string-in-laminar.md).
