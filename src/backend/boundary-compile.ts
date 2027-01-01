@@ -16,6 +16,7 @@ import type {
     CBoundaryHostPlan,
     CBoundaryOptions,
     CrossingTypes,
+    GoBoundaryCallPlan,
     GoBoundaryExportPlan,
     GoBoundaryHostPlan,
     GoBoundaryOptions,
@@ -26,7 +27,12 @@ import type {
     WireUnionPlan,
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
-import { cUnionTypeName, goUnionTypeName, mapConcreteCase } from '@/src/backend/boundary-wire.ts';
+import {
+    claimTypeNames,
+    cUnionTypeName,
+    goUnionTypeName,
+    mapConcreteCase,
+} from '@/src/backend/boundary-wire.ts';
 import { isReferenceAbi } from '@/src/boundary/types.ts';
 import type {
     ErrorRow,
@@ -355,7 +361,6 @@ export function compileBoundary(
         const base = unique(`lm_${symbol}`, cTaken);
         const goBase = unique(`Lm${goPascal(symbol)}`, goTaken, '');
         const errorType = cErrorType(signature.errors);
-        const goError = goErrorType(signature.errors);
         cSites.push(...aliasSites(root.binding.symbol, base, signature));
         goSites.push(...aliasSites(root.binding.symbol, goBase, signature));
 
@@ -372,7 +377,7 @@ export function compileBoundary(
             entry: index,
             signature,
             resultType: goWireType(signature.result),
-            errorType: goError,
+            errorType: goErrorType(signature.errors),
             outcomeAlias: `${goBase}Outcome`,
             runFunction: `lmBoundaryRun${index}`,
             argsType: signature.parameters.length ? `${goBase}Args` : null,
@@ -453,13 +458,26 @@ export function compileBoundary(
         '_',
         cDerived,
     );
+    // A named union is declared under its source name, so it needs no signature-local alias.
+    const goTypeNames = claimTypeNames(
+        'go',
+        { aggregates, errors: [...errors.values()] },
+        goReserved,
+    );
     const goAliases = claimAliases(
-        goSites,
+        goSites.filter((site) => !site.plan.sourceNames),
         goReserved,
         (site) => aliasSuffix(site, 'Arg', 'Result'),
         '',
         goDerived,
     );
+
+    // The Go spellings of signature types, now that the types have names.
+    const goNamed = <T extends GoBoundaryCallPlan>(call: T): T => ({
+        ...call,
+        resultType: goWireType(call.signature.result, goTypeNames),
+        errorType: goErrorType(call.signature.errors, goTypeNames),
+    });
 
     return {
         optimized,
@@ -476,8 +494,10 @@ export function compileBoundary(
         go: {
             packageName: 'bindings',
             entryPolicy: boundary.conventions.entryPolicy,
-            exports: goExports,
-            hosts: goHosts,
+            typeNames: goTypeNames,
+            takenNames: [...goReserved],
+            exports: goExports.map(goNamed),
+            hosts: goHosts.map(goNamed),
             aggregates,
             errors: [...errors.values()].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1)),
             unionAliases: goAliases,

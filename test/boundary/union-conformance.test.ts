@@ -203,8 +203,10 @@ const cInner = (header: string): string => {
     throw Error('no Inner/Nothing union in the C header');
 };
 const goInner = (source: string): string => {
-    for (const match of source.matchAll(/\/\/ wire union ([0-9a-f]+)\n\/\/ cases: ([^\n]*)\n/g))
-        if (match[2] === '1=Inner, 2=Nothing') return `LmU_${match[1]}`;
+    for (const match of source.matchAll(
+        /\/\/ wire union [0-9a-f]+\n\/\/ cases: ([^\n]*)\ntype (\w+) struct/g,
+    ))
+        if (match[1] === '1=Inner, 2=Nothing') return match[2]!;
     throw Error('no Inner/Nothing union in the Go bindings');
 };
 const goLookupError = (source: string): string => {

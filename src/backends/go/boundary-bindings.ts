@@ -11,47 +11,14 @@ import type {
 } from '@/src/backend/boundary-plan.ts';
 import {
     commentSafe,
-    goRecordTypeName,
+    goDeclaredType,
     goUnionNames,
-    goUnionTypeName,
+    type ClaimedTypeName,
+    type ClaimedTypeNames,
 } from '@/src/backend/boundary-wire.ts';
+import { goErrorType, goWireType } from '@/src/boundary/emit/wire-plan.ts';
 import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type { GoEntryMethod, GoFile } from './syntax.ts';
-
-const goWireType = (plan: WireValuePlan): string => {
-    switch (plan.kind) {
-        case 'unit':
-            return 'struct{}';
-        case 'bool':
-            return 'bool';
-        case 'u8':
-            return 'uint8';
-        case 'u32':
-            return 'uint32';
-        case 'int':
-            return 'int64';
-        case 'u64':
-            return 'uint64';
-        case 'float':
-            return 'float64';
-        case 'string':
-            return 'string';
-        case 'bytes':
-            return '[]byte';
-        case 'resource':
-            return 'uint64';
-        case 'record':
-            return goRecordTypeName(plan.fingerprint);
-        case 'union':
-            return goUnionTypeName(plan.fingerprint);
-        case 'ref':
-            return plan.target === 'union'
-                ? goUnionTypeName(plan.fingerprint)
-                : goRecordTypeName(plan.fingerprint);
-        case 'list':
-            return `[]${goWireType(plan.element)}`;
-    }
-};
 
 /**
  * The type of a record field, union payload item, constructor parameter or getter result. A
@@ -59,8 +26,14 @@ const goWireType = (plan: WireValuePlan): string => {
  * cannot contain itself by value; a present value is never nil). A slice element is not a slot:
  * `[]T` already holds its elements indirectly, so `goWireType` of a `ref` is right there.
  */
-const goSlotType = (plan: WireValuePlan): string =>
-    plan.kind === 'ref' ? `*${goWireType(plan)}` : goWireType(plan);
+const goSlotType = (plan: WireValuePlan, names: ClaimedTypeNames | undefined): string =>
+    plan.kind === 'ref' ? `*${goWireType(plan, names)}` : goWireType(plan, names);
+
+/** The other source names of a type, as plain aliases: its helpers are only under `name`. */
+const typeAliases = (claimed: ClaimedTypeName | undefined): string[] =>
+    claimed?.aliases.length
+        ? [...claimed.aliases.map((alias) => `type ${alias} = ${claimed.name}`), '']
+        : [];
 
 const comment = (text: string): string => `// ${text.replace(/[\r\n\u2028\u2029]+/g, ' ')}`;
 
@@ -70,8 +43,8 @@ const comment = (text: string): string => `// ${text.replace(/[\r\n\u2028\u2029]
  * the active case's fields, so inactive fields stay zero; nothing here allocates or copies a
  * slice. Getters return the typed payload values plus a boolean (zero values on a mismatch).
  */
-const unionDeclaration = (union: WireUnionPlan): string[] => {
-    const names = goUnionNames(union);
+const unionDeclaration = (union: WireUnionPlan, typeNames?: ClaimedTypeNames): string[] => {
+    const names = goUnionNames(union, goDeclaredType(typeNames, 'union', union.fingerprint));
     const T = names.type;
     return [
         comment(`wire union ${union.fingerprint}`),
@@ -83,7 +56,7 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
         ...union.cases.flatMap((entry, index) =>
             entry.payload.map(
                 (payload, item) =>
-                    `\t${names.cases[index]!.fields[item]} ${goSlotType(payload)} // ${commentSafe(entry.name)}`,
+                    `\t${names.cases[index]!.fields[item]} ${goSlotType(payload, typeNames)} // ${commentSafe(entry.name)}`,
             ),
         ),
         '}',
@@ -98,10 +71,12 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
         ...union.cases.flatMap((entry, index) => {
             const member = names.cases[index]!;
             const parameters = entry.payload
-                .map((payload, item) => `v${item} ${goSlotType(payload)}`)
+                .map((payload, item) => `v${item} ${goSlotType(payload, typeNames)}`)
                 .join(', ');
             const results = [
-                ...entry.payload.map((payload, item) => `v${item} ${goSlotType(payload)}`),
+                ...entry.payload.map(
+                    (payload, item) => `v${item} ${goSlotType(payload, typeNames)}`,
+                ),
                 'ok bool',
             ].join(', ');
             return [
@@ -130,6 +105,7 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
                 '',
             ];
         }),
+        ...typeAliases(typeNames?.unions.get(union.fingerprint)),
     ];
 };
 
@@ -144,7 +120,10 @@ const unionAliasDeclarations = (plan: GoBoundaryOptions): string[] => {
     return plan.unionAliases.flatMap((alias) => {
         const union = unions.get(alias.fingerprint);
         if (!union) return [];
-        const real = goUnionNames(union);
+        const real = goUnionNames(
+            union,
+            goDeclaredType(plan.typeNames, 'union', union.fingerprint),
+        );
         const readable = goUnionNames(union, alias.name);
         return [
             comment(
@@ -160,10 +139,13 @@ const unionAliasDeclarations = (plan: GoBoundaryOptions): string[] => {
                 const target = real.cases[index]!;
                 const payload = union.cases[index]!.payload;
                 const parameters = payload
-                    .map((item, position) => `v${position} ${goSlotType(item)}`)
+                    .map((item, position) => `v${position} ${goSlotType(item, plan.typeNames)}`)
                     .join(', ');
                 const args = payload.map((_, position) => `v${position}`).join(', ');
-                const results = [...payload.map((item) => goSlotType(item)), 'bool'].join(', ');
+                const results = [
+                    ...payload.map((item) => goSlotType(item, plan.typeNames)),
+                    'bool',
+                ].join(', ');
                 return [
                     `func ${entry.constructor}(${parameters}) ${readable.type} { return ${target.constructor}(${args}) }`,
                     `func ${entry.is}(value ${readable.type}) bool { return ${target.is}(value) }`,
@@ -176,44 +158,49 @@ const unionAliasDeclarations = (plan: GoBoundaryOptions): string[] => {
 };
 
 // Records and unions share one dependency order: each follows every aggregate it contains.
-const aggregateDeclarations = (aggregates: GoBoundaryOptions['aggregates']): string[] =>
-    aggregates.flatMap((record) =>
-        record.kind === 'union'
-            ? unionDeclaration(record)
-            : record.kind === 'list'
-              ? // A list is a plain slice; there is no generated declaration.
-                []
-              : [
-                    comment(`wire record ${record.fingerprint}`),
-                    `type ${goRecordTypeName(record.fingerprint)} struct {`,
-                    ...record.fields.map(
-                        (field) => `\tF_${field.hex} ${goSlotType(field.plan)} // ${field.name}`,
-                    ),
-                    '}',
-                    '',
-                ],
-    );
+const aggregateDeclarations = (
+    aggregates: GoBoundaryOptions['aggregates'],
+    names?: ClaimedTypeNames,
+): string[] =>
+    aggregates.flatMap((record) => {
+        if (record.kind === 'union') return unionDeclaration(record, names);
+        // A list is a plain slice; there is no generated declaration.
+        if (record.kind === 'list') return [];
+        return [
+            comment(`wire record ${record.fingerprint}`),
+            `type ${goDeclaredType(names, 'record', record.fingerprint)} struct {`,
+            ...record.fields.map(
+                (field) => `\tF_${field.hex} ${goSlotType(field.plan, names)} // ${field.name}`,
+            ),
+            '}',
+            '',
+            ...typeAliases(names?.records.get(record.fingerprint)),
+        ];
+    });
 
 /** The wire type declarations of a plan on their own (for tests and tools). */
 export const goAggregateDeclarations = aggregateDeclarations;
 
-const errorDeclarations = (errors: GoBoundaryOptions['errors']): string[] =>
-    errors.flatMap((row) => errorDeclaration(row));
+const errorDeclarations = (
+    errors: GoBoundaryOptions['errors'],
+    names: ClaimedTypeNames,
+): string[] => errors.flatMap((row) => errorDeclaration(row, names));
 
-const errorDeclaration = (row: BoundaryErrorPlan): string[] => {
+const errorDeclaration = (row: BoundaryErrorPlan, names: ClaimedTypeNames): string[] => {
     if (!row.cases.length) return [];
     return [
         comment(`checked-error row ${row.fingerprint}`),
-        `type LmE_${row.fingerprint} struct {`,
+        `type ${goErrorType(row, names)} struct {`,
         '\tCase uint32 // one-based case discriminator; zero is invalid',
         ...row.cases.flatMap((entry) =>
             entry.payload.map(
                 (payload, item) =>
-                    `\tC${entry.discriminator}V${item} ${goWireType(payload)} // ${entry.name}`,
+                    `\tC${entry.discriminator}V${item} ${goWireType(payload, names)} // ${entry.name}`,
             ),
         ),
         '}',
         '',
+        ...typeAliases(names.errors.get(row.fingerprint)),
     ];
 };
 
@@ -636,9 +623,9 @@ export function generateGo(plan: GoBoundaryOptions): string {
         ')',
         '',
         ...protocol(interruption),
-        ...aggregateDeclarations(plan.aggregates),
+        ...aggregateDeclarations(plan.aggregates, plan.typeNames),
         ...unionAliasDeclarations(plan),
-        ...errorDeclarations(plan.errors),
+        ...errorDeclarations(plan.errors, plan.typeNames),
         ...outcomeAliases([...plan.hosts, ...plan.exports]),
         '',
         'type Host interface {',
@@ -647,7 +634,7 @@ export function generateGo(plan: GoBoundaryOptions): string {
                 .map((parameter, index) =>
                     parameter.kind === 'unit'
                         ? undefined
-                        : `a${index} ${goWireType(parameter)}${
+                        : `a${index} ${goWireType(parameter, plan.typeNames)}${
                               parameter.kind === 'resource' && host.ownership?.[index]
                                   ? ` /* ${host.ownership[index]} handle */`
                                   : ''
@@ -666,7 +653,7 @@ export function generateGo(plan: GoBoundaryOptions): string {
                       `type ${entry.argsType} struct {`,
                       ...entry.signature.parameters.map(
                           (parameter, index) =>
-                              `\tA${index} ${goWireType(parameter)} // parameter ${index}`,
+                              `\tA${index} ${goWireType(parameter, plan.typeNames)} // parameter ${index}`,
                       ),
                       '}',
                       '',

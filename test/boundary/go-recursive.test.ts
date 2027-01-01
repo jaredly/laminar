@@ -189,9 +189,7 @@ function run(command: string, args: string[], cwd: string) {
 
 /** The Go type names the host needs but the generated aliases do not give it. */
 function declaredTypes(source: string) {
-    const dir = /type (Lm_[0-9a-f]+) struct \{\n\tF_6b696473 \[\]Lm_[0-9a-f]+ \/\/ kids\n/.exec(
-        source,
-    )?.[1];
+    const dir = /type (\w+) struct \{\n\tF_6b696473 \[\]\w+ \/\/ kids\n/.exec(source)?.[1];
     if (!dir) throw Error('No Dir record');
     const error = /type LmOpFailingOutcome = Outcome\[\w+, (\w+)\]/.exec(source)?.[1];
     if (!error) throw Error('No failing outcome');
@@ -215,13 +213,13 @@ import (
 
 const maxDepth = ${MAX}
 
-type Tree = bindings.LmEchoTreeArg0
-type Chain = bindings.LmEchoChainArg0
-type Named = bindings.LmEchoNamedArg0
-type NodeA = bindings.LmEchoMutualArg0
-type NodeB = bindings.LmEchoBArg0
+type Tree = bindings.LookupTree
+type Chain = bindings.LookupChain
+type Named = bindings.LookupNamed
+type NodeA = bindings.LookupA
+type NodeB = bindings.LookupB
 type Node = bindings.LmEchoViewArg0
-type Msg = bindings.LmEchoMsgArg0
+type Msg = bindings.LookupMsg
 type Dir = bindings.${t.dir}
 type HostErr = bindings.${t.error}
 
@@ -238,12 +236,12 @@ func same(a, b any) bool { return reflect.DeepEqual(a, b) }
 
 // ---- builders (all iterative, so a deep value never costs the host a deep stack) ----
 
-func leaf(n int64) Tree { return bindings.LmEchoTreeArg0_Leaf(n) }
-func branch(kids ...Tree) Tree { return bindings.LmEchoTreeArg0_Branch(kids) }
-func end() Chain { return bindings.LmEchoChainArg0_End() }
+func leaf(n int64) Tree { return bindings.LookupTree_Leaf(n) }
+func branch(kids ...Tree) Tree { return bindings.LookupTree_Branch(kids) }
+func end() Chain { return bindings.LookupChain_End() }
 func link(v int64, next Chain) Chain {
 	n := next
-	return bindings.LmEchoChainArg0_Link(v, &n)
+	return bindings.LookupChain_Link(v, &n)
 }
 
 // chainOf builds n links (1..n from the outside in) above a bottom value: n+1 levels over an End.
@@ -259,9 +257,9 @@ func chainOf(n int, bottom Chain) Chain {
 func links(c Chain) int {
 	n := 0
 	for {
-		v, next, ok := bindings.LmEchoChainArg0__Get_Link(c)
+		v, next, ok := bindings.LookupChain__Get_Link(c)
 		if !ok {
-			if !bindings.LmEchoChainArg0__Is_End(c) {
+			if !bindings.LookupChain__Is_End(c) {
 				return -1
 			}
 			return n
@@ -287,9 +285,9 @@ func nested(b int, bottom Tree) Tree {
 func depthOf(t Tree) int {
 	n := 0
 	for {
-		kids, ok := bindings.LmEchoTreeArg0__Get_Branch(t)
+		kids, ok := bindings.LookupTree__Get_Branch(t)
 		if !ok {
-			if _, isLeaf := bindings.LmEchoTreeArg0__Get_Leaf(t); !isLeaf {
+			if _, isLeaf := bindings.LookupTree__Get_Leaf(t); !isLeaf {
 				return -1
 			}
 			return n
@@ -303,10 +301,10 @@ func depthOf(t Tree) int {
 }
 
 func inc(t Tree) Tree {
-	if v, ok := bindings.LmEchoTreeArg0__Get_Leaf(t); ok {
+	if v, ok := bindings.LookupTree__Get_Leaf(t); ok {
 		return leaf(v + 1)
 	}
-	kids, _ := bindings.LmEchoTreeArg0__Get_Branch(t)
+	kids, _ := bindings.LookupTree__Get_Branch(t)
 	out := make([]Tree, len(kids))
 	for i, k := range kids {
 		out[i] = inc(k)
@@ -314,7 +312,7 @@ func inc(t Tree) Tree {
 	if len(out) == 0 {
 		out = nil
 	}
-	return bindings.LmEchoTreeArg0_Branch(out)
+	return bindings.LookupTree_Branch(out)
 }
 
 // full is a complete binary tree of the given height; leaves are numbered from *next.
@@ -327,10 +325,10 @@ func full(height int, next *int64) Tree {
 }
 
 func leaves(t Tree) int {
-	if _, ok := bindings.LmEchoTreeArg0__Get_Leaf(t); ok {
+	if _, ok := bindings.LookupTree__Get_Leaf(t); ok {
 		return 1
 	}
-	kids, _ := bindings.LmEchoTreeArg0__Get_Branch(t)
+	kids, _ := bindings.LookupTree__Get_Branch(t)
 	n := 0
 	for _, k := range kids {
 		n += leaves(k)
@@ -340,16 +338,16 @@ func leaves(t Tree) int {
 
 // mutual alternates A and B n times over X(1): n+1 levels, an A on top for even n.
 func mutual(n int) (NodeA, NodeB, bool) {
-	a := bindings.LmEchoMutualArg0_X(1)
+	a := bindings.LookupA_X(1)
 	var b NodeB
 	topA := true
 	for i := 0; i < n; i++ {
 		if topA {
 			held := a
-			b = bindings.LmEchoBArg0_W(&held)
+			b = bindings.LookupB_W(&held)
 		} else {
 			held := b
-			a = bindings.LmEchoMutualArg0_Y(&held)
+			a = bindings.LookupA_Y(&held)
 		}
 		topA = !topA
 	}
@@ -360,19 +358,19 @@ func mutualHops(a NodeA, b NodeB, topA bool) int {
 	n := 0
 	for {
 		if topA {
-			if _, ok := bindings.LmEchoMutualArg0__Get_X(a); ok {
+			if _, ok := bindings.LookupA__Get_X(a); ok {
 				return n
 			}
-			next, ok := bindings.LmEchoMutualArg0__Get_Y(a)
+			next, ok := bindings.LookupA__Get_Y(a)
 			if !ok || next == nil {
 				return -1
 			}
 			b = *next
 		} else {
-			if bindings.LmEchoBArg0__Is_Z(b) {
+			if bindings.LookupB__Is_Z(b) {
 				return n
 			}
-			next, ok := bindings.LmEchoBArg0__Get_W(b)
+			next, ok := bindings.LookupB__Get_W(b)
 			if !ok || next == nil {
 				return -1
 			}
@@ -556,10 +554,10 @@ func main() {
 			wide[i] = leaf(int64(i))
 		}
 		out := echoTree(branch(wide...))
-		kids, ok := bindings.LmEchoTreeArg0__Get_Branch(out.Value)
+		kids, ok := bindings.LookupTree__Get_Branch(out.Value)
 		must(out.Status == bindings.StatusOk && ok && len(kids) == 20000, "wide tree")
 		for i, k := range kids {
-			v, isLeaf := bindings.LmEchoTreeArg0__Get_Leaf(k)
+			v, isLeaf := bindings.LookupTree__Get_Leaf(k)
 			must(isLeaf && v == int64(i), "wide tree element "+strconv.Itoa(i))
 		}
 	}
@@ -580,10 +578,10 @@ func main() {
 	// ---- Named: a string before the recursive item ----
 	{
 		name := func(parts ...string) Named {
-			n := bindings.LmEchoNamedArg0_Done()
+			n := bindings.LookupNamed_Done()
 			for i := len(parts) - 1; i >= 0; i-- {
 				held := n
-				n = bindings.LmEchoNamedArg0_Then(parts[i], &held)
+				n = bindings.LookupNamed_Then(parts[i], &held)
 			}
 			return n
 		}
@@ -632,8 +630,8 @@ func main() {
 		button := func(label string, m Msg) Node { return bindings.LmEchoViewArg0_Button(label, m) }
 		view := bindings.LmEchoViewArg0_Column([]Node{
 			bindings.LmEchoViewArg0_Text("title"),
-			button("add", bindings.LmEchoMsgArg0_Add("x")),
-			bindings.LmEchoViewArg0_Column([]Node{button("done", bindings.LmEchoMsgArg0_Done()), button("rm", bindings.LmEchoMsgArg0_Remove(3))}),
+			button("add", bindings.LookupMsg_Add("x")),
+			bindings.LmEchoViewArg0_Column([]Node{button("done", bindings.LookupMsg_Done()), button("rm", bindings.LookupMsg_Remove(3))}),
 			bindings.LmEchoViewArg0_Column(nil),
 		})
 		instance := start(&host{})
@@ -644,7 +642,7 @@ func main() {
 		hosted := instance.RunView(bindings.LmRunViewArgs{A0: view})
 		must(hosted.Status == bindings.StatusOk && same(hosted.Value, view), "Node(Msg) through a host")
 		finish(instance)
-		for _, m := range []Msg{bindings.LmEchoMsgArg0_Add("hello"), bindings.LmEchoMsgArg0_Done(), bindings.LmEchoMsgArg0_Remove(-9)} {
+		for _, m := range []Msg{bindings.LookupMsg_Add("hello"), bindings.LookupMsg_Done(), bindings.LookupMsg_Remove(-9)} {
 			instance = start(&host{})
 			echoed := instance.EchoMsg(bindings.LmEchoMsgArgs{A0: m})
 			must(echoed.Status == bindings.StatusOk && same(echoed.Value, m), "a plain nominal sum")
@@ -716,7 +714,7 @@ func main() {
 	for _, n := range []int{maxDepth - 3, maxDepth - 2} {
 		instance := start(&host{})
 		out := instance.Grow(bindings.LmGrowArgs{A0: chainOf(n, end())})
-		_, next, isLink := bindings.LmGrowResult__Get_Link(out.Value)
+		_, next, isLink := bindings.LookupChain__Get_Link(out.Value)
 		must(out.Status == bindings.StatusOk && isLink && next != nil && links(*next) == n, "grow "+strconv.Itoa(n)+" to "+strconv.Itoa(n+2)+" levels")
 		finish(instance)
 	}
@@ -776,7 +774,7 @@ func main() {
 	// ---- cyclic Go pointer graphs are refused, never looped on ----
 	{
 		var selfLoop Chain
-		selfLoop = bindings.LmEchoChainArg0_Link(1, &selfLoop)
+		selfLoop = bindings.LookupChain_Link(1, &selfLoop)
 		h := &host{}
 		instance := start(h)
 		out := instance.RunChain(bindings.LmRunChainArgs{A0: selfLoop})
@@ -786,14 +784,14 @@ func main() {
 
 		// A longer loop: three links around.
 		var l1, l2, l3 Chain
-		l1 = bindings.LmEchoChainArg0_Link(1, &l2)
-		l2 = bindings.LmEchoChainArg0_Link(2, &l3)
-		l3 = bindings.LmEchoChainArg0_Link(3, &l1)
+		l1 = bindings.LookupChain_Link(1, &l2)
+		l2 = bindings.LookupChain_Link(2, &l3)
+		l3 = bindings.LookupChain_Link(3, &l1)
 		out = echoChain(l1)
 		invalid(out.Status, out.Failure, "a three-link loop")
 
 		kids := make([]Tree, 1)
-		cyclic := bindings.LmEchoTreeArg0_Branch(kids)
+		cyclic := bindings.LookupTree_Branch(kids)
 		kids[0] = cyclic
 		treeOut := echoTree(cyclic)
 		invalid(treeOut.Status, treeOut.Failure, "a tree that lists itself")
@@ -808,8 +806,8 @@ func main() {
 
 		var a NodeA
 		var b NodeB
-		a = bindings.LmEchoMutualArg0_Y(&b)
-		b = bindings.LmEchoBArg0_W(&a)
+		a = bindings.LookupA_Y(&b)
+		b = bindings.LookupB_W(&a)
 		instance = start(&host{})
 		mutOut := instance.EchoMutual(bindings.LmEchoMutualArgs{A0: a})
 		invalid(mutOut.Status, mutOut.Failure, "a mutual pair that points back")
@@ -817,7 +815,7 @@ func main() {
 
 		// A cyclic result from the host.
 		var hostLoop Chain
-		hostLoop = bindings.LmEchoChainArg0_Link(1, &hostLoop)
+		hostLoop = bindings.LookupChain_Link(1, &hostLoop)
 		instance = start(&host{mode: "preset", presetChain: hostLoop})
 		hostOut := instance.RunChain(bindings.LmRunChainArgs{A0: end()})
 		invalid(hostOut.Status, hostOut.Failure, "a cyclic hosted result")
@@ -830,9 +828,9 @@ func main() {
 		tree := branch(shared, shared, branch(shared))
 		out := echoTree(tree)
 		must(out.Status == bindings.StatusOk && same(out.Value, tree), "a shared subtree")
-		kids, _ := bindings.LmEchoTreeArg0__Get_Branch(out.Value)
-		first, _ := bindings.LmEchoTreeArg0__Get_Branch(kids[0])
-		second, _ := bindings.LmEchoTreeArg0__Get_Branch(kids[1])
+		kids, _ := bindings.LookupTree__Get_Branch(out.Value)
+		first, _ := bindings.LookupTree__Get_Branch(kids[0])
+		second, _ := bindings.LookupTree__Get_Branch(kids[1])
 		must(&first[0] != &second[0], "the copies of a shared subtree are separate")
 		first[0] = leaf(99)
 		must(same(second, []Tree{leaf(1), leaf(2)}), "changing one copy leaves the other alone")
@@ -847,16 +845,16 @@ func main() {
 		out := instance.RunTree(bindings.LmRunTreeArgs{A0: input})
 		must(out.Status == bindings.StatusOk && same(out.Value, expected), "alias status")
 		// The program's argument is a copy of the caller's, and the result a copy of the host's.
-		inKids, _ := bindings.LmEchoTreeArg0__Get_Branch(input)
-		gotKids, _ := bindings.LmEchoTreeArg0__Get_Branch(h.gotTree)
+		inKids, _ := bindings.LookupTree__Get_Branch(input)
+		gotKids, _ := bindings.LookupTree__Get_Branch(h.gotTree)
 		must(&inKids[0] != &gotKids[0], "the host's argument does not alias the caller's slice")
-		givenKids, _ := bindings.LmEchoTreeArg0__Get_Branch(h.givenTree)
-		outKids, _ := bindings.LmEchoTreeArg0__Get_Branch(out.Value)
+		givenKids, _ := bindings.LookupTree__Get_Branch(h.givenTree)
+		outKids, _ := bindings.LookupTree__Get_Branch(out.Value)
 		must(&outKids[0] != &givenKids[0], "the result does not alias the host's slice")
-		innerIn, _ := bindings.LmEchoTreeArg0__Get_Branch(inKids[1])
-		innerGot, _ := bindings.LmEchoTreeArg0__Get_Branch(gotKids[1])
-		innerGiven, _ := bindings.LmEchoTreeArg0__Get_Branch(givenKids[1])
-		innerOut, _ := bindings.LmEchoTreeArg0__Get_Branch(outKids[1])
+		innerIn, _ := bindings.LookupTree__Get_Branch(inKids[1])
+		innerGot, _ := bindings.LookupTree__Get_Branch(gotKids[1])
+		innerGiven, _ := bindings.LookupTree__Get_Branch(givenKids[1])
+		innerOut, _ := bindings.LookupTree__Get_Branch(outKids[1])
 		must(&innerIn[0] != &innerGot[0] && &innerGiven[0] != &innerOut[0], "nested slices are copied too")
 		// Mutate everything the host owns; the result is unchanged.
 		inKids[0], inKids[1], inKids[2] = leaf(-1), leaf(-1), leaf(-1)
@@ -872,21 +870,21 @@ func main() {
 		instance := start(h)
 		input := chainOf(6, end())
 		out := instance.RunChain(bindings.LmRunChainArgs{A0: input})
-		_, inNext, _ := bindings.LmEchoChainArg0__Get_Link(input)
-		_, gotNext, _ := bindings.LmEchoChainArg0__Get_Link(h.gotChain)
-		_, givenNext, _ := bindings.LmEchoChainArg0__Get_Link(h.givenChain)
-		_, outNext, _ := bindings.LmEchoChainArg0__Get_Link(out.Value)
+		_, inNext, _ := bindings.LookupChain__Get_Link(input)
+		_, gotNext, _ := bindings.LookupChain__Get_Link(h.gotChain)
+		_, givenNext, _ := bindings.LookupChain__Get_Link(h.givenChain)
+		_, outNext, _ := bindings.LookupChain__Get_Link(out.Value)
 		must(out.Status == bindings.StatusOk && links(out.Value) == 6, "chain alias status")
 		must(inNext != gotNext, "the host's link is not the caller's")
 		must(givenNext != outNext, "the result's link is not the host's")
 		// Walk and overwrite every link the host owns, then compare.
 		for c := input; ; {
-			_, next, ok := bindings.LmEchoChainArg0__Get_Link(c)
+			_, next, ok := bindings.LookupChain__Get_Link(c)
 			if !ok {
 				break
 			}
 			c = *next
-			*next = bindings.LmEchoChainArg0_End()
+			*next = bindings.LookupChain_End()
 		}
 		must(links(out.Value) == 6, "cutting the caller's chain leaves the result whole")
 		finish(instance)
@@ -896,8 +894,8 @@ func main() {
 		input := branch(leaf(1), branch(leaf(2)))
 		first := echoTree(input)
 		second := echoTree(input)
-		firstKids, _ := bindings.LmEchoTreeArg0__Get_Branch(first.Value)
-		secondKids, _ := bindings.LmEchoTreeArg0__Get_Branch(second.Value)
+		firstKids, _ := bindings.LookupTree__Get_Branch(first.Value)
+		secondKids, _ := bindings.LookupTree__Get_Branch(second.Value)
 		must(&firstKids[0] != &secondKids[0], "separate result slices")
 		firstKids[0], firstKids[1] = leaf(-5), leaf(-5)
 		must(same(second.Value, input), "mutating the first result leaves the second alone")
@@ -907,8 +905,8 @@ func main() {
 
 		c1 := echoChain(chainOf(4, end()))
 		c2 := echoChain(chainOf(4, end()))
-		_, n1, _ := bindings.LmEchoChainArg0__Get_Link(c1.Value)
-		_, n2, _ := bindings.LmEchoChainArg0__Get_Link(c2.Value)
+		_, n1, _ := bindings.LookupChain__Get_Link(c1.Value)
+		_, n2, _ := bindings.LookupChain__Get_Link(c2.Value)
 		must(n1 != n2, "separate result links")
 		*n1 = end()
 		must(links(c2.Value) == 4, "cutting one result's chain leaves the other whole")
@@ -923,20 +921,20 @@ func main() {
 
 	// ---- nil versus empty lists inside a tree ----
 	{
-		withNil := branch(bindings.LmEchoTreeArg0_Branch(nil), leaf(1))
-		withEmpty := branch(bindings.LmEchoTreeArg0_Branch([]Tree{}), leaf(1))
+		withNil := branch(bindings.LookupTree_Branch(nil), leaf(1))
+		withEmpty := branch(bindings.LookupTree_Branch([]Tree{}), leaf(1))
 		for _, tree := range []Tree{withNil, withEmpty} {
 			out := echoTree(tree)
 			must(out.Status == bindings.StatusOk, "empty list status")
-			kids, _ := bindings.LmEchoTreeArg0__Get_Branch(out.Value)
-			inner, ok := bindings.LmEchoTreeArg0__Get_Branch(kids[0])
+			kids, _ := bindings.LookupTree__Get_Branch(out.Value)
+			inner, ok := bindings.LookupTree__Get_Branch(kids[0])
 			must(ok && len(inner) == 0, "a nil or empty list in is an empty list out")
 			must(inner == nil, "an empty list comes out as nil")
 			must(same(out.Value, withNil), "both inputs give the same result")
 		}
 		// Empty lists produced by the host.
-		emptyBranch := bindings.LmEchoTreeArg0_Branch(nil)
-		for _, empty := range []Tree{bindings.LmEchoTreeArg0_Branch(nil), bindings.LmEchoTreeArg0_Branch([]Tree{})} {
+		emptyBranch := bindings.LookupTree_Branch(nil)
+		for _, empty := range []Tree{bindings.LookupTree_Branch(nil), bindings.LookupTree_Branch([]Tree{})} {
 			h := &host{mode: "preset", presetTree: branch(empty, branch(empty))}
 			instance := start(h)
 			out := instance.RunTree(bindings.LmRunTreeArgs{A0: leaf(0)})
@@ -960,8 +958,8 @@ func main() {
 		}{
 			{"a bad tag after 50 links", chainOf(50, badTagBottom)},
 			{"a zero tag after 50 links", chainOf(50, Chain{})},
-			{"a nil link at depth 40", chainOf(40, bindings.LmEchoChainArg0_Link(41, nil))},
-			{"a nil link at once", bindings.LmEchoChainArg0_Link(1, nil)},
+			{"a nil link at depth 40", chainOf(40, bindings.LookupChain_Link(41, nil))},
+			{"a nil link at once", bindings.LookupChain_Link(1, nil)},
 			{"a bad tag at once", badTagBottom},
 		}
 		for _, c := range cases {
@@ -995,15 +993,15 @@ func main() {
 		out := instance.EchoDir(bindings.LmEchoDirArgs{A0: d})
 		invalid(out.Status, out.Failure, "a bad string in a nested record")
 		finish(instance)
-		var bBad NodeB = bindings.LmEchoBArg0_Z()
+		var bBad NodeB = bindings.LookupB_Z()
 		bBad.Case = 42
 		held := bBad
 		instance = start(&host{})
-		mutOut := instance.EchoMutual(bindings.LmEchoMutualArgs{A0: bindings.LmEchoMutualArg0_Y(&held)})
+		mutOut := instance.EchoMutual(bindings.LmEchoMutualArgs{A0: bindings.LookupA_Y(&held)})
 		invalid(mutOut.Status, mutOut.Failure, "a mutual pair invalid at its far end")
 		finish(instance)
 		instance = start(&host{})
-		button := bindings.LmEchoViewArg0_Button(bad, bindings.LmEchoMsgArg0_Done())
+		button := bindings.LmEchoViewArg0_Button(bad, bindings.LookupMsg_Done())
 		viewOut := instance.EchoView(bindings.LmEchoViewArgs{A0: bindings.LmEchoViewArg0_Column([]Node{button})})
 		invalid(viewOut.Status, viewOut.Failure, "a bad string in a nested button")
 		finish(instance)
@@ -1021,7 +1019,7 @@ func main() {
 			invalid(out.Status, out.Failure, "hosted tree result with a bad tag "+name)
 			finish(instance)
 		}
-		instance := start(&host{mode: "preset", presetChain: chainOf(5, bindings.LmEchoChainArg0_Link(6, nil))})
+		instance := start(&host{mode: "preset", presetChain: chainOf(5, bindings.LookupChain_Link(6, nil))})
 		out := instance.RunChain(bindings.LmRunChainArgs{A0: end()})
 		invalid(out.Status, out.Failure, "hosted chain result with a nil link")
 		finish(instance)
@@ -1075,7 +1073,7 @@ func main() {
 			finish(instance)
 		}
 		kids := make([]Tree, 1)
-		cyclic := bindings.LmEchoTreeArg0_Branch(kids)
+		cyclic := bindings.LookupTree_Branch(kids)
 		kids[0] = cyclic
 		instance = start(&host{failMode: "bad", failTree: cyclic})
 		out = instance.RunFailing(bindings.LmRunFailingArgs{A0: 1})
@@ -1091,10 +1089,9 @@ describe('Go recursive types: generated declarations', () => {
         const emitted = emitCorpus(true);
         const bindings = file(emitted, 'bindings');
         const program = file(emitted, 'program');
-        const alias = (name: string) =>
-            new RegExp(`type ${name} = (LmU_[0-9a-f]+)`).exec(bindings)![1]!;
-        const chain = alias('LmEchoChainArg0');
-        const tree = alias('LmEchoTreeArg0');
+
+        const chain = 'LookupChain';
+        const tree = 'LookupTree';
         expect(bindings).toContain(`v1 *${chain}`);
         expect(bindings).toContain(`C2V1 *${chain}`);
         expect(bindings).toContain(`C1V0 []${tree}`);

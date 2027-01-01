@@ -145,9 +145,9 @@ anything else with no parsing code here.
     a `test` block. It now infers the single Go adapter (or takes `--target reference`) and runs pure
     tests in-process. Testing handlers still needs a way to supply fake hosted operations.
 12. **`check` needs `--target go`** for the same reason; it now infers the single adapter.
-13. **Nested types have no Go name.** Readable aliases exist only when a union is a whole parameter or
-    result, so [`names.go`](platform/host/go/names.go) spells content hashes for `Db.Value` and
-    `Db.NamedRows`.
+13. **Nested types had no Go name.** Readable aliases existed only when a union was a whole
+    parameter or result, so the adapter spelled content hashes for `Db.Value` and `Db.NamedRows`.
+    Declared types are now generated under their names (`DbValue`, `DbNamedRows`).
 14. **No shared state between instances.** Fan-out had to be written in Go. A Laminar version would
     need one long-running entry that owns the rooms and talks to per-connection tasks over channels
     (`demo-net` has channel services); that was not tried here.

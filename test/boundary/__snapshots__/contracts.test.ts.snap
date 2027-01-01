@@ -761,22 +761,22 @@ type Outcome[T any, E any] struct {
 }
 
 // wire record 0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773
-type Lm_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 struct {
+type HostEmpty struct {
 }
 
 // wire record a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c
-type Lm_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c struct {
+type HostInner struct {
 	F_78 uint32 // x
 }
 
 // wire record 9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef
-type Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef struct {
+type HostPayload struct {
 	F_62 bool // b
 	F_6279746573 []byte // bytes
-	F_656d707479 Lm_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 // empty
+	F_656d707479 HostEmpty // empty
 	F_66 float64 // f
 	F_69 int64 // i
-	F_696e6e6572 Lm_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c // inner
+	F_696e6e6572 HostInner // inner
 	F_73 string // s
 	F_753332 uint32 // u32
 	F_753634 uint64 // u64
@@ -802,28 +802,28 @@ type Lm_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd struct 
 }
 
 // checked-error row 2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76
-type LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 struct {
+type HostError struct {
 	Case uint32 // one-based case discriminator; zero is invalid
 	C1V0 Lm_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 // BadRecord
 }
 
-type LmOp0Outcome = Outcome[Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
-type LmOp1Outcome = Outcome[struct{}, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmOp0Outcome = Outcome[HostPayload, HostError]
+type LmOp1Outcome = Outcome[struct{}, HostError]
 type LmOp2Outcome = Outcome[struct{}, struct{}]
-type LmRunOutcome = Outcome[Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmRunOutcome = Outcome[HostPayload, HostError]
 type LmRecoverOutcome = Outcome[Lm_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a, struct{}]
-type LmThrowOwnOutcome = Outcome[uint32, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmThrowOwnOutcome = Outcome[uint32, HostError]
 type LmFatalEntryOutcome = Outcome[struct{}, struct{}]
 type LmRevealSecretOutcome = Outcome[Lm_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd, struct{}]
 
 type Host interface {
-	Op0(a0 Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef) LmOp0Outcome
+	Op0(a0 HostPayload) LmOp0Outcome
 	Op1(a0 uint32) LmOp1Outcome
 	Op2() LmOp2Outcome
 }
 
 type LmRunArgs struct {
-	A0 Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef // parameter 0
+	A0 HostPayload // parameter 0
 }
 
 type LmRecoverArgs struct {
@@ -916,7 +916,7 @@ func lmBoundaryFatalCode(code string) bool {
 
 func (i *Instance) Run(args LmRunArgs) (out LmRunOutcome) {
 	if i == nil || !i.enter() {
-		return lmBoundaryLifecycle[Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]()
+		return lmBoundaryLifecycle[HostPayload, HostError]()
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -958,7 +958,7 @@ func (i *Instance) Recover(args LmRecoverArgs) (out LmRecoverOutcome) {
 
 func (i *Instance) ThrowOwn(args LmThrowOwnArgs) (out LmThrowOwnOutcome) {
 	if i == nil || !i.enter() {
-		return lmBoundaryLifecycle[uint32, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]()
+		return lmBoundaryLifecycle[uint32, HostError]()
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {

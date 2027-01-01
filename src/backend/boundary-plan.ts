@@ -3,6 +3,7 @@
 // generate conversions. They carry only plain data and generated type spellings, never file or
 // process state.
 
+import type { ClaimedTypeNames } from './boundary-wire.ts';
 import type {
     EntryPolicy,
     ErrorRow,
@@ -254,6 +255,10 @@ export type GoBoundaryHostPlan = GoBoundaryCallPlan & {
 
 export type GoBoundaryOptions = {
     readonly packageName: string;
+    /** Readable names of the records, unions and error rows that have a source name. */
+    readonly typeNames: ClaimedTypeNames;
+    /** Every package name the bindings take, which the program's own must avoid. */
+    readonly takenNames: readonly string[];
     /** Whether a successful entry leaves the instance ready for another or finished. */
     readonly entryPolicy: EntryPolicy;
     readonly exports: readonly GoBoundaryExportPlan[];

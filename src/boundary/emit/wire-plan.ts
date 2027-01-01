@@ -30,9 +30,9 @@ import type {
 import {
     cUnionNames,
     encodeCaseIdentifier,
-    goRecordTypeName,
+    goDeclaredType,
     goUnionNames,
-    goUnionTypeName,
+    type ClaimedTypeNames,
     tsUnionNames,
 } from '@/src/backend/boundary-wire.ts';
 
@@ -422,7 +422,7 @@ export const goPascal = (suffix: string): string =>
         .map((part) => part[0]!.toUpperCase() + part.slice(1))
         .join('');
 
-export const goWireType = (plan: WireValuePlan): string => {
+export const goWireType = (plan: WireValuePlan, names?: ClaimedTypeNames): string => {
     switch (plan.kind) {
         case 'unit':
             return 'struct{}';
@@ -445,20 +445,17 @@ export const goWireType = (plan: WireValuePlan): string => {
         case 'resource':
             return 'uint64';
         case 'record':
-            return goRecordTypeName(plan.fingerprint);
         case 'union':
-            return goUnionNames(plan).type;
+            return goDeclaredType(names, plan.kind, plan.fingerprint);
         case 'ref':
-            return plan.target === 'union'
-                ? goUnionTypeName(plan.fingerprint)
-                : goRecordTypeName(plan.fingerprint);
+            return goDeclaredType(names, plan.target, plan.fingerprint);
         case 'list':
-            return `[]${goWireType(plan.element)}`;
+            return `[]${goWireType(plan.element, names)}`;
     }
 };
 
-export const goErrorType = (plan: BoundaryErrorPlan): string =>
-    plan.cases.length ? `LmE_${plan.fingerprint}` : 'struct{}';
+export const goErrorType = (plan: BoundaryErrorPlan, names?: ClaimedTypeNames): string =>
+    plan.cases.length ? goDeclaredType(names, 'error', plan.fingerprint) : 'struct{}';
 
 export const cErrorType = (plan: BoundaryErrorPlan): string | null =>
     plan.cases.length ? `lm_e_${plan.fingerprint}` : null;

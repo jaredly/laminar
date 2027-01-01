@@ -30,7 +30,7 @@ import type {
     WireUnionPlan,
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
-import { tsWireType } from '@/src/backend/boundary-wire.ts';
+import { goDeclaredType, tsWireType } from '@/src/backend/boundary-wire.ts';
 import { needsAdapter, recursiveRecordsIn, toPublic, unionsIn } from '@/src/backends/ts/wire.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 
@@ -461,14 +461,15 @@ describe('recursive generated API spellings', () => {
         const source = generateGo(planned.compiled.go);
         const chain = union(signature(planned).parameters[1]!);
         const tree = union(signature(planned).parameters[0]!);
-        const C = `LmU_${chain.fingerprint}`;
-        const T = `LmU_${tree.fingerprint}`;
+        const names = planned.compiled.go.typeNames;
+        const C = goDeclaredType(names, 'union', chain.fingerprint);
+        const T = goDeclaredType(names, 'union', tree.fingerprint);
         expect(source).toContain(`C2V1 *${C} // Link`);
         expect(source).toContain(`func ${C}_Link(v0 int64, v1 *${C}) ${C}`);
         expect(source).toContain(`func ${C}__Get_Link(value ${C}) (v0 int64, v1 *${C}, ok bool)`);
         expect(source).toContain(`C1V0 []${T} // Branch`);
         const rose = signature(planned).parameters[3] as WireRecordPlan;
-        expect(source).toContain(`[]Lm_${rose.fingerprint} // kids`);
+        expect(source).toContain(`[]${goDeclaredType(names, 'record', rose.fingerprint)} // kids`);
     });
 
     it('spells TypeScript recursive types as named aliases', () => {

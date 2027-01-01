@@ -117,6 +117,7 @@ export type GoUnionNames = {
 
 export const goUnionTypeName = (fingerprint: string): string => `LmU_${fingerprint}`;
 export const goRecordTypeName = (fingerprint: string): string => `Lm_${fingerprint}`;
+export const goErrorTypeName = (fingerprint: string): string => `LmE_${fingerprint}`;
 
 export function goUnionNames(
     plan: WireUnionPlan,
@@ -158,6 +159,15 @@ export type ClaimedTypeNames = {
     readonly unions: ReadonlyMap<string, ClaimedTypeName>;
     readonly errors: ReadonlyMap<string, ClaimedTypeName>;
 };
+
+/** The Go type of a record, union or checked-error row: its readable name, if it has one. */
+export const goDeclaredType = (
+    names: ClaimedTypeNames | undefined,
+    kind: 'record' | 'union' | 'error',
+    fingerprint: string,
+): string =>
+    names?.[`${kind}s`].get(fingerprint)?.name ??
+    { record: goRecordTypeName, union: goUnionTypeName, error: goErrorTypeName }[kind](fingerprint);
 
 /**
  * Exported names that generated code or its language already uses. Source names are capitalized,

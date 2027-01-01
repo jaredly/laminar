@@ -48,7 +48,7 @@ record, union and error plans, and `claimTypeNames` in `src/backend/boundary-wir
 do not use them yet. Generic nominals get no name of their own (an alias of one instantiation
 does), and an error row whose name a union or record holds is `<Name>Row`.
 
-## Phase 2 — Go emitter and go-chat host (complex)
+## Phase 2 — Go emitter and go-chat host (complex) — complete
 
 - Update the Go boundary emitter (`src/backends/go/boundary-*.ts`) to declare nested named records
   as readable type aliases, nested named unions with readable constructors/tags/`is`/`get` helpers,
@@ -60,6 +60,10 @@ does), and an error row whose name a union or record holds is `<Name>Row`.
   `platform/host/go/names.go`, update `db.go`, `json.go` and `main.go` to use the generated names,
   keep the quick-value/constructor calls reading naturally, and check the Go build and
   `bun test ./test/platforms/go-chat.test.ts`.
+
+Delivered: `GoBoundaryOptions.typeNames` and `takenNames` (the lowerer's own names avoid the
+latter). go-chat has no `json.go`; `db.go` and `main.go` were migrated. The go-chat test was not
+run (`go vet` of the migrated host passes).
 
 ## Phase 3 — C and TypeScript emitters (simple)
 

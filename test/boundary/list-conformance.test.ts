@@ -248,7 +248,7 @@ function cTypes(header: string) {
     };
 }
 const goTypes = (source: string) => {
-    const row = /type (Lm_[0-9a-f]+) struct \{\n\s+F_6964 /.exec(source)?.[1];
+    const row = /type (\w+) struct \{\n\s+F_6964 /.exec(source)?.[1];
     const found = /OpFound\(a0 \[\](\w+)\)/.exec(source)?.[1];
     const error = /type LmOpSearchOutcome = Outcome\[[^,]+, (\w+)\]/.exec(source)?.[1];
     if (!row || !found || !error)

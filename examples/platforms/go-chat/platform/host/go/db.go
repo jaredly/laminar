@@ -24,14 +24,14 @@ func openDatabase(path string) (*sql.DB, error) {
 	return db, db.Ping()
 }
 
-func arguments(params []value) ([]any, error) {
+func arguments(params []bindings.DbValue) ([]any, error) {
 	args := make([]any, len(params))
 	for i, p := range params {
-		if n, ok := getInteger(p); ok {
+		if n, ok := bindings.DbValue__Get_Integer(p); ok {
 			args[i] = n
-		} else if s, ok := getText(p); ok {
+		} else if s, ok := bindings.DbValue__Get_Text(p); ok {
 			args[i] = s
-		} else if isNull(p) {
+		} else if bindings.DbValue__Is_Null(p) {
 			args[i] = nil
 		} else {
 			return nil, fmt.Errorf("parameter %d is not a value", i+1)
@@ -40,18 +40,18 @@ func arguments(params []value) ([]any, error) {
 	return args, nil
 }
 
-func cell(v any) (value, error) {
+func cell(v any) (bindings.DbValue, error) {
 	switch v := v.(type) {
 	case nil:
-		return newNull(), nil
+		return bindings.DbValue_Null(), nil
 	case int64:
-		return newInteger(v), nil
+		return bindings.DbValue_Integer(v), nil
 	case string:
 		if utf8.ValidString(v) {
-			return newText(v), nil
+			return bindings.DbValue_Text(v), nil
 		}
 	}
-	return value{}, fmt.Errorf("column holds a %T that is not an integer, UTF-8 text or null", v)
+	return bindings.DbValue{}, fmt.Errorf("column holds a %T that is not an integer, UTF-8 text or null", v)
 }
 
 // The fields of the checked error `Db.Error`: case 1 is `Constraint`, case 2 is `Failed`.
@@ -70,7 +70,7 @@ func (c *client) connection(task context.Context) (*sql.Conn, error) {
 	return c.server.db.Conn(task)
 }
 
-func (c *client) DbExec(task context.Context, statement string, params []value) (out bindings.LmDbExecOutcome) {
+func (c *client) DbExec(task context.Context, statement string, params []bindings.DbValue) (out bindings.LmDbExecOutcome) {
 	conn, err := c.connection(task)
 	if err != nil && task.Err() != nil {
 		out.Status = bindings.StatusCancelled
@@ -101,7 +101,7 @@ func (c *client) DbExec(task context.Context, statement string, params []value) 
 // queryNamed runs one statement and returns its column names (SQL aliases included) and every
 // row in result order. Columns is empty only if the driver reports none; a result with no rows
 // still carries its column names.
-func queryNamed(conn *sql.Conn, statement string, params []value) ([]string, [][]value, error) {
+func queryNamed(conn *sql.Conn, statement string, params []bindings.DbValue) ([]string, [][]bindings.DbValue, error) {
 	args, err := arguments(params)
 	if err != nil {
 		return nil, nil, err
@@ -116,7 +116,7 @@ func queryNamed(conn *sql.Conn, statement string, params []value) ([]string, [][
 		return nil, nil, err
 	}
 	columns := append([]string{}, names...)
-	result := [][]value{}
+	result := [][]bindings.DbValue{}
 	for rows.Next() {
 		raw := make([]any, len(columns))
 		targets := make([]any, len(columns))
@@ -126,7 +126,7 @@ func queryNamed(conn *sql.Conn, statement string, params []value) ([]string, [][
 		if err := rows.Scan(targets...); err != nil {
 			return nil, nil, err
 		}
-		row := make([]value, len(columns))
+		row := make([]bindings.DbValue, len(columns))
 		for i, v := range raw {
 			if row[i], err = cell(v); err != nil {
 				return nil, nil, err
@@ -140,18 +140,18 @@ func queryNamed(conn *sql.Conn, statement string, params []value) ([]string, [][
 	return columns, result, nil
 }
 
-func query(conn *sql.Conn, statement string, params []value) ([][]value, error) {
+func query(conn *sql.Conn, statement string, params []bindings.DbValue) ([][]bindings.DbValue, error) {
 	_, rows, err := queryNamed(conn, statement, params)
 	return rows, err
 }
 
-func (c *client) DbQuery(task context.Context, statement string, params []value) (out bindings.LmDbQueryOutcome) {
+func (c *client) DbQuery(task context.Context, statement string, params []bindings.DbValue) (out bindings.LmDbQueryOutcome) {
 	conn, err := c.connection(task)
 	if err != nil && task.Err() != nil {
 		out.Status = bindings.StatusCancelled
 		return out
 	}
-	var rows [][]value
+	var rows [][]bindings.DbValue
 	if err == nil {
 		defer conn.Close()
 		rows, err = query(conn, statement, params)
@@ -168,14 +168,14 @@ func (c *client) DbQuery(task context.Context, statement string, params []value)
 	return out
 }
 
-func (c *client) DbQueryNamed(task context.Context, statement string, params []value) (out bindings.LmDbQueryNamedOutcome) {
+func (c *client) DbQueryNamed(task context.Context, statement string, params []bindings.DbValue) (out bindings.LmDbQueryNamedOutcome) {
 	conn, err := c.connection(task)
 	if err != nil && task.Err() != nil {
 		out.Status = bindings.StatusCancelled
 		return out
 	}
 	var columns []string
-	var rows [][]value
+	var rows [][]bindings.DbValue
 	if err == nil {
 		defer conn.Close()
 		columns, rows, err = queryNamed(conn, statement, params)
@@ -189,7 +189,7 @@ func (c *client) DbQueryNamed(task context.Context, statement string, params []v
 			out.Error.Case, out.Error.C2V0 = 2, message
 		}
 	} else {
-		out.Value = newNamedRows(columns, rows)
+		out.Value = bindings.DbNamedRows{F_636f6c756d6e73: columns, F_726f7773: rows}
 	}
 	return out
 }
