@@ -16,6 +16,8 @@ import {
 import { expectRun } from './backend/backends.ts';
 import { tableLoopSamples } from './backend/table-loop-samples.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
+import { bundledMembers } from '../src/bundled-members.ts';
+import { builtinInfoByName } from '../src/frontend/builtin-docs.ts';
 import { compileTs } from '../src/compiler.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { goTarget } from '../src/backend/target.ts';
@@ -383,6 +385,79 @@ fn f(mut m: Map(Int, Ticket)) { for mut t in m { ${body} } }`;
     accepts(source('spend(t)'));
     refused(source('spend(t)\n throw Stop'), 'linear-live-at-throw', 'what is left of its source');
     accepts(`fn f(mut m: Map(Int, Int)) { for mut t in m { throw Stop } }`);
+});
+
+const walkersOf = {
+    Map: [
+        'walkShared',
+        'walkOwned',
+        'walk',
+        'walkMut',
+        'walkKeyedShared',
+        'walkKeyedOwned',
+        'walkKeyed',
+        'walkKeyedMut',
+    ],
+    Set: ['walkShared', 'walkOwned', 'walk'],
+};
+
+test('ships walkers of Map and Set, each of which needs Hashable keys', () => {
+    const { bindings } = bundledMembers();
+    for (const [owner, members] of Object.entries(walkersOf)) {
+        expect(
+            [...bindings.keys()].filter((name) => name.startsWith(`${owner}.walk`)),
+        ).toHaveLength(members.length);
+        for (const member of members) {
+            const name = `${owner}.${member}`;
+            // The first quantified type is that of the keys.
+            expect(bindings.get(name)!.scheme.bounds).toContainEqual(
+                expect.objectContaining({ predicate: 'Hashable', parameter: 0 }),
+            );
+            expect(builtinInfoByName(name)?.description).toContain(`over a \`${owner}\``);
+        }
+    }
+});
+
+test('says why a generic function cannot be given a set to write or to key', () => {
+    const set = (body: string, call: string) =>
+        `${body}\n{ let mut s = Set.empty()\n  let _ = Set.insert(~s, 1)\n  ${call} }`;
+    refused(
+        set('fn f(mut ~c) { for mut ~x in ~c { x = 2 } }', 'f(~s)'),
+        'unsatisfied-method',
+        'never written',
+    );
+    refused(
+        set('fn f(c) { for k, x in c { () } }', 'f(s)'),
+        'unsatisfied-method',
+        'binds one name',
+    );
+});
+
+const lowered = (source: string) =>
+    checkSource(source).units.flatMap((u) => {
+        const found = u.definition?.match(
+            /laminar%3Awalkers.*?((?:Range|Vector|List|Map|Set)\.\w+)/,
+        );
+        return found ? [found[1]!] : [];
+    });
+
+// A walker of a table is a loop over one, which most backends refuse, so it must not come along
+// with the walkers of other types.
+test('lowers only the walkers that a program refers to', () => {
+    const source = `type Row = [Row(Vector(Int))]
+impl Row { fn walkShared(r: Row, mut ~env, ~view, visit) { match r {
+    Row.Row(v) -> Vector.walkShared(v, ~env, ~view, visit) } } }
+{ let mut n = 0\n for x in Row.Row([:1, 2:]) { n = dup(~n) + x }\n n }`;
+    expect(lowered(source)).toEqual(['Vector.walkShared']);
+    expect(() => compileTs(checkSource(source))).not.toThrow();
+    expect(() => compileLinear(source)).not.toThrow();
+    expect(() => compileWasmSource(source)).not.toThrow();
+});
+
+test('refuses on compiled backends a generic function that is given a table', () => {
+    const source = `fn f(c) { for x in c { () } }\n{ f(Set.fromList([1])) }`;
+    expect(() => compileWasmSource(source)).toThrow('does not yet compile a loop over a');
+    expect(() => compileTs(checkSource(source))).toThrow('does not yet compile a loop over a');
 });
 
 for (const sample of tableLoopSamples)

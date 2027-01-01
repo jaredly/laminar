@@ -55,10 +55,15 @@ const mapInstance = (
             : {}),
     };
 };
-/** The built-in type that the member `i` walks, if it does walk one. */
-const builtInWalked = (i: Instance | undefined): string | undefined => {
-    const declared = i && decodeDefinitionIdentity(i.definition);
-    return declared?.sourceId === walkerModuleId ? declared.path[0] : undefined;
+/** The type that the member `i` walks, at the arguments it is used at, if it is a built-in one. */
+const builtInWalked = (i: Instance): WalkedType | undefined => {
+    const declared = decodeDefinitionIdentity(i.definition);
+    if (declared?.sourceId !== walkerModuleId) return undefined;
+    const source = i.type.tag === 'fn' ? i.type.args[0] : undefined;
+    const type = source?.tag === 'flow' ? source.read : source?.value;
+    if (type?.tag !== 'con' || type.name !== declared.path[0])
+        throw new BackendDiagnostic('invalid-specialization', 'A walker does not walk its owner');
+    return type;
 };
 /** `i` with what it binds named by where it is bound, so that only the names may not differ. */
 const canonical = (i: Instance, depth = 0): Instance => {
@@ -77,12 +82,18 @@ const canonical = (i: Instance, depth = 0): Instance => {
     };
 };
 
+/** A built-in type that a loop goes over, with its type arguments. */
+export type WalkedType = SemanticType & { tag: 'con' };
+
 /**
- * `unit`, or another lowering of what it was lowered from, in which each loop that `builtIn` names a
+ * `unit`, or another lowering of what it was lowered from, in which each loop that `builtIn` gives a
  * type for goes over that type in place and calls no walker. `builtIn` is asked with the evidence
  * of each loop, as the unit has it.
  */
-export type Relower = (unit: IRUnit, builtIn: (evidence: Instance) => string | undefined) => IRUnit;
+export type Relower = (
+    unit: IRUnit,
+    builtIn: (evidence: Instance) => WalkedType | undefined,
+) => IRUnit;
 
 /** `program` without `where` clauses, or `program` itself if it has none. */
 export function resolveMethodEvidence<P extends TypedProgram>(
@@ -237,8 +248,8 @@ export function resolveMethodEvidence<P extends TypedProgram>(
             ...signature
         } = from.signature;
         // A loop over what turns out to be a built-in type is the loop it would be had it named one.
-        const lowered = relower(from, ({ constraint }) =>
-            constraint === undefined ? undefined : builtInWalked(evidence[constraint]),
+        const lowered = relower(from, (loop) =>
+            loop.constraint === undefined ? undefined : builtInWalked(select(loop)),
         );
         const unit = rewrite(
             { ...lowered, signature: { ...signature, quantified: [] as string[] } },

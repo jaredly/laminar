@@ -306,8 +306,11 @@ export function unitOrigins(e: Elaboration): IRUnit['origins'] {
 }
 
 type Loop = NonNullable<Elaboration['loops']>[number];
-/** Which loops go over a built-in source that they do not name, by their nodes. */
-export type BuiltInLoops = ReadonlyMap<string, string>;
+/**
+ * Which loops go over a built-in source that they do not name, by their nodes, and its type. The
+ * definition itself may not name all of that type, such as the keys of a map.
+ */
+export type BuiltInLoops = ReadonlyMap<string, SemanticType & { tag: 'con' }>;
 
 /**
  * Source typing has finished. This pass only consumes retained, verified elaboration.
@@ -1242,8 +1245,9 @@ export function lowerTypedUnit(
     const madeShared: string[] = [];
     const forLoop = (n: For, b: IRBlock): IRValue => {
         const loop = e.loops?.find((l) => l.node === id(n)) ?? fail('Missing loop metadata', n);
-        const builtIn = loop.builtIn ?? builtIns?.get(loop.node);
-        return builtIn ? builtInLoop(n, loop, builtIn, b) : walkerLoop(n, loop, b);
+        const given = builtIns?.get(loop.node);
+        const builtIn = loop.builtIn ?? given?.name;
+        return builtIn ? builtInLoop(n, loop, builtIn, b, given) : walkerLoop(n, loop, b);
     };
     /**
      * A loop over a user type calls its walker (docs/done/for-loops-plan.md, What a loop means).
@@ -1389,7 +1393,14 @@ export function lowerTypedUnit(
      * A loop over a built-in source: what it needs is set up once, and then each pass of a `loop`
      * runs the body in place, on the next element.
      */
-    const builtInLoop = (n: For, loop: Loop, builtIn: string, b: IRBlock): IRValue => {
+    const builtInLoop = (
+        n: For,
+        loop: Loop,
+        builtIn: string,
+        b: IRBlock,
+        /** The type of the source, where the definition only has a variable for it. */
+        givenType?: SemanticType & { tag: 'con' },
+    ): IRValue => {
         const { element, mode } = loop;
         const int = irCon('Int');
         const bool = irCon('Bool');
@@ -1476,6 +1487,7 @@ export function lowerTypedUnit(
             );
         /** The type of the source, which has more to it than the element where it is a table. */
         const tableType = (): SemanticType & { tag: 'con' } => {
+            if (givenType) return givenType;
             const flow = source.type;
             const found = flow.tag === 'flow' ? flow.read : flow.value;
             return found.tag === 'con' && found.name === builtIn
@@ -1506,7 +1518,6 @@ export function lowerTypedUnit(
         };
         const source =
             n.source.type === 'lens' ? lens(n.source.lens, setup) : linear(n.source, setup);
-        /** The source of a loop that does not name its type has a variable for one. */
         const slots = table ? tableType() : undefined;
         const type = slots ?? irCon(builtIn, ...(builtIn === 'Range' ? [] : [element]));
         const run = (into: IRBlock, each?: LoopEach): IRValue => {

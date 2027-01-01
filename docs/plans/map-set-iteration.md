@@ -158,7 +158,7 @@ refuse with, from `specializeOptimizedProgram` (C, Go, Wasm; phases 7, 8 and 10)
 (phase 9). The concrete IR lowering, its verifiers and representation inference also fail on a table
 `each` (phase 7). The linear, JavaScript and Lean rejection is in `lower-linear.ts` and is final.
 
-### Phase 6: Map and Set walkers and generic functions (complex)
+### Phase 6: Map and Set walkers and generic functions (complex) — done
 
 - `walker-library.ts`: the eight members of `Map(k, a)` and the three of `Set(a)`. They should infer
   `Hashable`; confirm that they do.
@@ -167,6 +167,12 @@ refuse with, from `specializeOptimizedProgram` (C, Go, Wasm; phases 7, 8 and 10)
   type arguments from the walker's instance with the name.
 - Tests: unsigned functions given a vector and a map, keyed and not; a user type that wraps a map and
   calls `Map.walkKeyedMut`; unused walkers are not lowered. Run with `LAMINAR_VERIFY_IR=1`.
+
+As built: `Relower` is told the walker's receiver type, arguments and all, and the loop it lowers
+uses that for the table. A program now has only the walkers it refers to, and not the whole walker
+library: the TypeScript and linear backends read every definition, and would have refused any program
+with a walker of a vector for the table loops that came with it. The samples for generic functions
+and walkers are in `tableLoopSamples`, so phases 7 to 10 run them.
 
 ### Phase 7: Concrete IR and C (complex)
 

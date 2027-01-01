@@ -82,6 +82,33 @@ const colliding = [22, 29, 37, 2, 4];
 const inserted = (keys: readonly number[]) =>
     keys.map((k) => `    let _ = Map.insert(~m, ${k}, ${k * 10})\n`).join('');
 
+/** Unsigned functions with loops, which are given vectors, maps and sets. */
+const generic = `fn show(c) { let mut out = ""
+  for x in c { out = "\${dup(~out)}\${x} " }
+  out }
+fn keyed(c) { let mut out = ""
+  for k, x in c { out = "\${dup(~out)}\${k}=\${x} " }
+  out }
+fn again(c) { keyed(c) }
+fn read(~c) { let mut out = ""
+  for ~x in ~c { out = "\${dup(~out)}\${dup(~x)} " }
+  out }
+fn readKeyed(~c) { let mut out = ""
+  for k, ~x in ~c { out = "\${dup(~out)}\${k}=\${dup(~x)} " }
+  out }
+fn bump(mut ~c) { for mut ~x in ~c { x = dup(~x) + 1 } }
+fn bumpKeyed(mut ~c) { for _, mut ~x in ~c { x = dup(~x) + 100 } }
+fn take(mut c) { let mut n = 0
+  for mut x in c { n = dup(~n) + x }
+  n }
+fn takeKeyed(mut c) { let mut out = ""
+  for k, mut x in c { out = "\${dup(~out)}\${k}=\${x} " }
+  out }
+fn one(mut k) { let mut m = Map.empty()
+  let _ = Map.insert(~m, k, 1)
+  m }
+`;
+
 export const tableLoopSamples = [
     {
         name: 'every header over a map that has grown several times',
@@ -260,5 +287,98 @@ fn spend(mut t: Ticket) { match t { mut Ticket.(n) -> n } }
 }`,
         // Each `x` gains 6 and each `y` 6.
         expected: 4 * (6 + 24) + 4 * (600 + 24),
+    },
+    {
+        name: 'unsigned functions given a vector and a map, keyed and not',
+        source: `${generic}{
+    let mut m = one("a")
+    let mut v = [:1:]
+    let mut e = Map.empty()
+    let _ = Map.remove(~e, 0)
+    bump(~m)
+    bump(~v)
+    bumpKeyed(~m)
+    bumpKeyed(~v)
+    (show(dup(~m)), show(dup(~v)), keyed(dup(~m)), again(dup(~v)), again(one(7)),
+        read(~m), read(~v), readKeyed(~m), readKeyed(~v),
+        take(dup(~m)), take(dup(~v)), takeKeyed(m), takeKeyed(v), keyed(e))
+}`,
+        expected: [
+            '102 ',
+            '102 ',
+            'a=102 ',
+            '0=102 ',
+            '7=1 ',
+            '102 ',
+            '102 ',
+            'a=102 ',
+            '0=102 ',
+            102,
+            102,
+            'a=102 ',
+            '0=102 ',
+            '',
+        ],
+    },
+    {
+        name: 'unsigned functions given sets',
+        source: `${generic}{
+    let mut s = Set.empty()
+    let _ = Set.insert(~s, 5)
+    let mut words = Set.empty()
+    let _ = Set.insert(~words, "w")
+    (show(dup(~s)), read(~s), read(~words), take(s), show(words))
+}`,
+        expected: ['5 ', '5 ', 'w ', 5, 'w '],
+    },
+    {
+        name: 'a written keyed clause, given a map',
+        source: `bump :: (mut ~c) => () where [c.walkKeyedMut : (mut ~c, mut ~env, ~view, (String, mut ~Int, mut ~env, ~view) => mut ()) => mut ()]
+fn bump(mut ~c) { for k, mut ~x in ~c { x = dup(~x) + String.byteCount(dup(~k)) } }
+{
+    let mut m = Map.empty()
+    let _ = Map.insert(~m, "abc", 1)
+    bump(~m)
+    Map.get(~m, "abc")
+}`,
+        expected: { kind: 'variant', name: 'Some', items: [4] },
+    },
+    {
+        name: 'a user type that wraps a map and a set, and calls their walkers',
+        source: `type Bag = [Bag(Map(String, Int), Set(Int))]
+impl Bag {
+    fn walkKeyedMut(mut ~b: mut ~Bag, mut ~env, ~view, visit) {
+        match ~b { Bag.Bag(m, _) -> Map.walkKeyedMut(~m, ~env, ~view, visit) }
+    }
+    fn walkShared(b: Bag, mut ~env, ~view, visit) {
+        match b { Bag.Bag(_, s) -> Set.walkShared(s, ~env, ~view, visit) }
+    }
+}
+{
+    let mut m = Map.empty()
+    let _ = Map.insert(~m, "ab", 1)
+    let mut s = Set.empty()
+    let _ = Set.insert(~s, 9)
+    let mut bag = Bag.Bag(m, s)
+    let mut total = 0
+    for k, mut ~v in ~bag { v = dup(~v) + String.byteCount(dup(~k))
+        total = dup(~total) + dup(~v) }
+    for x in bag { total = dup(~total) * 10 + x }
+    total
+}`,
+        expected: 39,
+    },
+    {
+        name: 'a throw out of a generic loop over a map',
+        source: `fn fail(mut ~c) { for mut ~x in ~c { x = dup(~x) + 1
+    throw Stop } }
+{
+    let mut m = Map.empty()
+    let _ = Map.insert(~m, 1, 2)
+    let caught = try { fail(~m)
+        0 } catch { Stop -> 1 }
+    (caught, Map.get(~m, 1))
+}`,
+        expected: [1, { kind: 'variant', name: 'Some', items: [3] }],
     },
 ];

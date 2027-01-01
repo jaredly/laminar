@@ -1,11 +1,12 @@
-// The bundled Laminar definitions of the walkers of `Range`, `Vector` and `List`
+// The bundled Laminar definitions of the walkers of `Range`, `Vector`, `List`, `Map` and `Set`
 // (docs/done/for-loops-plan.md, Built-in sources).
 //
 // This is ordinary Laminar source checked under the stable identity `laminar:walkers`, like the
 // bundled `List` library. A loop that names one of these types is lowered in place, in these
 // functions too, so none of them calls another. They are what a `where` clause is given, and what a
 // walker of a type that holds one of these calls. `resolveMethodEvidence` lowers a loop of a generic
-// function that is given one as if it had named the type.
+// function that is given one as if it had named the type. A program has only the ones that it refers
+// to, since not every backend compiles all of them.
 import { builtInSource } from './infer/walkers.ts';
 import { keyedWalkers, walkers, type WalkMode } from './where-clauses.ts';
 
@@ -20,9 +21,17 @@ const parameters: Record<WalkMode, { source: string; loop: string; element: stri
     write: { source: 'mut ~c: mut ~$', loop: 'mut ~x in ~c', element: '~x' },
 };
 
-const owners = ['Range', 'Vector', 'List'].map((name) => ({
+const ownerTypes = {
+    Range: 'Range',
+    Vector: 'Vector(a)',
+    List: 'List(a)',
+    Map: 'Map(k, a)',
+    Set: 'Set(a)',
+};
+
+const owners = Object.entries(ownerTypes).map(([name, type]) => ({
     name,
-    type: name === 'Range' ? name : `${name}(a)`,
+    type,
     modes: builtInSource(name)!.modes,
     keyed: !!builtInSource(name)!.key,
 }));
