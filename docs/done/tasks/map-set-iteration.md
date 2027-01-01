@@ -1,6 +1,6 @@
 # Map and Set iteration and entry access
 
-Status: open. Follow-up to the [Map and Set plan](../done/map-and-set.md).
+Status: open. Follow-up to the [Map and Set plan](../map-and-set.md).
 
 ## Problem
 
@@ -69,6 +69,10 @@ and without materializing a list, while preserving the collection's hash-table i
 ## Depends on
 
 - The Map and Set profiles, layouts, and core natives must exist; see
-  [`docs/done/map-and-set.md`](../done/map-and-set.md).
-- Dot-call/bundled member conventions from the [growable vectors plan](../plans/growable-vectors.md)
+  [`docs/done/map-and-set.md`](../map-and-set.md).
+- Dot-call/bundled member conventions from the [growable vectors plan](../../plans/growable-vectors.md)
   are useful for method-style traversal but are not required for loop syntax itself.
+
+## Plan
+
+[`for` loops over Map and Set](../../plans/map-set-iteration.md)

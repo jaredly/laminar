@@ -5,13 +5,13 @@ Status: open.
 ## Problem
 
 The comparison operators `<`, `>`, `<=`, `>=` only accept a number or `Char` (see the `Ordered`
-predicate in [`src/frontend/constraints.ts`](../../src/frontend/constraints.ts)). There is no way to
+predicate in [`src/frontend/constraints.ts`](../../../src/frontend/constraints.ts)). There is no way to
 order strings, records, tuples, lists or user types, and no comparator value or capability that
 generic algorithms can use. Sorting, binary search, ordered maps/sets and priority queues therefore
-cannot be written generically. The [self-hosting notes](../spikes/self-hosting.md) also list
+cannot be written generically. The [self-hosting notes](../../spikes/self-hosting.md) also list
 string ordering and sorting as missing standard-library pieces.
 
-The separate [Map and Set plan](../done/map-and-set.md) adds a `Hashable` capability for hash-table
+The separate [Map and Set plan](../map-and-set.md) adds a `Hashable` capability for hash-table
 keys, but a hash key does not provide an order and hash-table iteration order is not sorted order.
 
 ## Goal
@@ -56,7 +56,7 @@ sorting and ordered collections can be implemented once as generic Laminar libra
   zero, infinities), user nominal/opaque opt-in behavior, and generic `where` clause propagation.
 - Documentation in the language guide, builtin modules and cheatsheet. Sorting and ordered
   containers themselves are follow-up library work tracked in
-  [collection libraries and structures](collection-libraries-and-structures.md).
+  [collection libraries and structures](../../tasks/collection-libraries-and-structures.md).
 
 ## Done when
 
@@ -72,5 +72,9 @@ sorting and ordered collections can be implemented once as generic Laminar libra
 ## Depends on
 
 - Nothing required. It should coordinate with the `Hashable` capability in
-  [`docs/done/map-and-set.md`](../done/map-and-set.md), but ordering and hashing are independent
+  [`docs/done/map-and-set.md`](../map-and-set.md), but ordering and hashing are independent
   capabilities.
+
+## Plan
+
+See the [ordering and comparators plan](../../plans/ordering-and-comparators.md).

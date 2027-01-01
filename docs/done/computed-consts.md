@@ -1,6 +1,6 @@
 # Compile-time computed constants
 
-Task: [computed constants](../tasks/computed-consts.md). Status: done.
+Task: [computed constants](tasks/computed-consts.md). Status: done.
 
 ## Design decisions
 

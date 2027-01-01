@@ -1,6 +1,6 @@
 # Share effect rows between a platform contract and its driver
 
-Implements [Name and reuse effect rows across a platform contract and driver](../tasks/effect-row-reuse.md).
+Implements [Name and reuse effect rows across a platform contract and driver](../done/tasks/effect-row-reuse.md).
 
 ## Design decisions
 

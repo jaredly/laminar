@@ -1,6 +1,6 @@
 # Or-patterns in match and catch arms
 
-Status: complete, 2026-12-29. Implements [or-patterns in match and catch arms](../tasks/catch-or-patterns.md).
+Status: complete, 2026-12-29. Implements [or-patterns in match and catch arms](tasks/catch-or-patterns.md).
 
 ## Design decisions
 

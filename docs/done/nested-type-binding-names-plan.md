@@ -1,6 +1,6 @@
 # Readable names for nested boundary types
 
-Implements [Readable generated names for nested boundary types](../tasks/nested-type-binding-names.md).
+Implements [Readable generated names for nested boundary types](../done/tasks/nested-type-binding-names.md).
 
 ## Design decisions
 

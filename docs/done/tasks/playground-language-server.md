@@ -1,10 +1,10 @@
 # Connect the playground editor to the Laminar language server
 
-Follow-up to the [language server plan for Zed and Vim](../done/language-server-plan.md).
+Follow-up to the [language server plan for Zed and Vim](../language-server-plan.md).
 Start the browser spike once the shared server supports diagnostics, hover, completion and
 definition. The desktop release can ship independently.
 
-The playground currently uses [CodeJar](../../web/SourceEditor.tsx) and a long-lived checker
+The playground currently uses [CodeJar](../../../web/SourceEditor.tsx) and a long-lived checker
 worker. Add a browser worker transport and evaluate Monaco as the editing surface.
 
 ## Editor and transport spike
@@ -31,7 +31,7 @@ client. Check worker and Content Security Policy constraints on the deployed pag
 
 Use stable virtual document URIs and a worker-local document store. The playground already has
 multi-file documents and bundled platforms supplied through its module host. Integrate with the
-long-lived [checker worker](../../web/checker.worker.ts) so LSP diagnostics, inspection views and
+long-lived [checker worker](../../../web/checker.worker.ts) so LSP diagnostics, inspection views and
 Run can reuse analysis for the same snapshot. Keep program execution in its dedicated workers.
 Pass the compiler's `pure` option for playground flows that need it.
 
@@ -45,3 +45,7 @@ Pass the compiler's `pure` option for playground flows that need it.
   preserve the expected document lifecycle. Check cursor and undo behavior, keyboard shortcuts,
   and focus isolation between editor and program input.
 - Run, Stop, program input and output work through the integrated editor.
+
+## Plan
+
+See [the implementation plan](../../plans/playground-lsp-editor.md).

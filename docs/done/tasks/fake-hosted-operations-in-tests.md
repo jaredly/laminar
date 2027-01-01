@@ -1,7 +1,7 @@
 # Supply fake hosted operations to platform test blocks
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 13, second half); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+Status: open. From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(item 13, second half); listed in the [standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
@@ -9,9 +9,9 @@ Once [`laminar test` can select a platform profile](platform-check-test-targets.
 in a platform application that calls a hosted operation still has no host to call. The reference
 evaluator can execute selected platform operations, but only when the caller supplies the
 `foreign` map in `ReferenceOptions` (see the `ForeignOperation` hook in
-[`src/eval-typed.ts`](../../src/eval-typed.ts), and how
-[`test/platforms/test-host.ts`](../../test/platforms/test-host.ts) builds one for its fixture
-platform). `TestHost`/`TestOptions` in [`src/test-runner.ts`](../../src/test-runner.ts) and the
+[`src/eval-typed.ts`](../../../src/eval-typed.ts), and how
+[`test/platforms/test-host.ts`](../../../test/platforms/test-host.ts) builds one for its fixture
+platform). `TestHost`/`TestOptions` in [`src/test-runner.ts`](../../../src/test-runner.ts) and the
 CLI expose no way to provide one.
 
 go-chat's handlers call `Socket.send`, `Rooms.broadcast`/`join`/`leave`, `Db.query`/`exec`,
@@ -80,4 +80,4 @@ missing operations still run.
 
 ## Plan
 
-- [Fake hosted operations in platform tests](../plans/fake-hosted-operations-in-tests-plan.md).
+- [Fake hosted operations in platform tests](../../plans/fake-hosted-operations-in-tests-plan.md).

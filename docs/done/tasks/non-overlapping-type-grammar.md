@@ -11,7 +11,7 @@ parts without `effect_set` or `type: Type`. `TypeTuple`, `TypeUnion` and `TypeRe
 
 ## Problem
 
-Several rules of `Type` in [`laminar.cst`](../../src/frontend/laminar.cst) match the same text:
+Several rules of `Type` in [`laminar.cst`](../../../src/frontend/laminar.cst) match the same text:
 
 - `effectful_type` is `["" ...parts:**TypePart]`, a run of any parts. It is meant for a lens type with a `!`
   suffix, such as `~A!e`, but it also matches every type that `generic_type`, `dotted_type` and `lens_type` match.
@@ -21,7 +21,7 @@ Several rules of `Type` in [`laminar.cst`](../../src/frontend/laminar.cst) match
 
 The strict parser takes the first alternative that matches, so it is not affected. The generated tree-sitter
 grammar follows every reading at once, and picks between them with the scores in `laminarPriorities`
-([`laminar-editor.ts`](../../src/frontend/laminar-editor.ts)). It keeps only a few readings at a time, so it can
+([`laminar-editor.ts`](../../../src/frontend/laminar-editor.ts)). It keeps only a few readings at a time, so it can
 drop the right one before the scores are complete.
 
 Three priorities exist only because of this: `Type#effectful_type` (-1000), `TypePart#type_identifier` (100) and

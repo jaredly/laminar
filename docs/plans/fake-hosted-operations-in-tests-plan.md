@@ -1,6 +1,6 @@
 # Fake hosted operations in platform tests
 
-Implements [Supply fake hosted operations to platform test blocks](../tasks/fake-hosted-operations-in-tests.md).
+Implements [Supply fake hosted operations to platform test blocks](../done/tasks/fake-hosted-operations-in-tests.md).
 Depends on the platform test target selection task, so `laminar test` can run an explicit platform
 application on the reference evaluator.
 

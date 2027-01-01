@@ -1,7 +1,7 @@
 # Readable generated names for nested boundary types
 
-Status: done, 2026-12-31. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 15); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+Status: done, 2026-12-31. From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(item 15); listed in the [standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
@@ -9,7 +9,7 @@ The boundary generator gives readable names only to a union that is directly a w
 result of a hosted operation or entry. Every other aggregate is named by a content hash, so Go
 host code cannot name nested application types without copying hashes by hand.
 
-In go-chat [`platform/host/go/names.go`](../../examples/platforms/go-chat/platform/host/go/names.go)
+In go-chat [`platform/host/go/names.go`](../../../examples/platforms/go-chat/platform/host/go/names.go)
 spells:
 
 - `Db.Value`, a union alias that appears inside `List(Db.Value)`, as `LmU_e987fe...`;
@@ -31,7 +31,7 @@ content hashes.
 ## Design decisions to settle
 
 - **Source of names.** The boundary model already carries `nominalId` on nominal record/union wire
-  shapes, and [`TypedProgram.typeAliases`](../../src/typed-ir/typed-ir.ts) retains alias names for
+  shapes, and [`TypedProgram.typeAliases`](../../../src/typed-ir/typed-ir.ts) retains alias names for
   presentation. Use those rather than inventing names from hashes or file paths. Decide how to
   expose alias names for shapes that currently have no nominal id (for example `alias Db.Value`),
   and whether an aggregate gets one readable name or aliases for every source name that maps to
@@ -56,10 +56,10 @@ content hashes.
 
 ## Scope
 
-- Boundary plans and wire metadata: [`src/boundary/emit/wire-plan.ts`](../../src/boundary/emit/wire-plan.ts),
-  [`src/backend/boundary-plan.ts`](../../src/backend/boundary-plan.ts),
-  [`src/boundary/types.ts`](../../src/boundary/types.ts).
-- Naming helpers ([`src/backend/boundary-wire.ts`](../../src/backend/boundary-wire.ts)) and
+- Boundary plans and wire metadata: [`src/boundary/emit/wire-plan.ts`](../../../src/boundary/emit/wire-plan.ts),
+  [`src/backend/boundary-plan.ts`](../../../src/backend/boundary-plan.ts),
+  [`src/boundary/types.ts`](../../../src/boundary/types.ts).
+- Naming helpers ([`src/backend/boundary-wire.ts`](../../../src/backend/boundary-wire.ts)) and
   emitters under `src/backends/{go,c,ts}/boundary-*.ts`.
 - go-chat: delete `names.go`, update `db.go`/`json.go`/`main.go` to use generated readable names,
   and confirm `bun test ./test/platforms/go-chat.test.ts` and the Go build still pass.
@@ -77,4 +77,4 @@ content hashes.
 
 ## Plan
 
-- [Readable names for nested boundary types](../done/nested-type-binding-names-plan.md).
+- [Readable names for nested boundary types](../nested-type-binding-names-plan.md).

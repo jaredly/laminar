@@ -1,7 +1,7 @@
 # Let functions cross in TypeScript programs that use tasks
 
-Status: open. From the [declarative UI note](../spikes/declarative-ui.md#signatures-the-boundary-rejects). Left open by
-decision 6 of [functions across the TypeScript boundary](../done/ts-boundary-functions-plan.md).
+Status: open. From the [declarative UI note](../../spikes/declarative-ui.md#signatures-the-boundary-rejects). Left open by
+decision 6 of [functions across the TypeScript boundary](../ts-boundary-functions-plan.md).
 
 ## Problem
 
@@ -37,7 +37,7 @@ The open question is where step 2 lives:
   know which kind they have.
 - **Compile non-suspending functions as plain functions.** The best result, and it would remove the generator cost
   from pure code too. It is the largest change, and generic functions such as `map(f)` make it hard. See
-  [measuring async coloring](ts-async-coloring-measurement.md).
+  [measuring async coloring](../../tasks/ts-async-coloring-measurement.md).
 
 I would try the second, and only move to the third if that measurement justifies it.
 

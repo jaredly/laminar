@@ -1,7 +1,7 @@
 # Generators
 
 Status: open, 2026-12-25. **Depends on** the [async plan](../done/async-plan.md), at least phases 1 to 5: it settles
-how a suspended body is cancelled and unwound on each backend. Split from [async syntax](async-syntax.md),
+how a suspended body is cancelled and unwound on each backend. Split from [async syntax](../done/tasks/async-syntax.md),
 which has the original sketch.
 
 ## Goal

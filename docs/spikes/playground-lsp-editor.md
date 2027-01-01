@@ -1,7 +1,7 @@
 # LSP editing for the web playground
 
 Status: research note and recommendation (not an implementation plan)
-Follow-up: [Connect the playground editor to the Laminar language server](../tasks/playground-language-server.md)
+Follow-up: [Connect the playground editor to the Laminar language server](../done/tasks/playground-language-server.md)
 Date: 2026-12-30
 Base: `main` at `96b7b92f`
 

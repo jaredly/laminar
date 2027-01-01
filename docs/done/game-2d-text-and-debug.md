@@ -1,6 +1,6 @@
 # game-2d: text drawing and FPS debug overlay
 
-Original request: [`docs/tasks/gmae-2d-thoughts.md`](../tasks/gmae-2d-thoughts.md).
+Original request: [`docs/done/tasks/gmae-2d-thoughts.md`](tasks/gmae-2d-thoughts.md).
 
 ## Design decisions
 - Text is a hosted `Draw.text` op with an embedded 8x8 bitmap font in the C host; `Draw.textWidth` is a pure helper in `Draw.lm` using the same documented metrics.

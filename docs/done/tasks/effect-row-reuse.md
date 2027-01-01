@@ -1,14 +1,14 @@
 # Name and reuse effect rows across a platform contract and driver
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 10); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+Status: open. From the [go-chat README](../../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(item 10); listed in the [standard-library plan](../standard-library-from-go-chat.md).
 
 ## Problem
 
 The same effect row is written several times. In
-[`platform.lm`](../../examples/platforms/go-chat/platform/platform.lm) the `requires` block lists
+[`platform.lm`](../../../examples/platforms/go-chat/platform/platform.lm) the `requires` block lists
 the effects of `setup` and `session`; in
-[`Driver.lm`](../../examples/platforms/go-chat/platform/Driver.lm) each callback parameter repeats
+[`Driver.lm`](../../../examples/platforms/go-chat/platform/Driver.lm) each callback parameter repeats
 them and each wrapper states its own row again:
 
 ```laminar
@@ -34,7 +34,7 @@ What works today and what does not:
 - An open effect row (`={![..., ...e]}>`, or `!e` in a row) parses, but a driver using one does not
   match the closed requirement row; the diagnostic prints identical-looking types
   (`type-mismatch`). Finding J6 in
-  [platforms-plan-phase6](../done/platforms-plan-phase6.md) recorded that an effect-polymorphic
+  [platforms-plan-phase6](../platforms-plan-phase6.md) recorded that an effect-polymorphic
   driver was not tried.
 
 ## Goal
@@ -68,8 +68,8 @@ effect it reports.
 ## Scope
 
 - Checker/type printer: effect alias resolution (`namedEffects` in
-  [`annotations.ts`](../../src/frontend/infer/annotations.ts)), open-row unification, and
-  contract requirement checking in [`src/platform/contract.ts`](../../src/platform/contract.ts).
+  [`annotations.ts`](../../../src/frontend/infer/annotations.ts)), open-row unification, and
+  contract requirement checking in [`src/platform/contract.ts`](../../../src/platform/contract.ts).
 - Grammar: effect-set aliases containing dotted/associated effect paths, and qualified names in
   `requires` if chosen.
 - go-chat: rewrite `platform.lm` and `Driver.lm` so the setup and session rows are each stated
@@ -91,4 +91,4 @@ effect it reports.
 
 ## Plan
 
-- [Share effect rows between a platform contract and its driver](../plans/effect-row-reuse-plan.md).
+- [Share effect rows between a platform contract and its driver](../../plans/effect-row-reuse-plan.md).

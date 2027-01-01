@@ -350,7 +350,7 @@ directly. The C items matter for a native UI, and already affect `game-2d` and `
 
 ### C leaks on every entry and on hosted calls
 
-These are bugs, and they come first. Task: [free entry results and hosted-call arguments](../tasks/c-boundary-leaks.md).
+These are bugs, and they come first. Task: [free entry results and hosted-call arguments](../done/tasks/c-boundary-leaks.md).
 
 - **An entry's result is not freed when the entry ends.** The generated entry copies the result out for the host and then drops its
   arguments, but not the result (`addBoundaryExport` in `src/backends/c/boundary-marshal.ts`). It stays allocated
@@ -387,7 +387,7 @@ took 1.5 µs.
 functions, `Option` and tuples. `game-2d` uses it. What is said below about them holds for ABI 1 and 2, and for Wasm.
 
 Tasks: [read-only lens parameters](../tasks/readonly-lens-parameters.md),
-[functions in programs that use tasks](../tasks/functions-in-task-programs.md), and
+[functions in programs that use tasks](../done/tasks/functions-in-task-programs.md), and
 [data lenses and functions on C, Go and Wasm](../done/tasks/native-boundary-lending.md).
 
 - **A read-only lens (`~T`), on every backend.** The natural type of `view`, `draw` and `save`. On TypeScript it only
@@ -461,7 +461,7 @@ For the UI library:
 
 For the host boundary, whether or not the UI goes ahead:
 
-1. **[Fix the two C leaks](../tasks/c-boundary-leaks.md)** (simple), with a test that calls an entry many times and checks that the heap stays flat.
+1. **[Fix the two C leaks](../done/tasks/c-boundary-leaks.md)** (simple), with a test that calls an entry many times and checks that the heap stays flat.
 2. **Lend strings and bytes to C hosts** (simple) instead of checking and copying them.
 3. **[Let a C host hold a value by handle](../done/tasks/native-boundary-lending.md)** (complex). This is the roadmap's "retained values" item for C. It removes
    the model copies and makes `mut ~State` possible.

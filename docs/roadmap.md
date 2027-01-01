@@ -52,7 +52,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [GLSL backend](plans/glsl-backend-proposal.md) — Revised 2026-12-22: a shader's interface is a platform contract and the target is a boundary profile. Stage 0 checks whether contracts can state shader inputs.
 
-- [x] [Language server for Zed and Vim](done/language-server-plan.md) — Completed phases 1–4: shared stdio server with diagnostics, navigation, completion, rename, semantic tokens, inlay hints, quick fixes, and formatting. [Playground editor integration](tasks/playground-language-server.md) follows separately.
+- [x] [Language server for Zed and Vim](done/language-server-plan.md) — Completed phases 1–4: shared stdio server with diagnostics, navigation, completion, rename, semantic tokens, inlay hints, quick fixes, and formatting. [Playground editor integration](done/tasks/playground-language-server.md) follows separately.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](done/allocation-counters-plan.md), phase 1, for its resource assertions.
 
@@ -71,21 +71,21 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Open tasks
 
-- [x] [Free entry results and hosted-call arguments on C](tasks/c-boundary-leaks.md) — Fixed. Both stayed allocated until the instance is destroyed, so memory grew with every entry of a repeatable platform and with every hosted call that passes a new value.
+- [x] [Free entry results and hosted-call arguments on C](done/tasks/c-boundary-leaks.md) — Fixed. Both stayed allocated until the instance is destroyed, so memory grew with every entry of a repeatable platform and with every hosted call that passes a new value.
 
 - [ ] [Accept read-only `~T` parameters at the boundary](tasks/readonly-lens-parameters.md) — ABI 3 takes only `mut ~T`, on TypeScript, C and Go, so an entry that just reads the model must borrow it for writing.
 
-- [ ] [Let functions cross in TypeScript programs that use tasks](tasks/functions-in-task-programs.md) — One task anywhere in a program stops every function from crossing, even handlers that cannot suspend.
+- [ ] [Let functions cross in TypeScript programs that use tasks](done/tasks/functions-in-task-programs.md) — One task anywhere in a program stops every function from crossing, even handlers that cannot suspend.
 
 - [ ] [Long lists on TypeScript](done/ts-pointer-lenses-plan.md#phase-5-copy-long-lists-without-recursion-simple) — Left over from making lenses pointers. A list constant of about 5,000 items overflows Bun's loader, and evaluating one of 100,000 at compile time runs out of memory. In debug builds, building a list takes quadratic time, about 7.5 seconds for 4,000 items.
 
 - [ ] [Direct Wasm runs handlers with a stale error](done/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.
 
-- [x] [Fix the tests that already fail](tasks/existing-test-failures.md) — 25 failures with nine causes. The last gap, an edited tree naming an ambiguous type differently from a fresh parse, closed with the type grammar task below.
+- [x] [Fix the tests that already fail](done/tasks/existing-test-failures.md) — 25 failures with nine causes. The last gap, an edited tree naming an ambiguous type differently from a fresh parse, closed with the type grammar task below.
 
 - [ ] [Random differential tests for Wasm and TypeScript](done/wasm-ts-random-differential-tests.md) — The generators that find the bug above run only on C and Go. Land it with the fix.
 
-- [x] [Stop the type rules of the grammar from overlapping](tasks/non-overlapping-type-grammar.md) — `effectful_type` now requires its `!` through its own flat-type grammar, `TypePart` has one reading per part, the three tuned type priorities are gone, and over 45,000 edits no edited tree differs from a fresh parse.
+- [x] [Stop the type rules of the grammar from overlapping](done/tasks/non-overlapping-type-grammar.md) — `effectful_type` now requires its `!` through its own flat-type grammar, `TypePart` has one reading per part, the three tuned type priorities are gone, and over 45,000 edits no edited tree differs from a fresh parse.
 
 - [ ] [Hot reload: natural next steps](tasks/hot-reload-next-steps.md) — TypeScript hot reload in the CLI first, then a compiled-backend control channel and a native C (or Wasm instead of Go) target. Step 1 is not implemented; [docs/hot-reload.md](hot-reload.md) still lists compiled TypeScript as not hot-reloadable from the CLI.
 

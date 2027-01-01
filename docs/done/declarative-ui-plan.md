@@ -1,7 +1,7 @@
 # Declarative UI implementation proposal
 
 Proposed from the [declarative UI spike](../spikes/declarative-ui.md) and the
-[incremental counter sketch](../tasks/declarative-ui-try.md).
+[incremental counter sketch](tasks/declarative-ui-try.md).
 
 ## Scope and choice
 
