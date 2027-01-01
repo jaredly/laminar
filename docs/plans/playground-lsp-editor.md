@@ -154,7 +154,7 @@ Deviations and notes for later phases:
   registry, so it covers bundled, default-platform and compiler-supplied modules alike, and is
   null for the open document and for any file its project does not load.
 
-### Phase 3: parity and measurement (simple)
+### Phase 3: parity and measurement (simple) — complete
 
 Files: new `test/lsp/transport-parity.test.ts`, new `scripts/bench-playground-lsp.ts`.
 
@@ -168,6 +168,27 @@ Files: new `test/lsp/transport-parity.test.ts`, new `scripts/bench-playground-ls
   connected. Report item cache hits for each. Write the numbers at the bottom of this plan.
 - **Gate for Phase 8:** run it if an edit costs more than 25% extra total worker time with the
   server connected, compared with inspection alone.
+
+**Done.** `test/lsp/transport-parity.test.ts` passes 3 of 3 (default platform, pure, and the tea-ui
+counter opened by its `examples/` path on the stdio side). `scripts/bench-playground-lsp.ts` ran
+once (`bun run bench:playground-lsp`, about 2 minutes). `bun run typecheck` passes. Not run: the
+other test files. The numbers are at the bottom of this plan.
+
+Parity findings:
+
+- **A difference, found on the first run:** with no `defaultPlatform` setting, the stdio server
+  does not use the default platform for a headerless document, so `Console.print` gets
+  `unknown-member` and hover and definition come back empty. The browser server defaults to it on,
+  and `laminar check` on the same file passes. The test now sends `defaultPlatform: true` to both
+  transports, the playground's setting, so that both get the same options. The stdio default is
+  still the open question: it is a Phase 1 or stdio settings bug to decide, not something the test
+  resolves. Until it is fixed, a headerless document in the editor of an IDE that does not send the
+  setting disagrees with the playground and with `laminar check`.
+- The bundled example's definitions agree once file names are normalized to their path under
+  `platforms/`. The open document's own URI is normalized to `self`, since a definition inside the
+  open document is the same answer in both transports.
+- The browser side runs in process over a `MessageChannel`, not in the built worker bundle. The
+  built bundle is covered by `test/web-language-server.test.ts`.
 
 ### Phase 4: CodeMirror editor with no language features (complex)
 
@@ -263,3 +284,36 @@ First find why the cache does not cover the difference (different keys, or cost 
 checking such as parsing and indexing). If it is keys, make the editor and inspection paths check
 under the same ones. Otherwise, have the worker keep the last checked snapshot per document and
 serve both from it. Re-run the Phase 3 benchmark and record the result.
+
+## Measurements (Phase 3)
+
+`bun run bench:playground-lsp`, one run, Bun 1.5.0 on Windows, in process. The cache is the
+playground's `ItemCache`, with no prebuilt or IndexedDB tier (a browser only), so cold numbers are
+higher than a page would see. Times are on the main thread, not in the worker. Five one-character
+edits, each inserting a different letter into the first string literal after the first `fn`.
+Hits and misses are item cache counters over the phase. Hover and definition are round trips
+through the server, median of 10.
+
+| Measurement | small: tea-ui counter, 1.5 KB | large: declarative-ui editable, 11.4 KB |
+| --- | --- | --- |
+| Cold first analysis, server | 10,695 ms (0 hits, 292 misses) | 7,981 ms (0 hits, 204 misses) |
+| Cold first inspection | 9,922 ms (0 hits, 292 misses) | 11,040 ms (0 hits, 204 misses) |
+| Warm hover | 14.6 ms (no analysis) | 52.7 ms (no analysis) |
+| Warm definition | 14.6 ms (no analysis) | 31.1 ms (no analysis) |
+| Edit, inspection alone: median, total of 5 | 1,497 ms, 7,760 ms (1,455 hits, 5 misses) | 1,669 ms, 8,573 ms (1,010 hits, 10 misses) |
+| Edit, server check: median (one analysis per edit) | 979 ms | 960 ms |
+| Edit, inspection with server connected: median | 1,447 ms | 1,581 ms |
+| Edit, connected worker time: total of 5 | 11,886 ms (2,910 hits, 10 misses) | 12,716 ms (2,020 hits, 20 misses) |
+| Extra worker time with server connected | +53.2% | +48.3% |
+
+**Gate for Phase 8: tripped on both sizes** (above 25%). Phase 8 is needed, and its first step
+applies: find out why the cache does not cover the difference. The cache does not explain it. Both
+paths miss rarely and hit the cache for almost every item, yet each analysis still costs about a
+second per edit, and the server's check costs about as much as the inspection's. So the extra time
+is work outside item checking, in the server's analysis itself (parse, index, and the editor mode's
+checking), not items that are recomputed. Phase 8's first question should therefore be what the
+non-item work is. Single run, so the gap is not precise, but it is well above the threshold on both
+sizes.
+
+Not measured: in the built worker (so no `postMessage` or structured-clone cost), in a browser, with
+a prebuilt or IndexedDB tier, or on repeated runs.

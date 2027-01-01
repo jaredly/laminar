@@ -38,6 +38,7 @@
         "web:precompile": "bun scripts/precompile-examples.ts",
         "web:build": "bun scripts/precompile-examples.ts && vite build web --outDir ../dist/web",
         "bench:playground": "bun scripts/bench-playground-check.ts",
+        "bench:playground-lsp": "bun scripts/bench-playground-lsp.ts",
         "bench:codec": "bun scripts/bench-item-codec.ts",
         "bench:schema-runtime": "bun scripts/bench-schema-runtime.ts",
         "bench:item-cache": "bun scripts/bench-item-cache.ts",
