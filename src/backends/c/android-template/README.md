@@ -1,7 +1,7 @@
 # Generic Android Gradle template
 
 This directory is the pinned Gradle/AGP packaging template introduced in phase 3 of
-`docs/plans/game-2d-android-c.md` and extended with multi-ABI and release AAB packaging in phase 6.
+`docs/done/game-2d-android-c.md` and extended with multi-ABI and release AAB packaging in phase 6.
 It stays generic (no game-2d content), keeps `icon`/resources/`MainActivity` minimal, and bumps
 `ANDROID_TEMPLATE_VERSION` in `src/backends/c/boundary.ts` when its layout changes. The template
 files' SHA-256 tree fingerprint and the pinned template version both join the toolchain/build

@@ -59,7 +59,7 @@ explain the non-obvious cells.
 | Pure syntax (`--pure`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Shared and `mut` bindings | Yes | Yes⁵ | Yes | Yes | Yes | Yes |
 | Linear resources (`type linear T`) | Yes | Yes | Yes | Yes | Yes | Yes⁶ |
-| Function ownership kinds (`once` / `linear` function types) | Yes | Yes | Yes | Yes | Yes | No⁷ |
+| Function ownership kinds (`once` / `linear` function types) | Yes | Yes | Yes | Yes | Yes | Yes⁷ |
 | Dependency injection (`inject`, `#name`, needs rows) | Yes | No⁸ | Yes | Yes | Yes | Yes⁹ |
 | Borrowed lens parameters & projections (`~x`, field/index/computed lenses) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Type-changing slots and lens shapes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -105,11 +105,9 @@ explain the non-obvious cells.
 6. Internal `type linear` resources work on direct Wasm. Resources at a host-boundary signature
    are not supported on the direct Wasm profiles (need ABI 2; `boundary/wasm-wire-resource`);
    see the boundary table below.
-7. Reference, TypeScript, C and Go compile and execute `once` /
-   `linear` callables. As of the date above, direct Wasm fails lowering for every probed shape
-   (`once` closure, top-level function passed to `once`, `linear` callback, `linear` union
-   field) with an internal error (`callable.entries.find(...).wrapper` is undefined), so treat
-   this as unsupported there.
+7. Checked on direct Wasm with single programs on 2027-01-01, not by a dedicated suite: a capturing
+   `once` closure, a top-level function passed to `once`, a `linear` callback and a `linear` function
+   in a union field all ran.
 8. The linear backend reports `unsupported-linear` for dependencies.
 9. Dependency-injection samples are tested on reference, TypeScript, C and Go; a direct Wasm
    compile-and-run probe of `inject`/`#name` succeeded.
@@ -135,8 +133,8 @@ explain the non-obvious cells.
 18. Through the direct profiles `wasm-direct-node` (authored Node host) and
     `wasm-direct-browser` (embedded page product, and the playground's `game-2d` backend).
     Standalone `wasm` has no platform adapter unless the application's manifest selects one.
-19. In the playground, `Compiled TypeScript` swaps definitions and runs REPL cells; the CLI
-    `--hot-reload` and `--repl` flags do not run it. `laminar dev` swaps a `ts-browser` program in a
+19. The playground's TypeScript backend and the CLI (`run --hot-reload` or `--repl` with `--target ts`)
+    swap definitions and run REPL cells, for the platforms with a Node host. `laminar dev` swaps a `ts-browser` program in a
     page when the page can keep its values, and reloads otherwise (see
     [browser pages](hot-reload.md#browser-pages-laminar-dev)). Direct Wasm is not
     hot-reloadable.
@@ -181,7 +179,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | Functions, reusable and `once`, both ways and in data | Only with ABI 3 (`boundary/function-field`) | Only with ABI 3 | Only with ABI 3 | No | — |
 | Read-only `~T` of data, owned lenses, lens results, `linear` or throwing functions | No | No | No | No | — |
 | Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`), under ABI 3 [by its own rules](host-invariants.md#tasks-on-go); an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
-| Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `game-2d` (ABI 3; `c-android` for `game-2d`) | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper`, `game-2d` | Playground hooks for `demo-io` and bundled platforms (including `game-2d`) |
+| Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `text-game`, `image-draw`, `game-2d` (ABI 3; `c-android` for `game-2d`) | `portable-cli`, `demo-io`, `demo-net`, `async-cli`, `go-http`, `go-chat`, `worker-queue`, `restricted`, `text-game`, `image-draw` | `ts-node` for `portable-cli`, `demo-io`, `async-cli`, `restricted`, `tea-ui`, `retained-values`, `worker-queue`, `text-game`, `sqlite`/`sqlite-repl`/`sqlite-core`; `ts-browser` for `tea-ui`, `declarative-ui`, `image-draw`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper`, `game-2d` | Playground hooks for `demo-io` and bundled platforms (including `game-2d`) |
 
 ### Runtime host notes
 

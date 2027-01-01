@@ -197,7 +197,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `List.map(xs, f)`, `List.filterMap(xs, f)`, `List.all(xs, p)`, `List.tryMap(xs, f)`; pure
   callbacks; method forms `xs.map(f)`. `tryMap` returns the prelude `Result(List(b), e)`.
 - No old globals `size`, `array`, `charList`, `toFloat`, `toU8`, etc.
-- `Int` arithmetic can throw; unsigned arithmetic wraps. Default TS Int has safe-number limits;
+- `Int` and unsigned arithmetic wrap; whole-number `/` and `%` can throw `DivisionByZero`. Default TS Int has safe-number limits;
   `--ints exact` where supported. Interpolation accepts supported display scalars/strings,
   not arbitrary container/opaque values.
 
