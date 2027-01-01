@@ -73,6 +73,8 @@ It splits into six tasks:
   [comments in generated code](compiler-output-comments.md),
   [highlighting large files](highlight-large-files.md) and
   [measuring async coloring in TypeScript](ts-async-coloring-measurement.md).
+- Playground speed on large apps: [direct Wasm preparation and compilation](wasm-prep-and-compile-time.md)
+  and [building the compiler views](compiler-view-printing-time.md).
 
 ## Text, ordering, and collection follow-ups
 
