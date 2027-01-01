@@ -5,6 +5,7 @@ import { decodeLiteral, isEncodedChar, isEncodedWord } from '@/src/typed-ir/type
 import type { Data } from '../storage.ts';
 import { appendFunction, cBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
+import { floatText } from './float-text.ts';
 import { unsupported } from './layouts.ts';
 import { literal } from './literals.ts';
 import { drop, duplicate, shareValue } from './ownership.ts';
@@ -83,6 +84,10 @@ function appendValue(
             appendValue(f, builder, field.layout, dot(expr, field.name), true, body);
         });
         appendText(f, builder, ')', body);
+    } else if (l.kind === 'f64') {
+        body.push(
+            cc`${f.low.names.use('builder_string')}(&${builder}, ${floatText(f.low, 'display', expr)});`,
+        );
     } else {
         const append = nested && l.kind === 'string' ? 'builder_quoted' : appendFunction(l.kind);
         body.push(cc`${f.low.names.use(append)}(&${builder}, ${expr});`);

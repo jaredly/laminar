@@ -21,6 +21,7 @@ const literal = '"a"';
 const interpolated = '{let n = 1\n "n=${n}"}';
 const duplicated = '{let s = "x"\n (dup(~s), s)}';
 const matched = '{let s = "x"\n match s {"x" -> 1; _ -> 2}}';
+const floated = '{let x = 1.5\n "x=${x}"}';
 
 it('omits the string runtime from a program that never builds a string', () => {
     const code = compile(scalar);
@@ -51,7 +52,7 @@ it('keeps exactly the string functions a program calls, and what they call', () 
     // Their callees come with them.
     expect(lit).toContain('allocate_context');
     expect(lit).toContain('release_context');
-    for (const name of ['string_dup', 'string_equals', 'builder_bytes', 'builder_number'])
+    for (const name of ['string_dup', 'string_equals', 'builder_bytes'])
         expect(lit).not.toContain(name);
 
     // Interpolating a Float needs the builder, its formatter and its finisher only.
@@ -60,6 +61,12 @@ it('keeps exactly the string functions a program calls, and what they call', () 
         expect(text).toContain(name);
     for (const name of ['builder_string', 'builder_bool', 'string_dup'])
         expect(text).not.toContain(name);
+
+    // A Float is written by the program's recorded display function, which the builder appends.
+    const shown = compile(floated);
+    for (const name of ['builder_string', 'builder_finish']) expect(defined(shown)).toContain(name);
+    expect(defined(shown)).not.toContain('builder_number');
+    expect(defined(shown)).not.toContain('print_number');
 
     expect(defined(compile(duplicated))).toContain('string_dup');
     expect(defined(compile(matched))).toContain('string_equals');
@@ -90,13 +97,7 @@ it('keeps a host export and what it calls, and nothing it does not', () => {
     for (const name of ['string_new', 'builder_string', 'builder_bytes', 'builder_finish'])
         expect(have).toContain(name);
     // Nothing prints, and nothing here interpolates a Float or a Bool.
-    for (const name of [
-        'print_number',
-        'print_string',
-        'builder_number',
-        'builder_bool',
-        'string_dup',
-    ])
+    for (const name of ['print_number', 'print_string', 'builder_bool', 'string_dup'])
         expect(have).not.toContain(name);
     expect(code).not.toContain('int main(void)');
     expect(header).toContain('size_t laminar_live_allocations(void);');

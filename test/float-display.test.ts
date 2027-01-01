@@ -195,12 +195,7 @@ const ordinary = (name: string, count: number): Program =>
 
 const programs = [
     listed('special values', both, special),
-    // C shows 2^-24 in an assertion with a digit too many, until it compiles `literal`.
-    listed(
-        'values in an assertion',
-        asserted,
-        special.filter((bits) => bits !== bitsOf(2 ** -24)),
-    ),
+    listed('values in an assertion', asserted, special),
     ordinary('ordinary numbers', 200),
     ...[0, 1, 2, 3].map((n) =>
         powersOfTenPart(`powers of ten, part ${n + 1}`, powersOfTen.slice(n * 158, (n + 1) * 158)),

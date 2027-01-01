@@ -9,17 +9,17 @@ import {
 import { cBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
+import { floatText } from './float-text.ts';
 import type { CLowering } from './module.ts';
 import { markUnusedParameters } from './unused.ts';
 
 /** The runtime function that appends a scalar as source writes it. Each borrows its value. */
-const appenders: Readonly<Record<DisplayScalar, string>> = {
+const appenders: Readonly<Record<Exclude<DisplayScalar, 'f64'>, string>> = {
     bool: 'builder_bool',
     i64: 'builder_int',
     u8: 'builder_uint',
     u32: 'builder_uint',
     u64: 'builder_uint',
-    f64: 'builder_float_literal',
     char: 'builder_char_literal',
     string: 'builder_escaped',
 };
@@ -43,7 +43,12 @@ export function render(
     const { cc, field, payload } = low.code;
     const plan = displayPlan(layout, shape, id, node);
     if (plan.kind === 'text') return [appendLiteral(low, builder, plan.text)];
-    if (plan.kind === 'scalar') return [cc`${use(appenders[plan.scalar])}(${builder}, ${value});`];
+    if (plan.kind === 'scalar')
+        return [
+            plan.scalar === 'f64'
+                ? cc`${use('builder_string')}(${builder}, ${floatText(low, 'literal', value)});`
+                : cc`${use(appenders[plan.scalar])}(${builder}, ${value});`,
+        ];
     const parts = (all: DisplayPart[], whole: Expr): Statement[] =>
         all.flatMap((p) =>
             typeof p === 'string'

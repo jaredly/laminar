@@ -215,23 +215,6 @@ export function stringRuntime(counters: boolean): StringRuntime {
             ],
         },
         {
-            // A Float as source writes it: an integral one keeps its point.
-            name: 'builder_float_literal',
-            uses: ['builder_bytes', 'builder_number'],
-            signature: 'void builder_float_literal(string_builder *b, double x)',
-            body: [
-                {
-                    head: 'if (x == 0 && signbit(x))',
-                    body: ['builder_bytes(b, "-0.0", 4);', 'return;'],
-                },
-                'builder_number(b, x);',
-                {
-                    head: 'if (x == trunc(x) && fabs(x) < 1e21)',
-                    body: ['builder_bytes(b, ".0", 2);'],
-                },
-            ],
-        },
-        {
             // Interpolation consumes its string operand.
             name: 'builder_string',
             uses: ['builder_bytes', 'string_drop'],
@@ -279,82 +262,6 @@ export function stringRuntime(counters: boolean): StringRuntime {
                 'char text[24];',
                 'int written = snprintf(text, sizeof text, "%lld", (long long)x);',
                 'builder_bytes(b, text, (size_t)written);',
-            ],
-        },
-        {
-            // ECMAScript Number::toString: the shortest round-tripping digits, laid out
-            // in positional form for decimal exponents in (-7, 21) and exponent form otherwise.
-            name: 'builder_number',
-            uses: ['builder_bytes'],
-            signature: 'void builder_number(string_builder *b, double x)',
-            body: [
-                { head: 'if (isnan(x))', body: ['builder_bytes(b, "NaN", 3);', 'return;'] },
-                { head: 'if (x == 0)', body: ['builder_bytes(b, "0", 1);', 'return;'] },
-                { head: 'if (x < 0)', body: ['builder_bytes(b, "-", 1);', 'x = -x;'] },
-                { head: 'if (isinf(x))', body: ['builder_bytes(b, "Infinity", 8);', 'return;'] },
-                'char scientific[40];',
-                'int precision = 1;',
-                {
-                    head: 'for (; precision <= 17; precision++)',
-                    body: [
-                        'snprintf(scientific, sizeof scientific, "%.*e", precision - 1, x);',
-                        { head: 'if (strtod(scientific, NULL) == x)', body: ['break;'] },
-                    ],
-                },
-                'char digits[20];',
-                'int count = 0;',
-                'const char *p = scientific;',
-                {
-                    head: "for (; *p && *p != 'e'; p++)",
-                    body: [{ head: "if (*p != '.')", body: ['digits[count++] = *p;'] }],
-                },
-                'int point = atoi(p + 1) + 1;',
-                { head: "while (count > 1 && digits[count - 1] == '0')", body: ['count--;'] },
-                {
-                    head: 'if (count <= point && point <= 21)',
-                    body: [
-                        'builder_bytes(b, digits, (size_t)count);',
-                        {
-                            head: 'for (int i = count; i < point; i++)',
-                            body: ['builder_bytes(b, "0", 1);'],
-                        },
-                    ],
-                },
-                {
-                    head: 'else if (0 < point && point <= 21)',
-                    body: [
-                        'builder_bytes(b, digits, (size_t)point);',
-                        'builder_bytes(b, ".", 1);',
-                        'builder_bytes(b, digits + point, (size_t)(count - point));',
-                    ],
-                },
-                {
-                    head: 'else if (-6 < point && point <= 0)',
-                    body: [
-                        'builder_bytes(b, "0.", 2);',
-                        {
-                            head: 'for (int i = point; i < 0; i++)',
-                            body: ['builder_bytes(b, "0", 1);'],
-                        },
-                        'builder_bytes(b, digits, (size_t)count);',
-                    ],
-                },
-                {
-                    head: 'else',
-                    body: [
-                        'builder_bytes(b, digits, 1);',
-                        {
-                            head: 'if (count > 1)',
-                            body: [
-                                'builder_bytes(b, ".", 1);',
-                                'builder_bytes(b, digits + 1, (size_t)(count - 1));',
-                            ],
-                        },
-                        'char exponent[16];',
-                        'int written = snprintf(exponent, sizeof exponent, "e%c%d", point > 0 ? 43 : 45, abs(point - 1));',
-                        'builder_bytes(b, exponent, (size_t)written);',
-                    ],
-                },
             ],
         },
         {
@@ -413,8 +320,6 @@ export function appendFunction(kind: string): string {
             return 'builder_int';
         case 'char':
             return 'builder_char';
-        case 'f64':
-            return 'builder_number';
         case 'bool':
             return 'builder_bool';
         default:
