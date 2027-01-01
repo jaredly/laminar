@@ -118,5 +118,5 @@ Done when the edited scenario from phase 1 is under 2 seconds.
   lines per second. Worth its own investigation.
 - The TypeScript backend's Run path. Measure it in phase 1; apply phase 3 to it if it has the same
   shape.
-- [Project files](playground-project-files.md) will let a Run include several edited files. Phase
+- [Project files](../done/playground-project-files.md) will let a Run include several edited files. Phase
   3's request and phase 5's key must take all of them, whichever lands second.
