@@ -106,8 +106,10 @@ it('emits direct parameter references and mixed runtime arithmetic', () => {
 });
 it('folds literal arithmetic with double precision and omits dead operand locals', () => {
     const code = emit('9007199254740992.0 + 1.0 - 9007199254740992.0');
-    expect(code).toContain('v1: 0.0}');
-    expect(code).not.toMatch(/v\d+ :=/);
+    // The program also holds the library that prints the result, which has locals of its own.
+    const entry = /^func entry\w*\([^]*?^}/m.exec(code)![0];
+    expect(entry).toContain('v1: 0.0}');
+    expect(entry).not.toMatch(/v\d+ :=/);
 });
 
 for (const [name, source, expected, output] of [
