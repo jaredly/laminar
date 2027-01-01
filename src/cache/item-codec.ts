@@ -11,6 +11,11 @@
 // object is `[1, shape, ...values]`. A shape marks a key whose value is `undefined` by wrapping
 // it (`["end"]`), so such a property costs nothing and survives the round trip (a strict
 // `Bun.deepEquals` tells `{end: undefined}` from `{}`).
+//
+// Strings repeat a great deal (a definition names its source file, URL-encoded, at every
+// reference), so a second table lists each long string once and a node names it by index:
+// `REF` followed by the index. A short string is written where it is, unless it starts with
+// `REF` itself, which would read as a reference.
 import type { AnalysisDefinition } from '../frontend/elaborated.ts';
 import { freezeTree } from '../frontend/elaborated.ts';
 import type { GroupDelta } from '../frontend/check.ts';
@@ -21,7 +26,7 @@ import type { GroupDelta } from '../frontend/check.ts';
  * into each entry, so one that is found by other means reads as a miss. Change it whenever the
  * encoding, `CheckedItem` or the shape of any checked definition changes.
  */
-export const ITEM_CODEC_VERSION = 7;
+export const ITEM_CODEC_VERSION = 8;
 
 /** A value the codec cannot reproduce, or text that is not an entry this codec wrote. */
 export class ItemCodecError extends Error {
@@ -42,16 +47,27 @@ const UNDEFINED = 4;
 const NUMBER = 5;
 const BIGINT = 6;
 
+/** What a node that is a reference into the string table starts with. */
+const REF = '\u007f';
+/** Strings at least this long go in the table; a reference to a shorter one saves little. */
+const TABLED_LENGTH = 8;
+
 type ShapeKey = string | [string];
 
 class Encoder {
     private shapes = new Map<string, number>();
     readonly shapeKeys: ShapeKey[][] = [];
+    /** The node that stands for each tabled string. */
+    private references = new Map<string, string>();
+    readonly strings: string[] = [];
     private active = new Set<object>();
 
     node(value: unknown, path: () => string): Node {
         switch (typeof value) {
             case 'string':
+                return value.length < TABLED_LENGTH && value[0] !== REF
+                    ? value
+                    : this.reference(value);
             case 'boolean':
                 return value;
             case 'number':
@@ -67,6 +83,16 @@ class Encoder {
             default:
                 throw new ItemCodecError(`Cannot encode a ${typeof value} at ${path()}`);
         }
+    }
+
+    private reference(value: string): string {
+        let node = this.references.get(value);
+        if (node === undefined) {
+            node = REF + this.strings.length;
+            this.references.set(value, node);
+            this.strings.push(value);
+        }
+        return node;
     }
 
     private composite(value: object, path: () => string): Node {
@@ -126,20 +152,36 @@ class Encoder {
 }
 
 /** What a payload is wrapped in, so a reader can tell its version before it trusts the rest. */
-type Envelope = [version: number, kind: string, shapes: ShapeKey[][], root: Node];
+type Envelope = [
+    version: number,
+    kind: string,
+    shapes: ShapeKey[][],
+    strings: string[],
+    root: Node,
+];
 
 /** Encode any value built from plain objects, arrays, Maps, Sets and primitives. */
 export function encodeValue(value: unknown, kind = 'value'): string {
     const encoder = new Encoder();
     const root = encoder.node(value, () => '$');
-    const envelope: Envelope = [ITEM_CODEC_VERSION, kind, encoder.shapeKeys, root];
+    const envelope: Envelope = [ITEM_CODEC_VERSION, kind, encoder.shapeKeys, encoder.strings, root];
     return JSON.stringify(envelope);
 }
 
 class Decoder {
-    constructor(private readonly shapes: ShapeKey[][]) {}
+    constructor(
+        private readonly shapes: ShapeKey[][],
+        private readonly strings: string[],
+    ) {}
+
+    private string(node: string): string {
+        const found = this.strings[Number(node.slice(1))];
+        if (found === undefined) throw new ItemCodecError('Unknown string reference');
+        return found;
+    }
 
     node(node: Node): unknown {
+        if (typeof node === 'string') return node[0] === REF ? this.string(node) : node;
         if (typeof node !== 'object' || node === null) return node;
         switch (node[0]) {
             case ARRAY: {
@@ -201,11 +243,13 @@ export function decodeValue(text: string, kind = 'value'): { value: unknown } | 
     } catch {
         throw new ItemCodecError('Not an encoded value');
     }
-    if (!Array.isArray(envelope) || envelope.length !== 4)
+    if (!Array.isArray(envelope) || typeof envelope[1] !== 'string')
         throw new ItemCodecError('Not an encoded value');
+    // Before the length: another version's envelope may have another.
     if (envelope[0] !== ITEM_CODEC_VERSION || envelope[1] !== kind) return undefined;
+    if (envelope.length !== 5) throw new ItemCodecError('Not an encoded value');
     try {
-        return { value: new Decoder(envelope[2]).node(envelope[3]) };
+        return { value: new Decoder(envelope[2], envelope[3]).node(envelope[4]) };
     } catch (error) {
         throw error instanceof ItemCodecError
             ? error
@@ -257,7 +301,10 @@ export type EncodedItem = {
 
 export function encodeItem(item: CheckedItem): EncodedItem {
     const { definitions, ...rest } = item;
-    return { header: encodeValue(rest, 'item'), definitions: definitions.map(encodeDefinition) };
+    return {
+        header: encodeValue(rest, 'item'),
+        definitions: definitions.map(encodeDefinition),
+    };
 }
 
 /**

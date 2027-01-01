@@ -93,12 +93,25 @@ describe('value codec', () => {
         const text = encodeValue({ a: 1 }, 'thing');
         expect(decodeValue(text, 'thing')).toEqual({ value: { a: 1 } });
         expect(decodeValue(text, 'other')).toBeUndefined();
-        const future = JSON.stringify([ITEM_CODEC_VERSION + 1, 'thing', [], 1]);
+        const future = JSON.stringify([ITEM_CODEC_VERSION + 1, 'thing', [], [], 1]);
         expect(decodeValue(future, 'thing')).toBeUndefined();
         expect(() => decodeValue('{not json', 'thing')).toThrow(ItemCodecError);
         expect(() => decodeValue('[1]', 'thing')).toThrow(ItemCodecError);
-        const broken = JSON.stringify([ITEM_CODEC_VERSION, 'thing', [], [1, 7]]);
+        const broken = JSON.stringify([ITEM_CODEC_VERSION, 'thing', [], [], [1, 7]]);
         expect(() => decodeValue(broken, 'thing')).toThrow(ItemCodecError);
+        const dangling = JSON.stringify([ITEM_CODEC_VERSION, 'thing', [], [], '\u007f0']);
+        expect(() => decodeValue(dangling, 'thing')).toThrow(ItemCodecError);
+    });
+
+    it('writes a repeated long string once and keeps one that looks like a reference', () => {
+        const long = 'a/long/source/path.lm';
+        const value = {
+            paths: [long, long, long],
+            byName: new Map([[long, new Set([long])]]),
+            lookalikes: ['\u007f', '\u007f0', '\u007f0', 'short'],
+        };
+        expect(same(roundTrip(value), value)).toBe(true);
+        expect(encodeValue(value).split(long)).toHaveLength(2);
     });
 });
 

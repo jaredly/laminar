@@ -68,7 +68,7 @@ describe('DirectoryItemBacking', () => {
         const key = '../../escape/ key with spaces\n' + 'k'.repeat(300);
         store.set(key, item('odd'));
         expect(store.get(key)).toEqual(item('odd'));
-        expect(readdirSync(root)).toEqual([`${sha(key)}.item`]);
+        expect(readdirSync(root).sort()).toEqual([`${sha(key)}.item`, 'size']);
     });
 
     it('treats a truncated, altered or foreign file as a miss', () => {
@@ -138,6 +138,25 @@ describe('DirectoryItemBacking', () => {
         }
         expect(bounded.get('k1')).toBeUndefined();
         expect(bounded.get('k0')).toEqual(item('k0', 1000));
+    });
+
+    it('indexes its size, and scans again when the index is missing or cut short', () => {
+        const root = freshRoot();
+        const index = () =>
+            readFileSync(join(root, 'size'), 'utf8')
+                .split('\n')
+                .reduce((sum, line) => sum + Number(line), 0);
+        new DirectoryItemBacking(root).set('a', item('a'));
+        new DirectoryItemBacking(root).set('b', item('b', 1000));
+        expect(index()).toBe(itemStoreStats(root).bytes);
+        for (const damaged of [undefined, '', '12', 'x\n']) {
+            if (damaged === undefined) rmSync(join(root, 'size'));
+            else writeFileSync(join(root, 'size'), damaged);
+            new DirectoryItemBacking(root).set('c', item('c'));
+            expect(index()).toBe(itemStoreStats(root).bytes);
+        }
+        clearItemStore(root);
+        expect(readdirSync(root)).toEqual([]);
     });
 
     it('stays correct when several processes write and read one store', async () => {

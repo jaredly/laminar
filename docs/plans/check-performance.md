@@ -184,7 +184,7 @@ session from a `git archive` export:
 | empty | cold | 1.94 s (min 1.92, max 1.95) | 1.13 s (min 1.11, max 1.13) |
 | empty | warm | 1.71 s (min 1.69, max 1.72) | 0.81 s (min 0.79, max 0.86) |
 
-## Phase 3: smaller item encoding (complex)
+## Phase 3: smaller item encoding (complex) — done
 
 Entries average about 110 KB, and the largest is 1.2 MB, largely because long URL-encoded source
 paths are repeated inside each one. A warm check spends 0.6s restoring and a cold one 0.8s storing.
@@ -194,6 +194,50 @@ paths are repeated inside each one. A warm check spends 0.6s restoring and a col
 - The first write of a process lists and stats the whole store to decide on eviction (`#trim`),
   which costs more as the store grows (here 5,000 entries, 470 MB). Smaller entries help; if it
   still shows in a profile, keep a size index.
+
+Result: each encoded payload (`ITEM_CODEC_VERSION` 8) has a table of the strings of 8 characters
+or more, and a node refers to one by index. The table is per payload, not per entry, so that
+definitions still decode one at a time on their own. The snapshot was regenerated.
+
+Measured on the 166 entries of a cold asteroids check (Bun 1.5.0, Windows 10), each run a new
+process, medians of seven (five for the snapshot):
+
+| | Before | After |
+| --- | --- | --- |
+| Store size | 21.55 MB | 8.42 MB |
+| Average, largest entry | 130 KB, 1.42 MB | 51 KB, 477 KB |
+| Decode all entries (read, digest, parse, restore) | 205 ms | 156 ms |
+| Encode and write all entries | 553 ms | 523 ms |
+| Encode alone, warmed up | 111 ms | 119 ms |
+| Snapshot size, and gzipped | 4.97 MB, 273 KB | 2.86 MB, 252 KB |
+| Snapshot: decode schemes, all definitions | 9 ms, 68 ms | 7 ms, 77 ms |
+
+The gain is smaller than the 0.4 s estimated. Reading entries got faster and writing them a
+little faster; encoding itself and decoding the snapshot's definitions did not (a reference costs
+a little more to follow than a string costs to parse).
+
+`#trim` did still show: with 5,000 entries in the store, the first write of a process spent 160 ms
+of a 4 s check in it. The cost goes by the number of entries, which smaller entries do not lower.
+The store now keeps a size index (`items/size`, a byte count appended per write) and scans only
+when the index is missing, damaged or over the bound. The appends cost about 30 ms per 166 writes.
+
+Benchmark (`bun run bench:check`, five runs each). The machine's timings drifted by more than this
+phase changes, so base (`8e505f22`) and phase 3 were also run from two copies in temp directories,
+whose long paths make both slower than in the worktree:
+
+| App | Run | Phase 2 table | Phase 3, worktree | Base, temp copy | Phase 3, temp copy |
+| --- | --- | --- | --- | --- | --- |
+| asteroids | cold | 3.86 s | 3.84 s | 4.25 s | 4.22 s |
+| asteroids | warm | 2.46 s | 2.42 s | 2.89 s | 2.78 s |
+| empty | cold | 1.13 s | 1.18 s | 1.20 s | 1.19 s |
+| empty | warm | 0.81 s | 0.81 s | 0.87 s | 0.88 s |
+
+End to end this is within noise for a cold check, and perhaps 0.1 s for a warm asteroids check.
+The bench starts from an empty store, so it does not include the `#trim` saving.
+
+The pinned salts and keys in `test/__snapshots__/cache-keys.test.ts.snap` were not re-recorded:
+the test already fails on Windows at the base commit, and the new version changes the keys, so it
+needs re-recording where it passes (`--update-snapshots`).
 
 ## Phase 4: module loading (simple)
 
