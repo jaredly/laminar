@@ -80,12 +80,25 @@ Phases 1 to 5 should bring the cold check from about 12s to about **7s** here, a
 under 2.5s. **That does not meet the 5 second goal.** Phase 6 is what has to close the gap, and how
 is not yet known.
 
-## Phase 0: benchmark (simple)
+## Phase 0: benchmark (simple) — done
 
 Add `scripts/bench-check.ts` and a `bench:check` script. It runs the CLI `check` on
 `apps/asteroids.lm` and `apps/empty.lm` in a child process, cold (`LAMINAR_CACHE` pointed at a new
 temporary directory) and warm, five times each, and prints the median and the spread. Record the
 numbers here as the baseline.
+
+Baseline at `b66fb506` (Bun 1.5.0, Windows 10, `bun run bench:check`, one run of five each):
+
+| App | Run | Median | Min | Max |
+| --- | --- | --- | --- | --- |
+| asteroids | cold | 6.15 s | 6.12 s | 6.46 s |
+| asteroids | warm | 4.72 s | 4.68 s | 4.78 s |
+| empty | cold | 2.29 s | 2.26 s | 2.31 s |
+| empty | warm | 2.03 s | 1.97 s | 2.06 s |
+
+These are well under the cold times in "What was measured" (12 to 19 s), so this machine or load
+differs from the one that reported them. Compare later phases against this table, not the earlier
+numbers.
 
 ## Phase 1: verify IR only under `LAMINAR_VERIFY_IR` (simple)
 
