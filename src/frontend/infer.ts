@@ -164,7 +164,7 @@ import {
 import { type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
 import { freshEffect } from '../effects.ts';
 import { similarName, similarNames } from './similar-name.ts';
-import { isBuiltinTypeName } from './type-names.ts';
+import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
     argumentHint,
@@ -545,9 +545,12 @@ export class Inferencer implements InferVisitContext {
         );
         const target = constructor ? undefined : this.group.byName.get(name);
         // A use within the group has the variables of the member itself.
+        const { componentOf } = node as { componentOf?: string };
         const evidence = this.requireMethods(
             target ? target.bodyConstraints : result.constraints,
             (node as { loc: number }).loc,
+            [],
+            componentOf === undefined ? undefined : () => [componentOf],
         );
         const constraint = constructor ? undefined : this.constraintCallees.get(name);
         if (target) this.recursiveUses.push(target);
@@ -1302,11 +1305,21 @@ export class Inferencer implements InferVisitContext {
                             );
                         } catch (error) {
                             if (!(error instanceof TypeDiagnostic)) throw error;
-                            this.error(
+                            const refused = new TypeDiagnostic(
                                 'unsatisfied-method',
                                 loc,
                                 `Cannot satisfy ${label}: ${error.message}${this.neededBy(walk)}${neededWithin(within)}`,
                             );
+                            if (
+                                c.member === 'compare' &&
+                                !member &&
+                                !isBuiltinTypeName(owner) &&
+                                !isPreludeTypeName(owner)
+                            )
+                                refused.help.push(
+                                    `add \`derive ord\` in the \`impl\` of \`${decodeDeclarationIdentity(owner)?.path.join('.') ?? owner}\`, in the file that declares it`,
+                                );
+                            throw refused;
                         }
                         // Group members use the same variables as their bodies, never a polymorphic instance.
                         const target = this.group.byName.get(name);

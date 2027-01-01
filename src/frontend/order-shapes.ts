@@ -65,17 +65,67 @@ export function orderShapeComponents(shape: OrderShape): string[] {
     }
 }
 
-/** Compares `x{i}` with `y{i}` for each of `indices`, until one pair is not `Equal`. */
-function lexicographic(indices: readonly number[], indent: string): string {
+/** How the generated source compares `x{i}` with `y{i}`. */
+export type CompareAt = (index: number) => string;
+
+/** Compares each pair of `indices` in turn, until one is not `Equal`. */
+export function lexicographic(
+    indices: readonly number[],
+    indent: string,
+    compare: CompareAt,
+): string {
     const [first, ...rest] = indices;
     if (first === undefined) return 'Ordering.Equal';
-    const head = `x${first}.compare(y${first})`;
-    if (!rest.length) return head;
+    if (!rest.length) return compare(first);
     const inner = `${indent}    `;
-    return `match ${head} {
-${inner}Ordering.Equal -> ${lexicographic(rest, inner)}
+    return `match ${compare(first)} {
+${inner}Ordering.Equal -> ${lexicographic(rest, inner, compare)}
 ${inner}other -> other
 ${indent}}`;
+}
+
+/**
+ * The parts of the order of a union, whose cases are ordered as given: `body` compares `left`
+ * with `right`, numbering the payloads of all the cases from 0. With more than one case it
+ * calls `rank(right)`, and `rank` is the body of that function of `value`. Where the tags
+ * differ, their ranks decide: a `match` of the other value inside each arm of the first would
+ * make the definition quadratic in the number of cases.
+ */
+export function unionOrder(
+    cases: readonly { name: string; arity: number }[],
+    /** What a constructor is qualified with: `''`, or `Type.`. */
+    qualifier: string,
+    compare: CompareAt,
+): { rank?: string; body: string } {
+    let next = 0;
+    const spelled = cases.map(({ name, arity }) => {
+        const indices = count(arity).map(() => next++);
+        const spell = (item: (i: number) => string) =>
+            arity ? `${qualifier}${name}(${indices.map(item).join(', ')})` : qualifier + name;
+        return { indices, spell };
+    });
+    const ranked = cases.length > 1;
+    const arms = spelled.map(
+        ({ indices, spell }, i) => `        ${spell((k) => `x${k}`)} -> match right {
+            ${spell((k) => `y${k}`)} -> ${lexicographic(indices, '            ', compare)}${
+                ranked
+                    ? `\n            _ -> if ${i} < rank(right) { Ordering.Less } else { Ordering.Greater }`
+                    : ''
+            }
+        }`,
+    );
+    return {
+        ...(ranked
+            ? {
+                  rank: `match value {
+${spelled.map((c, i) => `        ${c.spell(() => '_')} -> ${i}`).join('\n')}
+    }`,
+              }
+            : {}),
+        body: `match left {
+${arms.join('\n')}
+    }`,
+    };
 }
 
 /** The signature and the opening line of `compare`, for values of `type`. */
@@ -91,6 +141,7 @@ fn compare(${left}, ${right}) {`;
 export function orderShapeSource(shape: OrderShape): string {
     const components = orderShapeComponents(shape).length;
     const all = count(components);
+    const compare: CompareAt = (i) => `x${i}.compare(y${i})`;
     if (shape.kind !== 'union') {
         const spell = (item: (i: number) => string) =>
             shape.kind === 'tuple'
@@ -102,44 +153,27 @@ export function orderShapeSource(shape: OrderShape): string {
             spell((i) => `x${i}`),
             spell((i) => `y${i}`),
         )}
-    ${lexicographic(all, '    ')}
+    ${lexicographic(all, '    ', compare)}
 }
 `;
     }
     let next = 0;
-    const cases = shape.cases.map(({ name, arity }) => {
-        const indices = count(arity).map(() => next++);
-        const spell = (item: (i: number) => string) =>
-            arity ? `${name}(${indices.map(item).join(', ')})` : name;
-        return { indices, spell };
-    });
-    const type = `[${cases.map((c) => c.spell((i) => `t${i}`)).join(', ')}]`;
-    // Where the tags differ, their ranks decide. A `match` of the other value inside each arm
-    // of the first would make the definition quadratic in the number of cases.
-    const ranked = cases.length > 1;
-    const rank = ranked
+    const type = `[${shape.cases
+        .map(({ name, arity }) =>
+            arity ? `${name}(${count(arity).map(() => `t${next++}`)})` : name,
+        )
+        .join(', ')}]`;
+    const { rank, body } = unionOrder(shape.cases, '', compare);
+    const ranking = rank
         ? `rank :: (${type}) => Int
 fn rank(value) {
-    match value {
-${cases.map((c, i) => `        ${c.spell(() => '_')} -> ${i}`).join('\n')}
-    }
+    ${rank}
 }
 
 `
         : '';
-    const arms = cases.map(
-        ({ indices, spell }, i) => `        ${spell((k) => `x${k}`)} -> match right {
-            ${spell((k) => `y${k}`)} -> ${lexicographic(indices, '            ')}${
-                ranked
-                    ? `\n            _ -> if ${i} < rank(right) { Ordering.Less } else { Ordering.Greater }`
-                    : ''
-            }
-        }`,
-    );
-    return `${rank}${header(type, components, 'left', 'right')}
-    match left {
-${arms.join('\n')}
-    }
+    return `${ranking}${header(type, components, 'left', 'right')}
+    ${body}
 }
 `;
 }

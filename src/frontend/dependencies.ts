@@ -334,6 +334,45 @@ export function prepareFile(
     const types = new Map<number, TypeNode>(),
         functions = new Map<number, FunctionNode>(),
         uses = new Map<number, UseNode>();
+    /** The type that a member is of, or a type itself, as the parts of its name. */
+    const path = (name: string): string => decodeDeclarationIdentity(name)?.path.join('.') ?? name;
+    /**
+     * What a derived `compare` needs: the `compare` of the types of this file that its type is
+     * made of. Naming them keeps unrelated `compare` members out of its recursion group, where
+     * they would all be checked at one type each.
+     */
+    const derivedReferences = (name: string): number[] => {
+        const whole = path(name);
+        const owner = whole.slice(0, whole.lastIndexOf('.'));
+        const members = new Map(
+            (memberShort.get(shortName(name)) ?? []).map((index) => {
+                const member = path((items[index]!.item as Function).name!);
+                return [member.slice(0, member.lastIndexOf('.')), index];
+            }),
+        );
+        const found = new Set<number>(),
+            seen = new Set<string>();
+        const visit = (declared: TypeDecl) => {
+            const names: string[] = [];
+            typeNames(declared.type === 'nominal' ? declared.backing : declared.alias, names);
+            for (const used of names) {
+                const index = typeIndex.get(used);
+                if (index === undefined || seen.has(used)) continue;
+                seen.add(used);
+                const next = items[index]!.item as TypeDecl;
+                // An alias is what it stands for. A nominal type answers for its own parts.
+                if (next.type === 'type-alias') visit(next);
+                else {
+                    const member = members.get(path(used));
+                    if (member !== undefined) found.add(member);
+                }
+            }
+        };
+        for (const [type, index] of typeIndex)
+            if (path(type) === owner) visit(items[index]!.item as TypeDecl);
+        return [...found].sort((a, b) => a - b);
+    };
+
     for (const { item, index, pending } of items) {
         if (item.type === 'decl' || item.type === 'rejects') continue;
         const found: string[] = [];
@@ -394,7 +433,12 @@ export function prepareFile(
             item,
             ...(pending ? { declaration: pending } : {}),
             index,
-            functions: first === index ? own.functions : resolve([item.name], functionIndex),
+            functions:
+                first !== index
+                    ? resolve([item.name], functionIndex)
+                    : item.derivedOrd
+                      ? derivedReferences(item.name)
+                      : own.functions,
             types: resolve(found, typeIndex),
             external: {
                 values: own.values,

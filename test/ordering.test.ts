@@ -247,6 +247,100 @@ fn withOne(x, y) {
 }`,
         expected: [-1, 1, 1],
     },
+    {
+        name: 'derive ord compares wrappers and tuples as what they wrap',
+        source: `{
+    (sign(Id.compare(Id.(2), Id.(1))), sign(Ordering.of(Pair.(1, "b"), Pair.(1, "a"))),
+     sign(Ordering.of(Pair.(1, "z"), Pair.(2, "a"))), sign(Nothing.compare(Nothing.(()), Nothing.(()))),
+     sign(Wrapped.compare(Wrapped.([Id.(1)]), Wrapped.([Id.(1), Id.(0)]))))
+}
+type Id = Int
+impl Id { derive ord }
+type Pair = (Int, String)
+impl Pair { derive ord }
+type Nothing = ()
+impl Nothing { derive ord }
+type Wrapped = List(Id)
+impl Wrapped { derive ord }`,
+        expected: [1, 1, -1, 0, -1],
+    },
+    {
+        name: 'derive ord compares record fields and cases in declaration order',
+        source: `{
+    (sign(Version.compare(version(2, 1), version(1, 2))), sign(Version.compare(version(1, 1), version(1, 2))),
+     sign(Shape.compare(Shape.Zed(1, 2), Shape.Mid)), sign(Shape.compare(Shape.Alpha(1), Shape.Mid)),
+     sign(Shape.compare(Shape.Zed(1, 2), Shape.Zed(1, 1))), sign(Shape.compare(Shape.Mid, Shape.Mid)),
+     sign(Only.compare(Only.Only(1), Only.Only(2))))
+}
+type Version = {minor: Int, major: Int}
+impl Version { derive ord }
+version :: (Int, Int) => Version
+fn version(minor, major) {
+    Version.{minor: minor, major: major}
+}
+type Shape = [Zed(Int, Int), Mid, Alpha(Int)]
+impl Shape { derive ord }
+type Only = [Only(Int)]
+impl Only { derive ord }`,
+        expected: [1, -1, -1, 1, 1, 0, -1],
+    },
+    {
+        name: 'derive ord takes generic and phantom parameters at several types',
+        source: `{
+    (sign(Ordering.of(two(1, "b"), two(1, "a"))), sign(Ordering.of(two(1, "a"), two(2, "a"))),
+     sign(Tagged.compare(Tagged.{value: 1}, Tagged.{value: 2})))
+}
+type Box(a) = {value: a}
+impl Box { derive ord }
+type Tagged(phantom) = {value: Int}
+impl Tagged { derive ord }
+type Two = {x: Box(Int), y: Box(String)}
+impl Two { derive ord }
+two :: (Int, String) => Two
+fn two(n, t) {
+    Two.{x: Box.{value: n}, y: Box.{value: t}}
+}`,
+        expected: [1, -1, -1],
+    },
+    {
+        name: 'derive ord reaches recursive and mutually recursive types',
+        source: `{
+    (sign(Tree.compare(Tree.Node(leaf(), 1, leaf()), leaf())),
+     sign(Ordering.of(Tree.Node(leaf(), 1, leaf()), Tree.Node(leaf(), 2, leaf()))),
+     sign(Ordering.of(A.Go(B.{n: 1, next: A.Stop}), A.Go(B.{n: 1, next: A.Go(B.{n: 0, next: A.Stop})}))))
+}
+type Tree(a) = [Leaf, Node(Tree(a), a, Tree(a))]
+impl Tree { derive ord }
+leaf :: () => Tree(Int)
+fn leaf() {
+    Tree.Leaf
+}
+type A = [Stop, Go(B)]
+impl A { derive ord }
+type B = {n: Int, next: A}
+impl B { derive ord }`,
+        expected: [1, -1, -1],
+    },
+    {
+        name: 'a hand-written compare inside a derived type is used',
+        source: `{
+    (sign(Outer.compare(outer(1), outer(2))), sign(Outer.compare(outer(2), outer(2))))
+}
+type Outer = {inner: Hand, n: Int}
+impl Outer { derive ord }
+outer :: (Int) => Outer
+fn outer(k) {
+    Outer.{inner: Hand.{k: k}, n: 0}
+}
+type Hand = {k: Int}
+impl Hand {
+    compare :: (Hand, Hand) => Ordering
+    fn compare(a, b) {
+        b.k.compare(a.k)
+    }
+}`,
+        expected: [1, 0],
+    },
 ];
 
 const checked = (source: string, files: Record<string, string> = {}, session?: ItemCache) =>
@@ -356,6 +450,118 @@ fn g() {
                 elaborations: program.elaborations,
             });
         const plain = view(settled(checked(main, files)));
+        const cache = new ItemCache();
+        for (let round = 0; round < 2; round++)
+            expect(difference(view(checked(main, files, cache)), plain)).toBeUndefined();
+        expect(cache.stats.hits).toBeGreaterThan(0);
+    });
+});
+
+describe('derive ord', () => {
+    const rejected: [string, string, string, string][] = [
+        [
+            'a second derive',
+            `type T = Int
+impl T {
+    derive ord
+    derive ord
+}`,
+            'invalid-derive',
+            'already requested',
+        ],
+        [
+            'a compare member beside it',
+            `type T = Int
+impl T {
+    derive ord
+    compare :: (T, T) => Ordering
+    fn compare(a, b) {
+        Ordering.Equal
+    }
+}`,
+            'invalid-derive',
+            'cannot be defined too',
+        ],
+        [
+            'a field called compare',
+            `type T = {compare: Int}
+impl T { derive ord }`,
+            'invalid-derive',
+            'beside its field',
+        ],
+        [
+            'an unordered field',
+            `type T = (Int, Vector(Int))
+impl T { derive ord }`,
+            'unsatisfied-method',
+            'It is item 2 of `T`',
+        ],
+        [
+            'a nominal component with no compare',
+            `type P = {x: Int}
+type T = [C(Int, P)]
+impl T { derive ord }`,
+            'unsatisfied-method',
+            '`P` has no member `compare`. It is item 2 of case `C` of `T`',
+        ],
+    ];
+    for (const [name, source, code, message] of rejected)
+        it(`refuses ${name}`, () => {
+            const diagnostic = refusal(source);
+            expect(diagnostic?.code).toBe(code);
+            expect(diagnostic?.message).toContain(message);
+            // Every rejection is reported at a `derive`.
+            const { start } = diagnostic!.primary!.span;
+            expect(source.slice(start).startsWith('derive ord')).toBe(true);
+        });
+
+    it('is suggested for a nominal type with no compare', () => {
+        const diagnostic = refusal(`type P = {x: Int}
+f :: (P) => Ordering
+fn f(p) {
+    Ordering.of(p, p)
+}`);
+        expect(diagnostic?.code).toBe('unsatisfied-method');
+        expect(diagnostic?.help?.join()).toContain('derive ord');
+    });
+
+    const dependency = `type Dep = [Dep]
+impl Dep {
+    type opaque Key = Int
+    impl Key { derive ord }
+    type Box(a) = {value: a}
+    impl Box { derive ord }
+    key :: (Int) => Dep.Key
+    fn key(n) {
+        Dep.Key.(n)
+    }
+    box :: (a) => Dep.Box(a)
+    fn box(a) {
+        Dep.Box.{value: a}
+    }
+}
+`;
+    const main = `import Dep
+type W = (Dep.Key, Dep.Box(Int))
+impl W { derive ord }
+f :: () => Ordering
+fn f() {
+    Ordering.of([Dep.key(1)], [Dep.key(2)])
+}
+(f(), W.compare(W.((Dep.key(1), Dep.box(2))), W.((Dep.key(1), Dep.box(1)))))`;
+
+    it('orders opaque types from an importing module, with and without a cache', () => {
+        const files = { '/app/Dep.lm': dependency };
+        const view = (program: ReturnType<typeof checked>) =>
+            canonical({
+                lowered: lowerCheckedProgram(program),
+                diagnostics: program.diagnostics,
+                imports: program.imports,
+                elaborations: program.elaborations,
+            });
+        const first = checked(main, files);
+        expect(first.diagnostics).toEqual([]);
+        const plain = view(settled(first));
         const cache = new ItemCache();
         for (let round = 0; round < 2; round++)
             expect(difference(view(checked(main, files, cache)), plain)).toBeUndefined();

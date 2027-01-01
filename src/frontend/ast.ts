@@ -8,6 +8,11 @@ export type Id = {
     text: string;
     loc: Loc;
     sourceName?: WrittenName;
+    /**
+     * In a generated definition, what the value that this use of it serves is a component of,
+     * for a diagnostic about a requirement of the use.
+     */
+    componentOf?: string;
     /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
     invented?: true;
     /**
@@ -493,6 +498,8 @@ export type Linear =
           loc: Loc;
           /** A constant, checked as a function of no arguments that gives its value. */
           constant?: true;
+          /** The `compare` that `derive ord` wrote for the type it is a member of. */
+          derivedOrd?: true;
           /** What a task runs, made by `desugarAsync`. */
           task?: true;
           /** Force at least a once closure, even without captures. */

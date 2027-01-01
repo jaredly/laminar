@@ -161,7 +161,7 @@ the full suite.
   cached and uncached builds, and rejection of functions, `Vector`, open rows and a nominal type
   with no `compare`.
 
-### Phase 4: `derive ord` (complex)
+### Phase 4: `derive ord` (complex) (complete)
 
 - In `src/frontend/impls.ts`, accept `derive ord` on any nominal type and expand it to a
   `compare` member in the declaring `impl`, with a `where` entry for each type parameter the
