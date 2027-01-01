@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [".claude/**", "examples/emitted/*.lm.ts", "**/laminar_generated/**"],
+  "ignorePatterns": [".claude/**", "examples/emitted/*.lm.ts", "**/laminar_generated/**", "src/frontend/bundled-snapshot.ts"],
   "tabWidth": 4,
   "singleQuote": true,
   "embeddedLanguageFormatting": "off"

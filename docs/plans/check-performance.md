@@ -142,7 +142,7 @@ pass except six tests in `test/cache-keys.test.ts` (five) and `test/item-cache.t
 "over every example"). Those six also fail on the base commit: the pinned salts and keys differ, and
 the "over every example" test fails after about 70 s. They were not caused by this phase.
 
-## Phase 2: snapshot the bundled libraries (complex)
+## Phase 2: snapshot the bundled libraries (complex) — done
 
 - Add a generator (`bun run bundled-members`) that runs `checkLibrary` for the six libraries and
   writes their bindings, imports and canonical elaborations with the item codec to a generated
@@ -157,6 +157,32 @@ the "over every example" test fails after about 70 s. They were not caused by th
   output: if encoding depends on process-global counters, renumber them in the generator.
 - Mark the file `linguist-generated` in `.gitattributes`, exclude it from formatting, and document
   the command in CLAUDE.md next to `laminar-parser`.
+
+Result: `bun run bundled-members` writes `src/frontend/bundled-snapshot.ts`
+(`src/bundled-library-check.ts` does the checking, and `src/bundled-libraries.ts` holds what it
+shares with the loader). `test/bundled-snapshot.test.ts` fails when the file is stale.
+
+- The checker numbers effect variables from a process-wide counter, so the generator renumbers
+  those of the schemes from 1, and the loader moves them to a range it reserves
+  (`reserveEffects`). Restored schemes, imports and definitions equal freshly checked ones apart
+  from the numbers of the effect variables.
+- A library's definitions are decoded together, when a program first includes the library. Schemes
+  and imports are decoded on the first call of `bundledMembers()`.
+- The snapshot is 4.97 MB (287 KB gzipped). Decoding takes about 9 ms for the schemes and 70 ms for
+  all definitions, against 1.04 s to check the libraries.
+- The playground carries the snapshot in the page and in each worker: each of those files grows by
+  about 5 MB (the page from 686 to 820 KB gzipped). `bun run web:build` fails on its precompile
+  budget both with and without this phase; `vite build web` succeeds.
+
+Benchmark (`bun run bench:check`, five runs each), with the base commit `3760f6b0` run in the same
+session from a `git archive` export:
+
+| App | Run | Base (`3760f6b0`) | Phase 2 |
+| --- | --- | --- | --- |
+| asteroids | cold | 4.82 s (min 4.76, max 4.90) | 3.86 s (min 3.81, max 3.97) |
+| asteroids | warm | 3.63 s (min 3.61, max 3.69) | 2.46 s (min 2.44, max 2.48) |
+| empty | cold | 1.94 s (min 1.92, max 1.95) | 1.13 s (min 1.11, max 1.13) |
+| empty | warm | 1.71 s (min 1.69, max 1.72) | 0.81 s (min 0.79, max 0.86) |
 
 ## Phase 3: smaller item encoding (complex)
 

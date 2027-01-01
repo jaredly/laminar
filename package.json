@@ -33,6 +33,7 @@
         "tree-sitter": "bun parser-generator/editor/tree-sitter/make.ts",
         "platforms:generate": "bun scripts/generate-platforms.ts",
         "android:prepare-sdl2": "bun scripts/prepare-android-sdl2.ts",
+        "bundled-members": "bun scripts/generate-bundled-members.ts",
         "web:platforms": "bun scripts/bundle-playground-platforms.ts && bun scripts/bundle-browser-platforms.ts && oxfmt web/bundled-platform-files.ts web/browser-platforms.generated.ts web/browser-platform-views.generated.tsx",
         "web": "vite web",
         "web:precompile": "bun scripts/precompile-examples.ts",

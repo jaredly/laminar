@@ -23,6 +23,15 @@ export type EffectEntry = {
 
 let counter = 0;
 export const freshEffect = (): number => ++counter;
+/**
+ * Sets `count` effect variables aside for schemes numbered elsewhere: `base + 1` to
+ * `base + count` are theirs, and `freshEffect` gives none of them again.
+ */
+export function reserveEffects(count: number): number {
+    const base = counter;
+    counter += count;
+    return base;
+}
 
 export type NodeId = string;
 export type BindingId = string;

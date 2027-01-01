@@ -138,7 +138,7 @@ const importedConstructors = new WeakMap<
 >();
 
 /** A published copy of `declared`, which is itself if it was published already. */
-function publish<T extends object>(declared: T): T {
+export function publish<T extends object>(declared: T): T {
     if (published.has(declared)) return declared;
     // Detached before freezing: the caller's object, and any source syntax in an alias, stay theirs.
     const copy = structuredClone(declared);
