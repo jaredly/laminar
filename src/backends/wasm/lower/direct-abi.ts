@@ -8,6 +8,7 @@ import { armPatterns, positions, type IRPattern } from '@/src/typed-ir/typed-ir.
 import { children, layout, scalarKind, scalarType, type WasmLowering } from './module.ts';
 import { resolveNative } from './natives.ts';
 import { endpoint } from './patterns.ts';
+import { changesType } from '../word-records.ts';
 import type { ValueType } from '../syntax.ts';
 
 /**
@@ -518,28 +519,13 @@ function scanCode(
     return { rootWrites, nestedWrites, unsupported };
 }
 
-/**
- * Whether the lens, or one of the parts of a tuple lens, may leave a value of another type behind.
- * A direct parameter is read and written at one layout, so such a lens is passed as its descriptor.
- * A lens layout has a `replacement` field only where its type changes.
- */
-const changesType = (low: WasmLowering, lensLayout: string): boolean =>
-    layout(low, lensLayout).fields.some(
-        (field) =>
-            field.name === 'replacement' ||
-            (field.name.startsWith('item') &&
-                'layout' in field &&
-                !!field.layout &&
-                changesType(low, field.layout)),
-    );
-
 /** Classifies the one private direct ABI of every concrete code in the program. */
 export function classifyDirectCodes(low: WasmLowering): Map<string, DirectCodePlan> {
     const forms = new Map<string, DirectParamForm[]>();
     const initial = (c: ConcreteCode): DirectParamForm[] =>
         c.parameters.map((p) => {
             if (p.lensPlace) {
-                if (changesType(low, p.layout))
+                if (changesType((id) => layout(low, id), p.layout))
                     return { kind: 'boxed', layout: p.layout, lens: true };
                 const valueLayout = endpoint(low, p.layout);
                 const scalar = scalarKind(low, valueLayout);
@@ -597,7 +583,7 @@ export function classifyDirectCodes(low: WasmLowering): Map<string, DirectCodePl
                 const root = rootKey('param', String(n));
                 const unsup = mergedUnsupported.has(root);
                 if (p.lensPlace) {
-                    if (changesType(low, p.layout))
+                    if (changesType((id) => layout(low, id), p.layout))
                         return { kind: 'boxed', layout: p.layout, lens: true };
                     const valueLayout = endpoint(low, p.layout);
                     const scalar = scalarKind(low, valueLayout);

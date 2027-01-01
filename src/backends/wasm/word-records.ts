@@ -1,29 +1,35 @@
 /**
  * The records whose fields must all be word references. Wasm stores a scalar field inline, which
- * only works where every reader and writer knows the record's layout. Two kinds of lens do not:
- *
- * - A tuple or constructor lens reads and writes its whole value as one word per part
- *   (`lens_get` and `lens_set`), whatever the part is.
- * - A lens that changes the type it holds writes a value of the new type through code that was
- *   compiled for the old one.
+ * only works where every reader and writer knows the record's layout. A lens that changes the type
+ * it holds does not: it writes a value of the new type through code that was compiled for the old.
  */
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { sumParts, type LayoutLookup } from '@/src/backend/lens-storage.ts';
 
+/**
+ * Whether the lens, or one of the parts of a tuple lens, may leave a value of another type behind.
+ * A lens layout has a `replacement` field only where its type changes.
+ */
+export const changesType = (lookup: LayoutLookup, lensLayout: string): boolean =>
+    lookup(lensLayout).fields.some(
+        (field) =>
+            field.name === 'replacement' ||
+            (field.name.startsWith('item') &&
+                'layout' in field &&
+                !!field.layout &&
+                changesType(lookup, field.layout)),
+    );
+
 export function wordRecordLayouts(program: ConcreteProgram, lookup: LayoutLookup): Set<string> {
     const records = new Set<string>();
     const seen = new Set<string>();
-    /** Marks the records of `id`, and with `deep`, all those that it holds. */
-    const mark = (id: string, deep: boolean): void => {
+    /** Marks the records of `id` and all those that it holds. */
+    const mark = (id: string): void => {
+        if (seen.has(id)) return;
+        seen.add(id);
         const l = lookup(id);
         if (l.kind === 'record') records.add(id);
-        const key = `${deep}:${id}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        // A union's payload records are part of the value itself.
-        if (l.kind !== 'union' && !deep) return;
-        for (const field of l.fields)
-            if ('layout' in field && field.layout) mark(field.layout, deep);
+        for (const field of l.fields) if ('layout' in field && field.layout) mark(field.layout);
     };
     /**
      * The layouts that a lens can give (`read`) or take (`replacement`). A tuple lens gives a
@@ -58,16 +64,11 @@ export function wordRecordLayouts(program: ConcreteProgram, lookup: LayoutLookup
         ];
     };
     for (const lens of program.layouts) {
-        if (lens.origin.kind !== 'lens') continue;
-        const composite = !lens.fields.some((field) => field.name === 'read');
-        const read = ends(lens.id, 'read');
-        const replacement = ends(lens.id, 'replacement');
-        const changes = String(read) !== String(replacement);
-        if (!changes && !composite) continue;
-        for (const id of [...read, ...replacement]) {
+        if (lens.origin.kind !== 'lens' || !changesType(lookup, lens.id)) continue;
+        for (const id of [...ends(lens.id, 'read'), ...ends(lens.id, 'replacement')]) {
             // Not made yet, so nothing is inside it but what the parts already give.
             if (id.startsWith('read:')) records.add(id);
-            else mark(id, changes);
+            else mark(id);
         }
     }
     return records;
