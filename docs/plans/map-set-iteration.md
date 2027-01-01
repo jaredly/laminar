@@ -192,10 +192,15 @@ depth, and a shared value cannot be the source of a `mut` loop). A move loop wri
 length back to its source. The samples that own memory are at the end of `tableLoopSamples`, for the
 targets that follow.
 
-### Phase 8: Go (simple)
+### Phase 8: Go (simple) — done
 
 - The same slot walk in `backends/go/lower/branches.ts`. A take zeroes the slot.
 - Tests: the samples on Go.
+
+As built: `tableWalk` mirrors the C walk over a slice (`len(slots)`), and `specialize.ts` now
+refuses only Wasm and TypeScript. A take declares each moved-out part, then `_ = part` marks it used,
+since the IR may drop a part it never reads and Go rejects an unused local. Slot fields are reached
+with `dot`, not by interpolating a name into `go`, which would rename them.
 
 ### Phase 9: TypeScript (simple)
 

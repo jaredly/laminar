@@ -328,8 +328,8 @@ export function specializeOptimizedProgram(
                 'invalid-specialization-root',
                 `Unknown entry or definition ${source}`,
             );
-        // Only what is reached is refused. Of what is lowered from here, only C walks slots.
-        if (unit && config.abi !== 'c11')
+        // Only what is reached is refused. Of what is lowered from here, only C and Go walk slots.
+        if (unit && config.abi !== 'c11' && config.abi !== 'go')
             refuseTableLoops([unit], { go: 'Go', wasm: 'Wasm', esnext: 'TypeScript' }[config.abi]);
         // An entry expression generic in a type nothing constrains (for example a
         // result of `[]`) holds no value of that type; instantiate it at unit, as
