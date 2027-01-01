@@ -202,13 +202,21 @@ refuses only Wasm and TypeScript. A take declares each moved-out part, then `_ =
 since the IR may drop a part it never reads and Go rejects an unused local. Slot fields are reached
 with `dot`, not by interpolating a name into `go`, which would rename them.
 
-### Phase 9: TypeScript (simple)
+### Phase 9: TypeScript (simple) — done
 
 - `backends/ts/lower/branches.ts` (`lowerLoop`): an index loop over the `OpenTable` slots, using the
   methods from phase 5, in ordinary and generator functions.
 - `linear`/`js` and Lean reject `Map` and `Set` already. A table loop reports the same diagnostic and
   does not reach their lowering.
 - Tests: the samples on `ts` and `ts-browser`, a loop with a wait in it, and the two rejections.
+
+As built: `tableWalk` in `backends/ts/lower/branches.ts` is the TypeScript form of `listWalk`. A pass
+skips empty slots, then binds the key and value. A lens loop gets `rt.tableSlot`, a lens that reads and
+writes the slot by its number (a key's write traps). A move loop calls `OpenTable.take`, which empties
+the slot and lowers the count, so a throw leaves a table that drops cleanly. `lowerTs` and `lowerLoop`
+no longer refuse; `refuseTableLoops` now runs only for Wasm. The `js` target on the CLI goes through
+the linear backend and is still refused (`lower-linear.ts`). `lowerTs` with `javascript` set, used by
+`compileTsJavaScript`, does walk the slots.
 
 ### Phase 10: Direct Wasm (complex)
 

@@ -1,5 +1,6 @@
 import { onePattern } from '@/src/typed-ir/expand-arms.ts';
 import {
+    type IRValue,
     type LoopEach,
     armPatterns,
     focusViewType,
@@ -59,9 +60,7 @@ export function returnScope(b: BlockState, i: Of<'scope'>, lowerBlock: LowerBloc
 export function lowerLoop(b: BlockState, i: Of<'loop'>, lowerBlock: LowerBlock): Outcome {
     const { f } = b;
     const { js, hot } = f.m;
-    // `lowerTs` has refused a walk over the slots of a table.
-    if (i.each?.kind === 'table') return fail('A loop over a table was not refused');
-    const next = i.each && listWalk(b, i.each);
+    const next = i.each && (i.each.kind === 'list' ? listWalk(b, i.each) : tableWalk(b, i.each));
     // The answer has a variable only where a pass has to choose one.
     const { instructions, result, diverges } = i.body;
     const answered = !diverges && !isTrue(instructions.at(-1), result);
@@ -108,6 +107,50 @@ function listWalk(b: BlockState, { list, element }: LoopEach & { kind: 'list' })
         start: `if (${rest}.tag !== 'cons') break;\nconst ${f.name(element.id)}${js ? '' : `: ${flow(t)}`} = ${item};\n`,
         advance: `${rest} = ${rest}.items[1];\n`,
     };
+}
+
+/**
+ * A pointer walk over the occupied slots of the table that `table` is a lens on. A pass skips the
+ * empty slots and gives what the slot holds: a lens into it, or, for a move loop, what is taken out.
+ * The table is found once, as the loop starts, and the loop's loan keeps it in place.
+ */
+function tableWalk(
+    b: BlockState,
+    { table, key, value, take }: LoopEach & { kind: 'table' },
+): { start: string; advance: string } {
+    const { f } = b;
+    const { flow, type, js, typeArgs, cast } = f.m;
+    const lens = f.plan.values.get(table)!;
+    if (lens.tag !== 'flow') return fail('A loop over what is no lens');
+    const slots = f.fresh(`${table}/slots`, 'slots');
+    const at = f.fresh(`${table}/at`, 'at');
+    const pos = f.fresh(`${table}/pos`, 'pos');
+    const whole = type(lens.read);
+    b.emit(
+        `const ${slots} = (${cast(`rt.target(${f.name(table)})`, whole)}).table;\nlet ${at} = 0;\n`,
+    );
+    const ann = (part: IRValue) => (js ? '' : `: ${flow(part.type)}`);
+    let start = `while (${at} < ${slots}.capacity && !${slots}.at(${at})) ${at}++;\n`;
+    start += `if (${at} >= ${slots}.capacity) break;\nconst ${pos} = ${at};\n`;
+    const parts: [IRValue | undefined, 'key' | 'value'][] = [
+        [key, 'key'],
+        [value, 'value'],
+    ];
+    if (take) {
+        // The slot is emptied and the length goes down, so a throw leaves a table that drops cleanly.
+        const taken = f.fresh(`${table}/taken`, 'taken');
+        start += `const ${taken} = ${slots}.take(${pos});\n`;
+        for (const [part, member] of parts)
+            if (part) start += `const ${f.name(part.id)}${ann(part)} = ${taken}.${member};\n`;
+    } else {
+        for (const [part, member] of parts) {
+            if (!part) continue;
+            if (part.type.tag !== 'flow') return fail('A table loop gives a lens that is no lens');
+            const { read, write } = part.type;
+            start += `const ${f.name(part.id)}${ann(part)} = rt.tableSlot${typeArgs([type(read), type(write)])}(${slots}, ${pos}, '${member}');\n`;
+        }
+    }
+    return { start, advance: `${at}++;\n` };
 }
 
 export function lowerTry(b: BlockState, i: Of<'try'>, lowerBlock: LowerBlock): Outcome {

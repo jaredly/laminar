@@ -451,10 +451,10 @@ impl Row { fn walkShared(r: Row, mut ~env, ~view, visit) { match r {
     expect(() => compileWasmSource(source)).not.toThrow();
 });
 
-test('refuses on compiled backends a generic function that is given a table', () => {
+test('refuses on direct Wasm a generic function that is given a table', () => {
     const source = `fn f(c) { for x in c { () } }\n{ f(Set.fromList([1])) }`;
     expect(() => compileWasmSource(source)).toThrow('does not yet compile a loop over a');
-    expect(() => compileTs(checkSource(source))).toThrow('does not yet compile a loop over a');
+    expect(() => compileTs(checkSource(source))).not.toThrow();
 });
 
 for (const sample of tableLoopSamples)
@@ -470,21 +470,19 @@ test('lowers a loop over a table to a `loop` that walks its slots', () => {
     expect(text).toMatch(/loop take key .* of/);
 });
 
-// Of the compiled targets C and Go walk the slots of a table (test/c/map-set.test.ts,
-// test/go/map-set.test.ts). Each of the others says that it does not, naming itself.
+// C, Go and TypeScript walk the slots of a table (test/c/map-set.test.ts, test/go/map-set.test.ts,
+// test/ts/map-set.test.ts). Direct Wasm says that it does not, and the linear and Lean ones below.
 const walk = `{ let mut m = Map.empty()
   let _ = Map.insert(~m, 1, 2)
   for mut ~v in ~m { v = dup(~v) + 1 }
   Map.size(~m) }`;
 const parameterWalk = 'fn f(s: Set(Int)) { for x in s { () } }';
 
-for (const [backend, compile] of [
-    ['Wasm', () => compileWasmSource(walk)],
-    ['TypeScript', () => compileTs(checkSource(walk))],
-] as const)
-    test(`the ${backend} backend refuses a loop over a table`, () => {
-        expect(compile).toThrow(`The ${backend} backend does not yet compile a loop over a`);
-    });
+test('the Wasm backend refuses a loop over a table', () => {
+    expect(() => compileWasmSource(walk)).toThrow(
+        'The Wasm backend does not yet compile a loop over a',
+    );
+});
 
 test('the linear and Lean backends refuse a loop over a table', () => {
     for (const compile of [

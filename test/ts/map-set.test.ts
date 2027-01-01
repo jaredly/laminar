@@ -1,10 +1,13 @@
 import { expect, test } from 'bun:test';
 import { buildTs } from '@/src/backends/ts/build.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
 import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
 import { resultProtocol } from '@/src/backends/ts/runtime.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { canonical } from '../backend/backends.ts';
+import { canonical, expectRun } from '../backend/backends.ts';
+import { tableLoopSamples } from '../backend/table-loop-samples.ts';
 
 const cases = {
     'table-operations': `try {
@@ -145,3 +148,56 @@ test('Map and Set emit a standalone type-checked TypeScript module', () => {
         build.cleanup();
     }
 }, 60_000);
+
+// Loops over the slots of a table, the samples that the other targets run too (phase 9).
+for (const sample of tableLoopSamples)
+    test(
+        `walks the slots on TypeScript: ${sample.name}`,
+        () => expectRun('ts', sample.source, sample),
+        180_000,
+    );
+
+for (const sample of tableLoopSamples)
+    test(`walks the slots in the browser JavaScript embedding: ${sample.name}`, () => {
+        const program = checkSource(checkedEntry(sample.source));
+        const actual = compileTsJavaScript(program, { debug: true }).program.main();
+        expect(canonical(resultProtocol(actual))).toEqual(canonical(executeTypedProgram(program)));
+    });
+
+test('a loop over a table waits in each pass, on TypeScript and the reference', async () => {
+    const source = `fn feed(out, n: Int) { for i in 0..n { chanSend(out, i)
+    sleep(1) } }
+{
+    let numbers = chanNew()
+    let task = ~async feed(numbers, 5)
+    let mut m = Map.fromList([(1, 10), (2, 20)])
+    let mut s = Set.fromList([5])
+    for _, mut ~v in ~m { v = dup(~v) + chanRecv(numbers) }
+    let mut total = 0
+    for k, v in dup(~m) { total = dup(~total) + v + chanRecv(numbers) }
+    for x in dup(~s) { total = dup(~total) + x + chanRecv(numbers) }
+    Task.await(~task)
+    total
+}`;
+    // The first loop adds what the sender sent, 0 and 1, to the values 10 and 20 in either order.
+    // The second adds the values, 31, and 2 and 3. The set adds 5 and 4.
+    const expected = 31 + 5 + 9;
+    await expectRun('reference', source, { expected });
+    await expectRun('ts', source, { expected });
+}, 60_000);
+
+test('TypeScript and its JavaScript embedding lower a loop over a table to a walk over its slots', () => {
+    const source = `{ let mut m = Map.empty()
+    let _ = Map.insert(~m, "a", "b")
+    for k, mut ~v in ~m { v = dup(~k) }
+    let mut n = 0
+    for mut v in m { n = dup(~n) + String.byteCount(v) }
+    n }`;
+    for (const code of [
+        lowerTs(checkSource(source), {}).code,
+        lowerTs(checkSource(source), { javascript: true }).code,
+    ]) {
+        expect(code).toContain('.take(');
+        expect(code).toContain('rt.tableSlot');
+    }
+});
