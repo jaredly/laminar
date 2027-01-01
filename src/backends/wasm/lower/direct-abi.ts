@@ -631,7 +631,9 @@ export function classifyDirectCodes(
                         valueLayout: p.layout,
                         lens: false,
                         mutable: mergedNested.has(root) || mergedRoot.has(root),
-                        bindDirect: !unsup,
+                        // A function that returns a lens drops what it was given after the
+                        // restore, in another function, which takes no direct token.
+                        bindDirect: !unsup && layout(low, c.body.layout).origin.kind !== 'lens',
                     };
                 return { kind: 'boxed', layout: p.layout, lens: false };
             });
