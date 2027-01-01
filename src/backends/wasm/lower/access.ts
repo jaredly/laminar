@@ -1,3 +1,4 @@
+import { listEach } from '@/src/backend/lowering-frame.ts';
 import {
     concreteBlocks,
     type ConcreteBlock,
@@ -558,7 +559,8 @@ function collectValueLayouts(code: ConcreteCode): Map<string, string> {
             };
             if (one.out?.layout) layouts.set(one.out.id, one.out.layout);
             if (i.op === 'try') layouts.set(i.caught.id, i.caught.layout);
-            if (i.op === 'loop' && i.each) layouts.set(i.each.element.id, i.each.element.layout);
+            const each = i.op === 'loop' ? listEach(i.each) : undefined;
+            if (each) layouts.set(each.element.id, each.element.layout);
             for (const nested of concreteBlocks(i)) walk(nested);
         }
     };
@@ -790,7 +792,8 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
                 else usePlace(i.from.place, { kind: 'give', deferred });
                 break;
             case 'loop':
-                if (i.each) useValue(i.each.list, { kind: 'other', role: 'each', deferred });
+                const each = listEach(i.each);
+                if (each) useValue(each.list, { kind: 'other', role: 'each', deferred });
                 walkBlock(i.body, deferred);
                 break;
             case 'scope':

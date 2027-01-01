@@ -328,12 +328,9 @@ export function specializeOptimizedProgram(
                 'invalid-specialization-root',
                 `Unknown entry or definition ${source}`,
             );
-        // Only what is reached is refused. No lowering from here on handles a walk over slots.
-        if (unit)
-            refuseTableLoops(
-                [unit],
-                { c11: 'C', go: 'Go', wasm: 'Wasm', esnext: 'TypeScript' }[config.abi],
-            );
+        // Only what is reached is refused. Of what is lowered from here, only C walks slots.
+        if (unit && config.abi !== 'c11')
+            refuseTableLoops([unit], { go: 'Go', wasm: 'Wasm', esnext: 'TypeScript' }[config.abi]);
         // An entry expression generic in a type nothing constrains (for example a
         // result of `[]`) holds no value of that type; instantiate it at unit, as
         // unsolved body variables are. Definition roots still need explicit arguments.

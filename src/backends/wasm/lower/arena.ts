@@ -1,3 +1,4 @@
+import { listEach } from '@/src/backend/lowering-frame.ts';
 import {
     concreteBlocks,
     type ConcreteBlock,
@@ -514,7 +515,8 @@ function collectValueLayouts(
                 'out' in i ? (i as { out?: { id: string; layout?: string } }).out : undefined;
             if (out?.layout) layouts.set(out.id, out.layout);
             if (i.op === 'try') layouts.set(i.caught.id, i.caught.layout);
-            if (i.op === 'loop' && i.each) layouts.set(i.each.element.id, i.each.element.layout);
+            const each = i.op === 'loop' ? listEach(i.each) : undefined;
+            if (each) layouts.set(each.element.id, each.element.layout);
             for (const nested of concreteBlocks(i)) walk(nested);
         }
     };
@@ -652,9 +654,10 @@ function analyzeInstruction(
             let known: number;
             do {
                 known = aliasCount(state);
-                if (i.each) {
-                    const list = i.each.list,
-                        element = i.each.element.id;
+                const each = listEach(i.each);
+                if (each) {
+                    const list = each.list,
+                        element = each.element.id;
                     state.pass?.plainLenses.add(element);
                     mergeValueTaint(state, element, taintOfValue(state, list));
                     mergeRoots(state, element, rootsOfValue(state, list));
@@ -969,7 +972,8 @@ const instructionUses = (i: ConcreteInstruction): UseSite[] => {
             for (const hold of i.holds ?? []) place(hold.place);
             break;
         case 'loop':
-            if (i.each) value(i.each.list);
+            const each = listEach(i.each);
+            if (each) value(each.list);
             break;
         case 'throw':
             value(i.value);
@@ -1051,7 +1055,7 @@ function collectSpanDefs(
                 if (place) defs.places.add(place);
             }
         } else if (i.op === 'aslens') defs.places.add(i.backing);
-        else if (i.op === 'loop' && i.each) defs.values.add(i.each.element.id);
+        else if (i.op === 'loop' && i.each) defs.values.add(listEach(i.each)!.element.id);
         for (const nested of concreteBlocks(i)) {
             defs.blocks.add(nested);
             visitBlock(nested);
@@ -1425,9 +1429,10 @@ export function arenaRegions(
  */
 export function passIsDiscarded(
     f: FunctionState,
-    { body: pass, each }: Extract<ConcreteInstruction, { op: 'loop' }>,
+    { body: pass, each: given }: Extract<ConcreteInstruction, { op: 'loop' }>,
 ): boolean {
     const { low } = f;
+    const each = listEach(given);
     if (pass.diverges || !scalarKindOf(low, pass.layout)) return false;
     const layouts = collectValueLayouts(pass, new Map(f.types));
     if (each) layouts.set(each.element.id, each.element.layout);

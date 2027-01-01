@@ -381,4 +381,191 @@ impl Bag {
 }`,
         expected: [1, { kind: 'variant', name: 'Some', items: [3] }],
     },
+    // What follows is for the targets that free memory by hand: every key and value owns some.
+    {
+        name: 'keys and values that own memory, read, written, copied and moved',
+        source: `fn measure(mut ~m: mut ~Map(String, Vector(String))) { let mut n = 0
+  for k, ~v in ~m { n = dup(~n) + String.byteCount(dup(~k)) * 100 + Vector.size(~v) }
+  n }
+{
+    let mut m = Map.empty()
+    for i in 0..20 { let _ = Map.insert(~m, "k\${i}", [:"v\${i}":])
+        () }
+    let mut copy = dup(~m)
+    for k, mut ~v in ~copy { v = [:dup(~v[0]), dup(~k):] }
+    for mut ~v in ~copy { v[0] = "w\${dup(~v[0])}" }
+    let before = measure(~m)
+    let after = measure(~copy)
+    let mut unread = 0
+    for _, _ in m { unread = dup(~unread) + 1 }
+    let mut kept = Map.empty()
+    for k, mut v in copy {
+        v = [:dup(~v[0]), dup(~v[1]), "end":]
+        let _ = Map.insert(~kept, dup(~k), v)
+        ()
+    }
+    let mut strings = 0
+    for mut v in kept { for s in v { strings = dup(~strings) + String.byteCount(s) } }
+    let mut names = Set.empty()
+    for i in 0..20 { let _ = Set.insert(~names, "n\${i}")
+        () }
+    for ~x in ~names { strings = dup(~strings) + String.byteCount(dup(~x)) }
+    for x in dup(~names) { strings = dup(~strings) + String.byteCount(x) }
+    for mut _ in dup(~names) { () }
+    for mut x in names { strings = dup(~strings) + String.byteCount(x) }
+    (before, after, unread, strings)
+}`,
+        expected: [5020, 5040, 20, 70 + 50 + 60 + 150],
+    },
+    {
+        name: 'a throw out of a move loop whose keys and values own memory',
+        source: `fn spend(mut k, n: Int) {
+    let mut m = Map.empty()
+    let mut s = Set.empty()
+    for i in 0..12 { let _ = Map.insert(~m, "\${dup(~k)}\${i}", [:"\${i}":])
+        let _ = Set.insert(~s, "\${i}")
+        () }
+    let mut seen = 0
+    let mut kept = []
+    let first = try { for key, mut v in m {
+            if dup(~seen) == n { throw Stop(key) } else { () }
+            kept = [v, ...kept]
+            seen = dup(~seen) + 1
+        }
+        "" } catch { Stop(at) -> at }
+    let second = try { for mut x in s {
+            if dup(~seen) == n + n { throw Stop(x) } else { () }
+            seen = dup(~seen) + 1
+        }
+        "" } catch { Stop(at) -> at }
+    let mut held = 0
+    for _ in kept { held = dup(~held) + 1 }
+    (dup(~seen), held, String.byteCount(first) > 0, String.byteCount(second) > 0)
+}
+{ (spend("a", 1), spend("b", 5), spend("c", 11), spend("d", 40)) }`,
+        expected: [
+            [2, 1, true, true],
+            [10, 5, true, true],
+            [22, 11, true, true],
+            [24, 12, false, false],
+        ],
+    },
+    {
+        name: 'values that are replaced with another case, and maps inside a map',
+        source: `{
+    let mut m = Map.empty()
+    for i in 0..10 { let _ = Map.insert(~m, i, Option.Some("s\${i}"))
+        () }
+    for k, mut ~v in ~m { if k / 2 * 2 == k { v = Option.None } else { v = Option.Some("odd") } }
+    let mut count = 0
+    for ~v in ~m { match dup(~v) { Option.Some(s) -> { count = dup(~count) + String.byteCount(s) }
+        Option.None -> { count = dup(~count) + 100 } } }
+    let mut outer = Map.empty()
+    for i in 0..4 { let mut inner = Map.empty()
+        let _ = Map.insert(~inner, "x", [:i:])
+        let _ = Map.insert(~outer, "o\${i}", inner)
+        () }
+    for mut ~inner in ~outer {
+        for mut ~v in ~inner { v = [:dup(~v[0]), 1:] }
+        let _ = Map.insert(~inner, "y", [:2:])
+        ()
+    }
+    let mut total = 0
+    for mut inner in outer { for k, mut v in inner { for x in v {
+        total = dup(~total) + x * String.byteCount(k) } } }
+    (count, total)
+}`,
+        expected: [515, 18],
+    },
+    {
+        name: 'maps that are a field or an element of a vector, and records as values',
+        source: `type Item = {name: String, tags: Vector(String), n: Int}
+{
+    let mut held = {maps: [:Map.empty(), Map.empty():], seen: Set.empty()}
+    for i in 0..10 {
+        let _ = Map.insert(~held.maps[1], i, Item.{name: "i\${i}", tags: [::], n: i})
+        let _ = Set.insert(~held.seen, "\${i}")
+        () }
+    for k, mut ~item in ~held.maps[1] {
+        item.tags = [:dup(~item.name):]
+        item.n = dup(~item.n) + k
+        item.name = "done"
+    }
+    let mut total = 0
+    for ~item in ~held.maps[1] {
+        total = dup(~total) + dup(~item.n) + String.byteCount(dup(~item.name))
+        for t in dup(~item.tags) { total = dup(~total) + String.byteCount(t) }
+    }
+    for mut ~v in ~held.maps[0] { () }
+    for x in dup(~held.seen) { total = dup(~total) + String.byteCount(x) }
+    for ~x in ~held.seen { total = dup(~total) + String.byteCount(dup(~x)) }
+    total
+}`,
+        expected: 90 + 40 + 20 + 10 + 10,
+    },
+    {
+        name: 'functions as values, moved out of a map and called',
+        source: `fn adder(n: Int) { let text = "\${n}"
+    fn (x: Int) { x + n + String.byteCount(text) } }
+{
+    let mut m = Map.empty()
+    for i in 0..8 { let _ = Map.insert(~m, i, adder(i))
+        () }
+    let mut total = 0
+    for mut f in dup(~m) { total = f(total) }
+    let stopped = try { for mut f in m { total = f(total)
+            throw Stop }
+        0 } catch { Stop -> 1 }
+    (total > 36, stopped)
+}`,
+        expected: [true, 1],
+    },
+    {
+        name: 'a move loop inside other loops, with a `try` and branches in its body',
+        source: `fn fresh(n: Int) { let mut m = Map.empty()
+    for i in 0..n { let _ = Map.insert(~m, "\${i}", [:i:])
+        () }
+    m }
+{
+    let mut total = 0
+    for round in 0..4 {
+        for mut v in fresh(round * 5) {
+            let n = dup(~v[0])
+            let caught = try { if n / 2 * 2 == n { throw Even([:dup(~v[0]), n:]) } else { () }
+                0 } catch { Even(w) -> Vector.size(~w) }
+            total = dup(~total) + caught + n
+        }
+    }
+    let mut kept = fresh(3)
+    for k, mut v in fresh(6) {
+        for j, mut w in fresh(2) {
+            let _ = Map.insert(~kept, "\${dup(~k)}.\${j}", [:dup(~v[0]), dup(~w[0]):])
+            ()
+        }
+    }
+    for ~v in ~kept { for x in dup(~v) { total = dup(~total) + x } }
+    (total, Map.size(~kept))
+}`,
+        expected: [231, 15],
+    },
+    {
+        name: 'a lens into a table through a function that gives one, and values of no size',
+        source: `fn inside(mut ~h) { ~h.table }
+{
+    let mut held = {table: Map.empty()}
+    let _ = Map.insert(~held.table, 1, [:"a":])
+    let _ = Map.insert(~held.table, 2, [:"b":])
+    for k, mut ~v in ~inside(~held) { v = [:dup(~v[0]), "\${k}":] }
+    let mut text = 0
+    for ~v in ~inside(~held) { for s in dup(~v) { text = dup(~text) + String.byteCount(s) } }
+    let mut units = Map.empty()
+    let _ = Map.insert(~units, "x", ())
+    let _ = Map.insert(~units, "yz", ())
+    for k, ~u in ~units { text = dup(~text) + String.byteCount(dup(~k)) }
+    for k, mut ~u in ~units { u = () }
+    for k, mut u in units { text = dup(~text) + String.byteCount(k) }
+    text
+}`,
+        expected: 10,
+    },
 ];

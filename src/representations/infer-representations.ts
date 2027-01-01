@@ -21,6 +21,8 @@ import {
     type ValueId,
     positions,
     focusViewType,
+    eachElements,
+    eachSource,
 } from '../typed-ir/typed-ir.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
@@ -756,19 +758,27 @@ export function inferRepresentations(
                     // An earlier pass may have put another function in a place.
                     s.knownPlaces.clear();
                     const pass = clone(s);
-                    // Specialization has refused a walk over the slots of a table.
-                    if (i.each?.kind === 'table') fail('A loop over a table was not refused');
-                    else if (i.each) {
-                        const { list, element } = i.each;
-                        shape(get(s, list));
-                        if (element.type.tag !== 'flow') return fail('A loop lends data');
-                        // Each element is lent where it is, as the native index does.
-                        const lent: ValueRepresentation = {
-                            kind: 'lens',
-                            shape: reps.thin(element.type.read, element.type.write),
-                        };
-                        pass.values.set(element.id, lent);
-                        record.values.push({ value: element.id, representation: lent });
+                    if (i.each) {
+                        shape(get(s, eachSource(i.each)));
+                        const take = i.each.kind === 'table' && i.each.take;
+                        for (const element of eachElements(i.each)) {
+                            let given: ValueRepresentation;
+                            // A move takes the values out, as a table holds them.
+                            if (take) {
+                                if (element.type.tag !== 'plain')
+                                    return fail('A move lends a lens');
+                                given = typeRep(element.type.value);
+                            } else {
+                                if (element.type.tag !== 'flow') return fail('A loop lends data');
+                                // Each element is lent where it is, as the native index does.
+                                given = {
+                                    kind: 'lens',
+                                    shape: reps.thin(element.type.read, element.type.write),
+                                };
+                            }
+                            pass.values.set(element.id, given);
+                            record.values.push({ value: element.id, representation: given });
+                        }
                     }
                     block(unit, i.body, pass, record, chain, escaping);
                     out = typeRep(i.out.type.value);

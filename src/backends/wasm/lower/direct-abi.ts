@@ -1,3 +1,4 @@
+import { listEach } from '@/src/backend/lowering-frame.ts';
 import {
     concreteBlocks,
     type ConcreteBlock,
@@ -111,7 +112,8 @@ function collectValueLayouts(code: ConcreteCode): Map<string, string> {
                 'out' in i ? (i as { out?: { id: string; layout?: string } }).out : undefined;
             if (out?.layout) layouts.set(out.id, out.layout);
             if (i.op === 'try') layouts.set(i.caught.id, i.caught.layout);
-            if (i.op === 'loop' && i.each) layouts.set(i.each.element.id, i.each.element.layout);
+            const each = i.op === 'loop' ? listEach(i.each) : undefined;
+            if (each) layouts.set(each.element.id, each.element.layout);
             for (const nested of concreteBlocks(i)) walk(nested);
         }
         if (!block.diverges) layouts.set(block.result, block.layout);
@@ -365,8 +367,9 @@ function scanCode(
                 break;
             }
             case 'loop': {
-                if (i.each) {
-                    const prov = valueProv.get(i.each.list);
+                const each = listEach(i.each);
+                if (each) {
+                    const prov = valueProv.get(each.list);
                     markUnsupportedProv(prov);
                 }
                 visitBlock(i.body);

@@ -1,3 +1,4 @@
+import { listEach } from '@/src/backend/lowering-frame.ts';
 import type {
     ConcreteBlock,
     ConcreteInstruction,
@@ -586,7 +587,8 @@ export function blockValueUses(block: ConcreteBlock, out = new Set<string>()): S
         }
         if (i.op === 'borrow' || i.op === 'trap') return;
         if (i.op === 'scope' || i.op === 'loop') {
-            if (i.op === 'loop' && i.each) out.add(i.each.list);
+            const each = i.op === 'loop' ? listEach(i.each) : undefined;
+            if (each) out.add(each.list);
             blockValueUses(i.body, out);
             return;
         }

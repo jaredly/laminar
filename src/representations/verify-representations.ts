@@ -1,6 +1,13 @@
 import { handleStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import { layoutSchemaKey, scatterVariants } from '../concrete-ir/layout-definitions.ts';
-import { mapSemantic, type Instance, type IRFunction, positions } from '../typed-ir/typed-ir.ts';
+import {
+    mapSemantic,
+    type Instance,
+    type IRFunction,
+    positions,
+    eachElements,
+    eachSource,
+} from '../typed-ir/typed-ir.ts';
 import { stableHash } from '../stable-hash.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
@@ -605,20 +612,22 @@ export function verifyRepresentations(
                     case 'loop': {
                         s.knownPlaces.clear();
                         const pass = clone(s);
-                        // Specialization has refused a walk over the slots of a table.
-                        if (i.each?.kind === 'table') fail('A loop over a table was not refused');
-                        else if (i.each) {
-                            const { list, element } = i.each;
-                            // `List` holds itself, so no lens on one is scattered.
-                            if (lens(get(s, list)).kind !== 'thin')
-                                fail('A loop must go over a list through one lens');
-                            const lent =
-                                annotations.get(element.id) ?? fail('Missing temporary annotation');
-                            usedValues.add(element.id);
-                            fit(lent.representation, element.type);
-                            if (lens(lent.representation).kind !== 'thin')
-                                fail('A loop must lend each element as one lens');
-                            pass.values.set(element.id, lent.representation);
+                        if (i.each) {
+                            // `List` holds itself and a table is not a union, so no lens on one
+                            // is scattered.
+                            if (lens(get(s, eachSource(i.each))).kind !== 'thin')
+                                fail('A loop must go over its source through one lens');
+                            const take = i.each.kind === 'table' && i.each.take;
+                            for (const element of eachElements(i.each)) {
+                                const given =
+                                    annotations.get(element.id) ??
+                                    fail('Missing temporary annotation');
+                                usedValues.add(element.id);
+                                fit(given.representation, element.type);
+                                if (!take && lens(given.representation).kind !== 'thin')
+                                    fail('A loop must lend each element as one lens');
+                                pass.values.set(element.id, given.representation);
+                            }
                         }
                         block(i.body, pass);
                         break;

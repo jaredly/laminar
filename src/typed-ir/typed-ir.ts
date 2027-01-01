@@ -91,6 +91,22 @@ export function operands(i: Instruction): readonly ValueId[] {
 export type LoopEach =
     | { kind: 'list'; list: ValueId; element: IRValue }
     | { kind: 'table'; table: ValueId; key?: IRValue; value?: IRValue; take: boolean };
+/** `each` with what a pass is given replaced, by `of`. */
+export const mapEach = <T>(
+    each: LoopEach,
+    of: (value: IRValue) => T,
+):
+    | { kind: 'list'; list: ValueId; element: T }
+    | { kind: 'table'; table: ValueId; key?: T; value?: T; take: boolean } =>
+    each.kind === 'list'
+        ? { kind: 'list', list: each.list, element: of(each.element) }
+        : {
+              kind: 'table',
+              table: each.table,
+              ...(each.key ? { key: of(each.key) } : {}),
+              ...(each.value ? { value: of(each.value) } : {}),
+              take: each.take,
+          };
 /** The lens on what a loop goes over. */
 export const eachSource = (each: LoopEach): ValueId =>
     each.kind === 'list' ? each.list : each.table;

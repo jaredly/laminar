@@ -1,6 +1,12 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Statement } from '@/src/backend/imperative/statements.ts';
-import type { ConcreteBlock, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
+import type {
+    ConcreteBlock,
+    ConcreteEach,
+    ConcreteElement,
+    ConcreteProgram,
+} from '@/src/concrete-ir/concrete-ir.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { IRFunction, IRUnit, SlotRef } from '@/src/typed-ir/typed-ir.ts';
 import { readOnlyLenses, type ReadOnlyLenses } from '@/src/typed-ir/read-only.ts';
@@ -57,6 +63,22 @@ export const movesArgument = (
 export const countStatements = (s: Statement[]): number =>
     s.reduce<number>((n, x) => n + (Array.isArray(x) ? countStatements(x) : 1), 0);
 
+/** What a pass of a concrete loop is given. */
+export const loopElements = (each: ConcreteEach): ConcreteElement[] =>
+    each.kind === 'list'
+        ? [each.element]
+        : [each.key, each.value].filter((part): part is ConcreteElement => !!part);
+
+/** `each` for a target that has refused, by now, a walk over the slots of a table. */
+export const listEach = (each: ConcreteEach | undefined) => {
+    if (each?.kind === 'table')
+        throw new BackendDiagnostic(
+            'unsupported-table-loop',
+            'A loop over a table was not refused',
+        );
+    return each;
+};
+
 /**
  * Record the layout and type of every value defined in `b` and in the blocks it holds.
  * `onOutput` sees each defined value as it is recorded, for a target that tracks more.
@@ -73,10 +95,11 @@ export const indexOutputs = (
             types.set(i.out.id, i.out.type);
         }
         if ('out' in i) onOutput?.(i.out);
-        if (i.op === 'loop' && i.each) {
-            layouts.set(i.each.element.id, i.each.element.layout);
-            types.set(i.each.element.id, i.each.element.type);
-        }
+        if (i.op === 'loop' && i.each)
+            loopElements(i.each).forEach((e) => {
+                layouts.set(e.id, e.layout);
+                types.set(e.id, e.type);
+            });
         if (i.op === 'scope' || i.op === 'loop') indexOutputs(i.body, layouts, types, onOutput);
         if (i.op === 'aslens') indexOutputs(i.cleanup, layouts, types, onOutput);
         if (i.op === 'case' || i.op === 'case-focus')

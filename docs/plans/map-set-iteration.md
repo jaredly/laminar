@@ -174,7 +174,7 @@ library: the TypeScript and linear backends read every definition, and would hav
 with a walker of a vector for the table loops that came with it. The samples for generic functions
 and walkers are in `tableLoopSamples`, so phases 7 to 10 run them.
 
-### Phase 7: Concrete IR and C (complex)
+### Phase 7: Concrete IR and C (complex) — done
 
 - Carry the table form of `each` through `specialize/`, `representations/` and `concrete-ir/`, with
   both verifiers, and `backend/imperative/lowering-frame.ts` (`indexOutputs`).
@@ -182,6 +182,15 @@ and walkers are in `tableLoopSamples`, so phases 7 to 10 run them.
   Read the slot array once, ahead of the loop. A take writes the length back to the table's place.
 - Tests: the samples with `--sanitize` and the leak counter, including throws from a move loop and
   linear values; a long walk at `-O0`.
+
+As built: the concrete IR's `each` is `ConcreteEach`, the typed form with a layout on each part, and
+`listEach` (`backend/lowering-frame.ts`) is how a target that has refused table loops reads it. Only
+the Go, Wasm and TypeScript specializations refuse now; phases 8 and 10 let Go and Wasm through by
+narrowing that check in `specialize.ts`. C has no copy-on-write for a borrowed table, as it has none
+for `insert` or a vector write: writable storage is the only holder of what it holds (`dup` copies in
+depth, and a shared value cannot be the source of a `mut` loop). A move loop writes the shorter
+length back to its source. The samples that own memory are at the end of `tableLoopSamples`, for the
+targets that follow.
 
 ### Phase 8: Go (simple)
 

@@ -1,7 +1,8 @@
+import { listEach } from '@/src/backend/lowering-frame.ts';
 import { alwaysAgain, loopStorage } from '@/src/backend/imperative/loop-storage.ts';
 import { forgetGone } from '@/src/backend/lens-joins.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
-import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
+import type { ConcreteBlock, ConcreteEach } from '@/src/concrete-ir/concrete-ir.ts';
 import { expression as code, type Cell, type Data, type Leaf } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
@@ -71,7 +72,8 @@ export function lowerLoop(
     const { go } = low.code;
     const entering = lensMaps.snapshot();
     const pass: Statement[] = [];
-    const next = i.each && listWalk(f, i.each, body);
+    const each = listEach(i.each);
+    const next = each && listWalk(f, each, body);
     const homes = new Map<string, Home>();
     const finish = loopStorage(storage, low.layouts.layout, (data, layout) => {
         const home = new Home(f, layout, data, body);
@@ -154,7 +156,7 @@ class Home {
  */
 function listWalk(
     f: FunctionState,
-    { list, element }: NonNullable<Of<'loop'>['each']>,
+    { list, element }: ConcreteEach & { kind: 'list' },
     body: Statement[],
 ): (pass: Statement[]) => Statement {
     const { low, locals, storage } = f;

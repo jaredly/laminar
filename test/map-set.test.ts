@@ -19,7 +19,6 @@ import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { bundledMembers } from '../src/bundled-members.ts';
 import { builtinInfoByName } from '../src/frontend/builtin-docs.ts';
 import { compileTs } from '../src/compiler.ts';
-import { detectTarget } from '../src/backend/host.ts';
 import { goTarget } from '../src/backend/target.ts';
 
 const run = (source: string) => executeTypedProgram(checkSource(source));
@@ -473,7 +472,8 @@ test('lowers a loop over a table to a `loop` that walks its slots', () => {
     expect(text).toMatch(/loop take key .* of/);
 });
 
-// No compiled target walks the slots of a table yet. Each says so, naming itself.
+// Of the compiled targets only C walks the slots of a table so far (test/c/map-set.test.ts).
+// Each of the others says that it does not, naming itself.
 const walk = `{ let mut m = Map.empty()
   let _ = Map.insert(~m, 1, 2)
   for mut ~v in ~m { v = dup(~v) + 1 }
@@ -481,7 +481,6 @@ const walk = `{ let mut m = Map.empty()
 const parameterWalk = 'fn f(s: Set(Int)) { for x in s { () } }';
 
 for (const [backend, compile] of [
-    ['C', () => compileSource(walk, { target: detectTarget('native') })],
     ['Go', () => compileSource(walk, { target: goTarget('go1.22') })],
     ['Wasm', () => compileWasmSource(walk)],
     ['TypeScript', () => compileTs(checkSource(walk))],

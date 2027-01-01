@@ -1,3 +1,4 @@
+import { listEach } from '@/src/backend/lowering-frame.ts';
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import type { Cleanup } from '@/src/typed-ir/typed-ir.ts';
 import {
@@ -237,17 +238,18 @@ export function lowerLoop(
     const { b, low } = f;
     const label = `for${b.fn.locals.length}`,
         end = `${label}end`;
+    const each = listEach(i.each);
     const cursor =
-        i.each && b.save(b.words([lensOf(value(f, i.each.list), 'list lens').pointer, i32(0)]));
+        each && b.save(b.words([lensOf(value(f, each.list), 'list lens').pointer, i32(0)]));
     const outside = f.places;
     const pass = b.into(() =>
         f.withArms([i.body], (body) => {
             // Each loop has its own mark, since one may be in a pass of another.
             const mark = passIsDiscarded(f, i) ? b.local() : undefined;
             if (mark !== undefined) b.emit(set(mark, global('heap')));
-            if (i.each) {
-                const { id, layout } = i.each.element;
-                const listLayout = endpoint(low, f.types.get(i.each.list)!);
+            if (each) {
+                const { id, layout } = each.element;
+                const listLayout = endpoint(low, f.types.get(each.list)!);
                 const pair = physicalFields(low, listPairLayout(low, listLayout));
                 const head = pair[0],
                     tail = pair[1];
@@ -277,7 +279,7 @@ export function lowerLoop(
         }),
     );
     const loop: I = { op: 'loop', immediate: label, args: [], then: pass };
-    b.emit(i.each ? { op: 'block', immediate: end, args: [], then: [loop] } : loop);
+    b.emit(each ? { op: 'block', immediate: end, args: [], then: [loop] } : loop);
     return unitValue();
 }
 

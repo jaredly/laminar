@@ -3,6 +3,10 @@ import { compileSource } from '../backend/checked-source.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 import { cTestTarget } from '../backend/test-target.ts';
 import { runC } from '../../src/backends/c/build.ts';
+import { printConcreteProgram } from '../../src/concrete-ir/print-concrete.ts';
+import { resourceMetrics } from '../backend/resource-metrics.ts';
+import { tableLoopSamples } from '../backend/table-loop-samples.ts';
+import { checkedEntry } from '../backend/checked-entry.ts';
 
 const source = `{
     let mut m = Map.empty()
@@ -38,6 +42,63 @@ native('grows, deletes and copies hash tables under C sanitizers', async () => {
         expected: [57, 57, { kind: 'variant', name: 'Some', items: [33] }, 57, 0],
     });
 });
+
+// `for` loops over the slots of a table. Each key and value of these that owns memory is to be
+// released once: the sanitizers see a release too many, and the counters one too few.
+for (const sample of tableLoopSamples)
+    native(
+        `walks the slots: ${sample.name}`,
+        async () => {
+            await expectRun('native', sample.source, sample);
+            const { metrics } = await resourceMetrics(checkedEntry(sample.source));
+            expect(metrics).toMatchObject({ liveBlocks: 0, liveBytes: 0 });
+        },
+        60000,
+    );
+
+test('lowers a loop over a table to a walk over its slots', () => {
+    const { code, concrete } = compileSource(
+        `{ let mut m = Map.empty()
+    let _ = Map.insert(~m, "a", "b")
+    for k, mut ~v in ~m { v = dup(~k) }
+    let mut n = 0
+    for mut v in m { n = dup(~n) + String.byteCount(v) }
+    n }`,
+        { target: cTestTarget('map-set-walk') },
+    );
+    const printed = printConcreteProgram(concrete());
+    expect(printed).toMatch(/loop key .+ value .+ of /);
+    expect(printed).toMatch(/loop take key .+ value .+ of /);
+    expect(code).toContain('.occupied = false;');
+});
+
+native(
+    'walks a table of many entries in every mode at -O0',
+    async () => {
+        const count = 100000;
+        const source = `fn build() { let mut m = Map.empty()
+    for i in 0..${count} { let _ = Map.insert(~m, i, "v")
+        () }
+    m }
+{
+    let mut m = build()
+    let mut n = 0
+    for k, v in dup(~m) { n = dup(~n) + String.byteCount(v) }
+    for ~v in ~m { n = dup(~n) + String.byteCount(dup(~v)) }
+    for mut ~v in ~m { v = "ww" }
+    for mut v in m { n = dup(~n) + String.byteCount(v) }
+    let mut seen = 0
+    let caught = try { for mut v in build() { seen = dup(~seen) + 1
+        if dup(~seen) == ${count - 10} { throw Stop } else { () } }
+        0 } catch { Stop -> 1 }
+    (n, caught, seen)
+}`;
+        const { code } = compileSource(source, { target: cTestTarget('map-set-long') });
+        const { results } = await runC(code, { compiler: 'clang' });
+        expect(results).toEqual([[4 * count, 1, count - 10]]);
+    },
+    60000,
+);
 
 const structured = `type Key = [Named({name: String, trail: List(Int)}), Missing]
 type linear Ticket = Int

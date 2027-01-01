@@ -2,6 +2,7 @@
  * What the shared passes make of a `loop` (docs/done/for-loops-plan.md, Phase 9). The reference
  * evaluator runs what each target will lower, and every verifier reads it.
  */
+import { listEach } from '@/src/backend/lowering-frame.ts';
 import { describe, expect, it } from 'bun:test';
 import { concreteBlocks, type ConcreteBlock } from '../src/concrete-ir/concrete-ir.ts';
 import { lowerConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
@@ -162,14 +163,14 @@ describe('the concrete IR', () => {
             program.code
                 .flatMap((code) => concreteInstructions(code.body))
                 .flatMap((i) => (i.op === 'loop' ? [i] : []))[0]!;
-        const { each } = found(concrete);
-        expect(concrete.layouts.find((l) => l.id === each!.element.layout)?.origin.kind).toBe(
+        const each = listEach(found(concrete).each)!;
+        expect(concrete.layouts.find((l) => l.id === each.element.layout)?.origin.kind).toBe(
             'lens',
         );
         expect(printConcreteProgram(concrete)).toMatch(/loop .+ in /);
 
         const relaid = structuredClone(concrete);
-        found(relaid).each!.element.layout = found(relaid).out.layout;
+        listEach(found(relaid).each)!.element.layout = found(relaid).out.layout;
         expect(() => verifyConcreteProgram(relaid)).toThrow('Loop contract changed');
         const pass = structuredClone(concrete);
         expect(found(pass).body.layout).not.toBe(found(pass).out.layout);
@@ -178,7 +179,7 @@ describe('the concrete IR', () => {
 
         const forged = structuredClone(analysis);
         for (const record of [...forged.entries, ...forged.variants])
-            record.values = record.values.filter((v) => v.value !== each!.element.id);
+            record.values = record.values.filter((v) => v.value !== each.element.id);
         expect(() => verifyRepresentations(specialized, forged)).toThrow(
             'Missing temporary annotation',
         );
