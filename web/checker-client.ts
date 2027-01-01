@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 // The page's side of the checker worker: one long-lived worker, spawned on first use and restarted
 // only when a request runs past the time limit or the worker fails. It also makes the port the
 // editor's language client talks to the worker's language server on. Free of the `Worker` global
@@ -168,6 +169,7 @@ export class CheckerClient {
         source: string;
         backend: Backend;
         path?: string;
+        overlay?: ProjectOverlay;
         pure?: boolean;
         example?: string;
     }): Promise<Inspection | undefined> {
@@ -186,6 +188,7 @@ export class CheckerClient {
     async check(request: {
         source: string;
         path?: string;
+        overlay?: ProjectOverlay;
         pure?: boolean;
         accepted: readonly ReplFragment[];
         args?: unknown;
@@ -195,6 +198,7 @@ export class CheckerClient {
             source: request.source,
             ...(request.pure ? { pure: true } : {}),
             ...(request.path !== undefined ? { path: request.path } : {}),
+            ...(request.overlay !== undefined ? { overlay: request.overlay } : {}),
             accepted: [...request.accepted],
             ...(request.args !== undefined ? { args: request.args } : {}),
         });

@@ -5,10 +5,11 @@ import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import '../web/bundled-platform-files.ts';
+import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
+import { generatedBrowserHosts } from '../web/browser-platforms.generated.ts';
 import {
     createExampleCatalog,
-    type ExamplePlatformManifest,
+    examplePlatformManifests,
     type PlaygroundExample,
 } from '../web/example-catalog.ts';
 import { prepareBundledPlatform, selectedBundledPlatform } from '../web/bundled-platforms.ts';
@@ -48,21 +49,15 @@ function benchmarkFiles(): Record<string, string> {
     );
 }
 
-function manifests(): Record<string, ExamplePlatformManifest> {
-    return Object.fromEntries(
-        [...new Glob('**/platform.json').scanSync(root)].map((path) => [
-            `../examples/${path}`,
-            JSON.parse(readFileSync(`${root}${path}`, 'utf8')),
-        ]),
-    );
-}
+const manifests = examplePlatformManifests(bundledPlaygroundFiles);
+const runnablePlatforms = new Set(generatedBrowserHosts.map(({ id }) => id));
 
 /**
  * The whole picker as the playground builds it (`web/examples.ts`): the starter examples, the
  * repository's examples and the benchmarks, by picker id.
  */
 export function pickerCatalog(): Record<string, PlaygroundExample> {
-    return createExampleCatalog(exampleFiles(), benchmarkFiles(), manifests());
+    return createExampleCatalog(exampleFiles(), benchmarkFiles(), manifests, runnablePlatforms);
 }
 
 /**
@@ -105,9 +100,9 @@ export function checkExample(source: string, path: string, file: string, itemCac
 
 /** The picker's repository examples (not the benchmarks), checked one at a time. */
 export function* checkedExamples(itemCache?: ItemCache): Generator<CheckedExample> {
-    const catalog = createExampleCatalog(exampleFiles(), {}, manifests());
+    const catalog = createExampleCatalog(exampleFiles(), {}, manifests, runnablePlatforms);
     for (const [id, example] of Object.entries(catalog)) {
-        if (example.group !== 'Examples') continue;
+        if (!id.startsWith('examples/')) continue;
         try {
             const file = `${root}${id.slice('examples/'.length)}`;
             yield { id, checked: checkExample(example.source, example.path, file, itemCache) };

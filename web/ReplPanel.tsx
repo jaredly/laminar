@@ -295,7 +295,9 @@ export function ReplPanel({
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
     const wasBusy = React.useRef(false);
-    const outOfSync = state.activeSource !== undefined && source !== state.activeSource;
+    const outOfSync =
+        state.activeSource !== undefined &&
+        (source !== state.activeSource || state.projectOutOfSync);
 
     React.useEffect(() => {
         const element = transcript.current;

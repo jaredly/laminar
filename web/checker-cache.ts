@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 // The checker worker's result cache: a short-circuit for identical re-requests, not the way edits
 // are made cheap (that is the item cache, `src/item-cache.ts`, which a check goes through).
 // Selecting an example inspects it (a deferred check) and the next Run prepares it (a strict
@@ -10,6 +11,7 @@ import type { CheckOptions } from '../src/check-options.ts';
 export type CachedCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
     pure?: boolean;
     path?: string;
+    overlay?: ProjectOverlay;
     args?: unknown;
     /** Whether a main-less document's expressions are split out as cells. */
     cells?: boolean;
@@ -69,6 +71,7 @@ function keyFor(
     defaultPlatform: boolean,
     mode: Mode,
 ): string | undefined {
+    if (options.overlay && Object.keys(options.overlay).length) return undefined;
     let args = 'undefined';
     if (options.args !== undefined) {
         try {

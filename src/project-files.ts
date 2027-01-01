@@ -5,7 +5,7 @@ import { tsTarget } from './backend/target.ts';
 import { assemblePromptRoot, promptSourceRegions, type PromptSource } from './default-platform.ts';
 import { moduleDirectory, normalizeModulePath } from './module-path.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
-import { MemoryModuleHost } from './modules.ts';
+import { MemoryModuleHost, type ModuleHost } from './modules.ts';
 import { parseSource, type Parse } from './parse.ts';
 import { headerItems } from './platform/link.ts';
 import {
@@ -17,11 +17,47 @@ import { preparePlatformProject, type PlatformCheckInput } from './platform/prep
 import type { LoadPackage } from './platform/packages.ts';
 import { contractCheckTarget } from './platform-target.ts';
 import type { CheckOptions } from './check-options.ts';
+import { CompileError } from './core/errors.ts';
+import { remapCompileError, withSourceOrigins } from './source-origin.ts';
 import type { SourceUnit } from './sources.ts';
 import type { CompileSession } from './cache-types.ts';
 
 /** A package's files by name relative to its directory: `platform.json`, `Console.lm`, … */
 export type PlatformFiles = Readonly<Record<string, string>>;
+
+export type ProjectOverlay = Readonly<Record<string, string>>;
+
+/** Compare the effective source edits of two project snapshots. */
+export function sameOverlay(left?: ProjectOverlay, right?: ProjectOverlay): boolean {
+    if (left === right) return true;
+    const edits = Object.entries(left ?? {});
+    return (
+        edits.length === Object.keys(right ?? {}).length &&
+        edits.every(([path, text]) => right?.[path] === text)
+    );
+}
+
+/**
+ * Whole-project reuse assumes fixed module text. The finer caches key their inputs by content,
+ * so an overlay can still reuse checked items and lowering across revisions.
+ */
+export function playgroundCheckSession(
+    session?: CompileSession,
+    overlay?: ProjectOverlay,
+): CompileSession | undefined {
+    if (!session?.projects || !overlay || Object.keys(overlay).length === 0) return session;
+    const { projects: _projects, ...mutableModules } = session;
+    return mutableModules;
+}
+
+/** A whole editable example at one revision. */
+export type PlaygroundProjectSnapshot = {
+    readonly example: string;
+    readonly entryPath: string;
+    readonly entrySource: string;
+    readonly pure: boolean;
+    readonly overlay: ProjectOverlay;
+};
 
 export const playgroundRoot = '/playground';
 export const playgroundMainPath = `${playgroundRoot}/main.lm`;
@@ -102,16 +138,34 @@ export function playgroundModuleHost(): MemoryModuleHost {
  * The package at a directory of the bundle, for the `uses` entries of a composite. It reads the same
  * registered files as `bundledPlatformProject`, so a composite needs no copy of what it uses.
  */
-const bundledLoadPackage: LoadPackage = (directory) => {
-    const unit = (name: string) => {
-        const path = `${directory}/${name}`;
-        const text = files.get(path);
-        return text === undefined ? undefined : { id: path, path, text };
+export function createPlaygroundFileReader(overlay?: ProjectOverlay) {
+    const edits = new Map(
+        Object.entries(overlay ?? {}).map(([path, text]) => [normalizeModulePath(path), text]),
+    );
+    const read = (path: string) => edits.get(path) ?? files.get(path);
+    const base = playgroundModuleHost();
+    const host: ModuleHost =
+        edits.size === 0
+            ? base
+            : {
+                  load(request) {
+                      const source = base.load(request);
+                      const text = edits.get(source.path);
+                      return text === undefined ? source : { ...source, text };
+                  },
+              };
+    const loadPackage: LoadPackage = (directory) => {
+        const unit = (name: string) => {
+            const path = `${directory}/${name}`;
+            const text = read(path);
+            return text === undefined ? undefined : { id: path, path, text };
+        };
+        const contract = unit('platform.lm');
+        const config = unit('platform.json');
+        return contract && config ? { contract, config } : undefined;
     };
-    const contract = unit('platform.lm');
-    const config = unit('platform.json');
-    return contract && config ? { contract, config } : undefined;
-};
+    return { read, host, loadPackage };
+}
 
 /** The bundled package a local header path names, relative to the authored document. */
 export function bundledPlatformName(
@@ -139,12 +193,12 @@ export function selectedBundledPlatform(
 }
 
 /** Compiler inputs for a discovered package, independent of any backend or browser host. */
-export function bundledPlatformProject(name: string) {
+export function bundledPlatformProject(name: string, reader = createPlaygroundFileReader()) {
     const packageRoot = platformRoots.get(name);
     if (packageRoot === undefined) throw new Error(`Unknown bundled platform: ${name}`);
     const source = (file: string): SourceUnit => {
         const path = normalizeModulePath(`${packageRoot}/${file}`);
-        const text = path.startsWith(`${packageRoot}/`) ? files.get(path) : undefined;
+        const text = path.startsWith(`${packageRoot}/`) ? reader.read(path) : undefined;
         if (text === undefined) throw new Error(`Missing bundled platform file: ${path}`);
         return { id: path, path, text };
     };
@@ -153,7 +207,7 @@ export function bundledPlatformProject(name: string) {
         source,
         config: source('platform.json'),
         contract: source('platform.lm'),
-        host: playgroundModuleHost(),
+        host: reader.host,
     };
 }
 
@@ -177,8 +231,9 @@ export function assembleBundledPrompt(
     name: string,
     prompt: PromptSource,
     parse?: Parse,
+    reader?: ReturnType<typeof createPlaygroundFileReader>,
 ) {
-    const { config } = bundledPlatformProject(name);
+    const { config } = bundledPlatformProject(name, reader);
     const configured = loadPlatformConfig(config);
     const header = headerItems(application, parse).find((h) => h.type === 'app-header')!;
     const linkImports = configured.linkImports
@@ -189,6 +244,7 @@ export function assembleBundledPrompt(
 
 export type BundledPlatformOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
     pure?: boolean;
+    overlay?: ProjectOverlay;
     /** Prompt source checked on top of the document, but not part of its runnable program. */
     prompt?: PromptSource;
     /**
@@ -219,7 +275,8 @@ export function bundledPlatformInput(
     name: string,
     options: BundledPlatformOptions = {},
 ) {
-    const { config, contract, host, source } = bundledPlatformProject(name);
+    const reader = createPlaygroundFileReader(options.overlay);
+    const { config, contract, host, source } = bundledPlatformProject(name, reader);
     const configured = loadPlatformConfig(config);
     // The reference evaluator and the compiled TypeScript run in-process; both use ts-node's
     // operation names, as the CLI's reference target does. A browser-only package gets its
@@ -243,6 +300,7 @@ export function bundledPlatformInput(
         name,
         options.prompt ?? {},
         options.session?.parse,
+        reader,
     );
     const text = assembled.text;
     const linkSource = entries?.length ? source(platformEntryFile) : undefined;
@@ -270,19 +328,22 @@ export function bundledPlatformInput(
             source: linkSource,
             sourceStart: 0,
         });
+    const sourceOrigins = { hostId: application.id, regions };
+    const report = options.onTypeErrors;
     const input = {
         root,
-        sourceOrigins: { hostId: application.id, regions },
+        sourceOrigins,
         contract,
         config,
         host,
         profile,
         pure: options.pure,
         typeErrors: options.typeErrors,
-        onTypeErrors: options.onTypeErrors,
-        session: options.session,
+        onTypeErrors:
+            report && ((error: CompileError) => report(withSourceOrigins(error, sourceOrigins))),
+        session: playgroundCheckSession(options.session, options.overlay),
         linkedModules: configured.linkImports,
-        loadPackage: bundledLoadPackage,
+        loadPackage: reader.loadPackage,
         // An implicit `main` folds only the authored document's expressions.
         linkStart: assembled.layout.bodyStart,
     } satisfies PlatformCheckInput;
@@ -304,5 +365,23 @@ export function prepareBundledPlatform(
     const { input, ...project } = bundledPlatformInput(application, name, options);
     const target =
         input.profile === 'ts-node' ? tsTarget(name) : contractCheckTarget(input.profile);
-    return { ...preparePlatformProject({ ...input, target }), ...project };
+    try {
+        return { ...preparePlatformProject({ ...input, target }), ...project };
+    } catch (error) {
+        if (error instanceof CompileError) throw withSourceOrigins(error, input.sourceOrigins);
+        throw error;
+    }
+}
+
+/** Surface the boundary's diagnostic marks in authored contract and link coordinates. */
+export function requireBundledBoundary(project: ReturnType<typeof prepareBundledPlatform>) {
+    const result = project.validate();
+    if (result.ok) return result.value;
+    throw remapCompileError(
+        CompileError.inSources(
+            project.spec.sources ?? project.checked.graph.sources,
+            result.diagnostics,
+        ),
+        project.sourceOrigins,
+    );
 }

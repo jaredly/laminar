@@ -1,6 +1,7 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 import React from 'react';
 import type { ReplCellEngine } from './repl-protocol.ts';
-import { ReplSession, type ReplWorkerLike } from './repl-session.ts';
+import { ReplSession, type ReplRunOptions, type ReplWorkerLike } from './repl-session.ts';
 import type { HotDriverWorker } from './hot-driver.ts';
 import { checkerPreparer } from './checker-client.ts';
 import { sharedChecker } from './shared-checker.ts';
@@ -72,17 +73,22 @@ export function useRepl(pure: boolean) {
         setDraft: edit,
         submit,
         stop: session.stop,
+        cancelRebuild: session.cancelRebuild,
         reset,
+        resetProject: () => {
+            session.resetProject();
+            recalling.current = undefined;
+        },
         recall,
-        runDocument: (source: string, options?: { engine?: ReplCellEngine; args?: unknown }) =>
+        runDocument: (source: string, options?: ReplRunOptions) =>
             session.runDocument(source, options),
         /** Record the selected backend's engine; `undefined` when it has no in-browser runner. */
         setEngine: session.setEngine,
         continueProposal: () => session.continueProposal(),
         cancelProposal: () => session.cancelProposal(),
         /** Feed every editor change; the session debounces and only prepares the newest. */
-        setEditorSource: (source: string, engine?: ReplCellEngine) =>
-            session.setEditorSource(source, engine),
+        setEditorSource: (source: string, engine?: ReplCellEngine, overlay?: ProjectOverlay) =>
+            session.setEditorSource(source, engine, overlay),
         noteEditorChange: () => session.noteEditorChange(),
         /** The authored virtual path of the selected example; omit for custom source. */
         setDocumentPath: (path: string | undefined) => session.setDocumentPath(path),

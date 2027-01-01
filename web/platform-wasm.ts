@@ -17,7 +17,9 @@ import { loadPlatformConfig } from '../src/platform/manifest.ts';
 import {
     bundledPlatformProject,
     playgroundMainPath,
+    type ProjectOverlay,
     prepareBundledPlatform,
+    requireBundledBoundary,
     selectedBundledPlatform,
 } from './bundled-platforms.ts';
 
@@ -61,7 +63,7 @@ export function hasPlatformWasmAdapter(source: string, path = playgroundMainPath
 function preparePlatformWasmBoundary(
     source: string,
     path: string,
-    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'>,
+    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & { overlay?: ProjectOverlay },
 ) {
     const bundled = selectedBundledPlatform(source, path);
     if (bundled === undefined)
@@ -87,14 +89,7 @@ function preparePlatformWasmBoundary(
             ...(project.adapter.assembly ?? {}),
         },
     };
-    const validated = project.validate();
-    if (!validated.ok)
-        throw new CompileError(
-            'build',
-            'boundary',
-            validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
-        );
-    return { project, boundary: validated.value };
+    return { project, boundary: requireBundledBoundary(project) };
 }
 
 /** The direct Wasm arena bound of a validated boundary, if its assembly declaration sets one. */
@@ -112,7 +107,7 @@ function wasmMaxMemoryPages(boundary: ValidatedBoundary): number | undefined {
  */
 export function emitPlatformWasm(
     source: string,
-    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
+    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & { overlay?: ProjectOverlay } & {
         /** The document's authored virtual path; defaults to `/playground/main.lm`. */
         path?: string;
     } = {},
@@ -144,7 +139,7 @@ export function emitPlatformWasm(
  */
 export function inspectPlatformWasm(
     source: string,
-    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
+    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & { overlay?: ProjectOverlay } & {
         /** The document's authored virtual path; defaults to `/playground/main.lm`. */
         path?: string;
     } = {},

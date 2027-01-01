@@ -337,6 +337,62 @@ describe('the browser language server', () => {
         expect(client.workspace.getFile(uri)!.version).toBeGreaterThan(version);
 
         client.workspace.closeFile(uri, view);
+
+        const entryPath = '/playground/platforms/tea-ui/apps/counter/main.lm';
+        const peerPath = '/playground/platforms/tea-ui/apps/counter/Model.lm';
+        const entryUri = virtualUri(entryPath);
+        const peerUri = virtualUri(peerPath);
+        const entrySource = readFileSync(
+            new URL('../examples/platforms/tea-ui/apps/counter/main.lm', import.meta.url),
+            'utf8',
+        );
+        const peerSource = readFileSync(
+            new URL('../examples/platforms/tea-ui/apps/counter/Model.lm', import.meta.url),
+            'utf8',
+        ).replace('count: Int', 'count: String');
+        language.setProject({
+            example: 'examples/platforms/tea-ui/apps/counter/main.lm',
+            entryPath,
+            entrySource,
+            pure: false,
+            overlay: { [peerPath]: peerSource },
+        });
+        const peerView = { ...view, focus() {} } as EditorView;
+        const entryState = EditorState.create({ doc: entrySource });
+        const entryPlugin = {
+            ...plugin,
+            syncedDoc: entryState.doc,
+            unsyncedChanges: ChangeSet.empty(entryState.doc.length),
+            fromPosition: (p: { line: number; character: number }) =>
+                entryState.doc.line(p.line + 1).from + p.character,
+        };
+        const entryView = {
+            ...view,
+            state: entryState,
+            plugin: (spec: unknown) => (spec === codeLensPlugin ? lensRows : entryPlugin),
+        } as EditorView;
+        language.extension({
+            path: entryPath,
+            show: () => viewer,
+            openEditable: (path) => (path === peerPath ? peerView : null),
+        });
+        const opened = report();
+        client.workspace.openFile(entryUri, 'laminar', entryView);
+        await opened;
+        const peerContent = () =>
+            client.request<object, DocumentContentResult>(documentContentMethod, { uri: peerUri });
+        expect((await peerContent())!.text).toBe(peerSource);
+        expect(await client.workspace.displayFile(peerUri)).toBe(peerView);
+
+        state.crash = true;
+        await checker.inspect({ source: entrySource, backend: 'reference' });
+        const reopenedProject = report();
+        await checker.inspect({ source: entrySource, backend: 'reference' });
+        await reopenedProject;
+        expect(state.spawned).toBe(3);
+        expect((await peerContent())!.text).toBe(peerSource);
+
+        client.workspace.closeFile(entryUri, entryView);
         expect(client.workspace.files).toEqual([]);
         disconnect();
     }, 60_000);

@@ -1,3 +1,4 @@
+import type { ProjectOverlay } from '../src/project-files.ts';
 // The playground's document checker: `src/document-checker.ts` with this build's compiler version
 // and the browser's platform hosts. It checks the files that `bundled-platform-files.ts` mounts.
 //
@@ -46,8 +47,9 @@ export function checkPlaygroundDocument(
     check: typeof checkPlaygroundSource = checkPlaygroundSource,
     args?: unknown,
     pure?: boolean,
+    overlay?: ProjectOverlay,
 ): ReturnType<typeof checker.checkDocument> {
-    return checker.checkDocument(source, path, check, args, pure);
+    return checker.checkDocument(source, path, check, args, pure, overlay);
 }
 
 export const playgroundPromptChecker = checker.promptChecker;
