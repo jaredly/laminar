@@ -1,4 +1,4 @@
-// Checked-types benchmark (docs/plans/shared-checked-types-plan.md, Phase 1): what a check spends on
+// Checked-types benchmark (docs/done/shared-checked-types-plan.md, Phase 1): what a check spends on
 // its elaborations after inference, and how many type objects they hold. Run with
 // `bun run bench:checked-types`, optionally followed by the number of timed runs (default 7).
 //

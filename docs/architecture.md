@@ -37,6 +37,21 @@ imports; and `host-check.ts` and `mirror.ts` check the host and write its declar
 package. In `cli/dev/`, since nothing under `src/` uses the network, `server.ts` serves the files and the
 socket, and `client.ts` runs in the page. See [browser pages](hot-reload.md#browser-pages-laminar-dev).
 
+## Shared types
+
+`ElaborationBuilder.finish` gives each solved type of a definition, and each position (`SemanticFlow`), one object,
+made through a `TypeTable` (`src/core/type-table.ts`) that lives for that one call. Lowering and the item codec
+keep the sharing. Two rules follow for every pass that reads an elaboration or a typed program:
+
+- **Nobody may change a type.** It would change everywhere the object is shared. A pass that needs another type
+  makes a new one, or writes to a copy of its own. A normal run does not check this, as freezing costs time;
+  under `LAMINAR_VERIFY_IR=1`, which the Bun tests set, `freezeChecked` freezes the data and such a write
+  throws. Use `freezeChecked` for compiler data, and do not freeze it in every run.
+- **Identity proves equality, not inequality.** If `a === b`, they are the same type. If not, they may still be
+  equal: equal types of two definitions are separate objects, as are those that a later pass builds, and two
+  arrows whose different effect variables came to hold the same effects. Compare with `structuralEqual` or
+  `typeKey`, and do not use a type object as a map key except to remember what was computed for that object.
+
 ## Backend lowering
 
 Each target's lowering lives in `src/backends/<target>/lower/`, one file per concern, with `lower.ts` in the target directory as its entry point. Lowering is top-level functions over a few named state objects, not methods on one context. Each target has a module object for the whole program (`WasmLowering`, `CLowering`, `GoLowering`, `TsModule`) and a `FunctionState` for what is known at one point of one function. TypeScript adds `BlockState` (`block.ts`) and a read-only `FunctionPlan` (`plan.ts`), which holds what can be decided before printing; the `FunctionState` holds what printing changes. Each instruction is one function, grouped by kind (`calls.ts`, `branches.ts`, and so on), and `instructions.ts` switches on the instruction's `op` and ends in `satisfies never`. Lowering a nested block is passed in as a `LowerBlock`, because instructions hold blocks, which keeps the import graph free of cycles. C and Go use the same file and object names (`names.ts`, `layouts.ts`, `code.ts`, `registry.ts`, `state.ts`), so the two can be compared file by file.

@@ -1,5 +1,5 @@
 // Hashes what the compiler makes of every `.lm` and `.fl` file in `examples/` and `test/`, to compare
-// two versions of it with a diff (docs/plans/shared-checked-types-plan.md, Phase 1):
+// two versions of it with a diff (docs/done/shared-checked-types-plan.md, Phase 1):
 //
 //   bun scripts/hash-checked-output.ts > before.txt
 //   bun scripts/hash-checked-output.ts > after.txt

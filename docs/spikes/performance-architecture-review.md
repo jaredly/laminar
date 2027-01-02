@@ -32,7 +32,7 @@ There are two main problems.
 
 **Do first:** items 1–6 below. They are small, and each is already prototyped. **Then** build
 last-use moves (item 7, now done), which has the largest effect on generated code. **Longer term**, intern types
-(item 11), which addresses the cause of most cloning, hashing and comparison cost.
+(item 11, now done for the checker, typed IR and item codec), which addresses the cause of most cloning, hashing and comparison cost.
 
 ## Recommendations in order
 
@@ -48,7 +48,7 @@ last-use moves (item 7, now done), which has the largest effect on generated cod
 | 8 | Verify each IR once in tests | test suite, CI | simple | counted |
 | 9 | Unbox scalars and direct field access in Wasm; finish TS phases 5–6 | Wasm, TS runtime | complex | benchmark |
 | 10 | Share one builtin environment between definition groups | cold checks | complex | profile |
-| 11 | Intern semantic types | whole compiler | complex | counted |
+| 11 | **Done for the checker, typed IR and item codec** ([plan](../done/shared-checked-types-plan.md)): intern semantic types | whole compiler | complex | counted |
 | 12 | Append to uniquely owned strings in place | C, Go | complex | scaling test |
 
 ## Items 1–6 as implemented
@@ -165,7 +165,7 @@ puts this at roughly 5–6% of checking, so it is a scaling risk more than today
 scheme when a name is first looked up. Variable numbering changes, so check cache keys and
 diagnostics carefully.
 
-### 11. Types are trees, not shared values (complex)
+### 11. Types are trees, not shared values (complex) — done for the checker, typed IR and item codec
 
 Semantic types are plain nested objects. They are copied by `structuredClone`, compared by building
 JSON strings, and hashed by serializing them again.
@@ -180,6 +180,23 @@ Intern types so equal types are the same frozen object, with a small id. Then eq
 This would shrink the cost behind items 1, 2, 4 and 8 and the 16.6 MB program. No prototype exists,
 so I have not estimated the gain. Do it one phase at a time: typed IR first, then the item codec, then
 specialization and concrete layouts. Unsolved inference variables must stay out of the table.
+
+**What was done** ([plan](../done/shared-checked-types-plan.md)): the checker gives each solved type of a definition
+one object, lowering keeps it, and the item codec writes an object once and restores it as one. This differs
+from the proposal above: the table lives for one definition, so `===` proves that two types are equal but not that
+they differ, `typeKey` is still computed, and types are frozen only under `LAMINAR_VERIFY_IR`.
+
+| | asteroids before | after | tea-ui `form` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Type objects in the lowered units | 51,430 | 7,214 | 124,647 | 14,216 |
+| Distinct types, counted per unit | 5,917 | 5,917 | 11,108 | 11,108 |
+| One uncached check, in process | 707 ms | 615 ms | 1,345 ms | 1,169 ms |
+| `laminar check`, empty cache | 1.86 s | 1.57 s | 2.85 s | 2.43 s |
+| `laminar check`, warm cache | 0.95 s | 0.83 s | 1.27 s | 1.07 s |
+
+Most of the uncached gain is from no longer freezing in a normal run. Still open: one table for the whole program,
+with `typeKey` as a field read, for specialization and concrete layouts. `check` does not justify it, so start
+from a profile of `build`.
 
 ## Generated code
 

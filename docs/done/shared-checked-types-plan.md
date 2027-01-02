@@ -1,6 +1,8 @@
 # Share equal types, and build the elaborated tree once
 
-Implements item 5 of the [type checker performance audit](../spikes/type-checker-performance-audit.md#5-share-equal-types-and-build-the-tree-once-complex).
+Status: done, all 7 phases. [Phase 7](#phase-7-measure-and-decide-what-is-next-simple--done) has the results.
+
+Implements item 5 of the [type checker performance audit](../spikes/type-checker-performance-audit.md#5-share-equal-types-and-build-the-tree-once-complex-implemented).
 It also covers the checker's part of item 11 of the
 [architecture review](../spikes/performance-architecture-review.md).
 
@@ -384,13 +386,106 @@ the machine of the Phase 1 baseline:
 - The definitions of an item are encoded one by one, so sharing is kept within each and within the header, and
   not between them.
 
-## Phase 7: measure and decide what is next (simple)
+## Phase 7: measure and decide what is next (simple) — done
 
 - Run `bench:checked-types`, `bench:check` and `bench:check-scaling` against the base, alternating the versions.
   Record the tables here, including anything that did not improve.
 - Update item 5 in the audit, and the checker part of item 11 in the architecture review, with the results.
 - Describe the two rules in [architecture.md](../architecture.md): types in an elaboration are shared, so
   nobody may change one (tests freeze them to enforce it), and identity proves equality but not inequality.
+
+Result: a check is 13% faster in process, and 6 to 16% faster from the command line. This compares the base
+(`5d016ccd`) with the end of Phase 6 (`e6c81545`), alternating, on the machine of the Phase 1 baseline with
+nothing else running.
+
+`bench:checked-types`, medians of 5 runs each:
+
+| | asteroids before | after | `form` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Whole check | 707 ms | 615 ms | 1,345 ms | 1,169 ms |
+| `ElaborationBuilder.finish` | 47 ms | 51 ms | 138 ms | 132 ms |
+| `lowerTypedUnit`, all definitions | 97 ms | 51 ms | 182 ms | 79 ms |
+| `canonicalElaboration`, all definitions (the checker no longer runs it) | 94 ms | 76 ms | 211 ms | 163 ms |
+| `freezeTree` on an unfrozen copy of the final units (a normal run no longer does it) | 60 ms | 33 ms | 135 ms | 62 ms |
+| Type objects in the elaborations | 41,753 | 4,652 | 137,435 | 11,509 |
+| Distinct types, counted per definition | 3,880 | 3,880 | 9,080 | 9,080 |
+| Position objects in the elaborations | 18,256 | 4,215 | 46,245 | 10,765 |
+| Distinct positions, counted per definition | 3,784 | 3,784 | 9,868 | 9,868 |
+| Type objects in the lowered units | 51,430 | 7,214 | 124,647 | 14,216 |
+| Distinct types, counted per lowered unit | 5,917 | 5,917 | 11,108 | 11,108 |
+
+The last two rows were counted with a script of their own, which is not kept.
+
+`laminar check` in a new process. The first four rows are `bench:check`, medians of 5 runs of it. The others
+are medians of 9 checks:
+
+| | Cache | before | after | |
+| --- | --- | ---: | ---: | ---: |
+| asteroids, `bench:check` | empty | 1.79 s | 1.63 s | −9% |
+| | warm | 0.95 s | 0.84 s | −12% |
+| empty, `bench:check` | empty | 0.63 s | 0.60 s | −5% |
+| | warm | 0.43 s | 0.43 s | 0% |
+| asteroids | `--no-cache` | 1.62 s | 1.52 s | −6% |
+| | empty | 1.86 s | 1.57 s | −16% |
+| | warm | 0.95 s | 0.83 s | −13% |
+| `form` | `--no-cache` | 2.48 s | 2.24 s | −10% |
+| | empty | 2.85 s | 2.43 s | −15% |
+| | warm | 1.27 s | 1.07 s | −16% |
+
+The cache that one check fills takes 5.9 MB on disk instead of 6.9 for asteroids, and 9.7 instead of 13.6 for
+`form`. Runs of one version differ by up to about 30% between the fastest and the slowest, so read a row's
+percentage as approximate.
+
+`bench:check-scaling`, in milliseconds per declaration at the largest size, medians of 5 runs:
+
+| Shape | Size | before | after |
+| --- | ---: | ---: | ---: |
+| one-line | 800 | 0.63 | 0.69 |
+| five-line | 800 | 1.49 | 1.43 |
+| two-case | 800 | 0.18 | 0.19 |
+| test | 200 | 2.35 | 2.42 |
+
+The output of the whole plan is that of the base: the `--canonical` hashes of all 627 files are equal. Compare two
+versions in the same directory. The names of specialized definitions contain a hash that depends on the path of the
+repository, so 7 files differ if the directories do.
+
+What did not improve, or got slower:
+
+- **Very small functions are slightly slower to check.** Twelve more alternating runs of the one-line shape gave
+  0.64 and 0.68 ms at 400 functions, and 0.62 and 0.66 ms at 800: about 0.04 ms, or 5 to 7%, for each function.
+  The ranges overlap, but the same runs put the step at Phase 4, and it stays. Numbering and sharing have a
+  cost for each definition that repeated types have to repay, and such a function has hardly any.
+- **The other shapes did not change** by more than the noise between runs. What this work removes grows with the
+  size and depth of types, which these files do not have.
+- **`finish` is no faster**: about 4 ms slower for asteroids and 6 ms faster for `form`. It now also does what
+  `canonicalElaboration` did, and sharing costs about what it saves.
+- **A warm check of the empty game did not change.** It is mostly startup.
+- **Most of the in-process gain is from Phase 3**, which stopped the freezing, and not from sharing. Sharing
+  gains mostly where a cache is written or read.
+
+What is next. This is from one CPU profile for each app, of 10 warmed-up checks without a cache, so the shares are
+approximate:
+
+| Share of a check | asteroids | `form` |
+| --- | ---: | ---: |
+| Parsing (overstated: the harness shares no parses) | 15% | 15% |
+| `finish` | 11% | 14% |
+| Lowering | 9% | 7% |
+| `ElaborationBuilder.prepare`, which copies and numbers the input syntax | 6% | 9% |
+| of which numbering the nodes | 4% | 6% |
+| Building the `Checker`, which imports schemes | 6% | 2% |
+| Effect reachability (`reaching`) | 1% | 3% |
+| `joinArms`, without checking the arms | 1% | 4% |
+
+1. **Number the input's nodes more cheaply**, in `prepare`. The copying that this plan left alone is about 1%;
+   the walk after it, which sorts the keys of every syntax node, is the larger part. It is small and local, so
+   do it first.
+2. **Import schemes on first use** (item 6 of the audit): up to 6%, and more as modules grow.
+3. **Record only changed places at branches** (item 3 of the audit) is worth little for these apps: 1 to 4%, and a
+   part of `finish` that was not measured. It is still the one for long functions with many branches, whose
+   cost grows faster than their size.
+
+No part that is left is large. A program-wide table of types is not justified by `check`; see below.
 
 ## Testing
 

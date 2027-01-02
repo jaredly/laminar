@@ -90,7 +90,7 @@ mostly specialization, at about 0.85s:
   are. `freezeChecked` the input, which does nothing without `verifyIR`, for a caller that deserialized it.
 - [x] Make the `freezeTree` calls in `src/specialize/`, `src/representations/` and
   `src/concrete-ir/` conditional on `verifyIR`, through one helper. Done in
-  [phase 3 of the shared types plan](shared-checked-types-plan.md#phase-3-freeze-only-under-verification-complex--done).
+  [phase 3 of the shared types plan](../done/shared-checked-types-plan.md#phase-3-freeze-only-under-verification-complex--done).
 - [ ] `src/optimized-ir/facts.ts` keeps facts only for bodies that the optimizer made. Check that no pass after
   specialization asks for them; if one does, it must not depend on whether verification is on.
 - [ ] Run the C, Go and direct Wasm tests that compile whole programs once with

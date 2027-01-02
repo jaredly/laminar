@@ -1,4 +1,4 @@
-// One object for each type of a definition (docs/plans/shared-checked-types-plan.md, Phase 5).
+// One object for each type of a definition (docs/done/shared-checked-types-plan.md, Phase 5).
 import { describe, expect, it } from 'bun:test';
 import { effectSealer, type SemanticFlow, type SemanticType } from '../src/core/semantic.ts';
 import { TypeTable } from '../src/core/type-table.ts';

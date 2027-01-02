@@ -1,6 +1,6 @@
 // What `ElaborationBuilder.finish` is compared with: an elaboration renumbered afterwards, by walking
 // all of it, so that it says only what its own definition does. The compiler did this itself before
-// `finish` gave every id its final number (docs/plans/shared-checked-types-plan.md, Phase 4).
+// `finish` gave every id its final number (docs/done/shared-checked-types-plan.md, Phase 4).
 //
 // It puts the global bindings in the order of their names, and numbers the bindings (`b`), places
 // (`p`), type variables (`t`) and rigid variables (`r`) in the order they are met here, which is not

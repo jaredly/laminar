@@ -1,7 +1,7 @@
 # Type checker performance audit
 
-Status: items 1 and 2 are implemented ([results](#items-1-and-2-as-implemented)). The rest are
-recommendations. Measurements elsewhere are from before that work, or from its prototypes.
+Status: items 1 and 2 ([results](#items-1-and-2-as-implemented)) and 5 ([results](#item-5-as-implemented)) are
+implemented. The rest are recommendations. Measurements elsewhere are from before that work, or from its prototypes.
 Date: 2027-01-01. Base: `main` at `e86cd94c`. Windows 10, 8 cores, Bun 1.5.0.
 
 This covers checking, inference, elaboration and the lowering that `check` runs. More caching was out of
@@ -145,9 +145,9 @@ All are done except where noted:
 - `unifyThrows` (`src/frontend/types.ts:1624`) prints both effect rows before it knows whether there is an
   error: 3,268 prints in one pass. Print on failure.
 - `prepare` uses `structuredClone` and then always freezes the copy. Use a plain tree copy, and freeze only
-  when IR verification is on, as `freezeChecked` already does elsewhere. Lowering also always freezes (about 5%
-  of a pass), but the evaluator and optimizer take a frozen program as safe to share, so that
-  has to change first (Phase 3 of the [plan for item 5](../plans/shared-checked-types-plan.md)).
+  when IR verification is on, as `freezeChecked` already does elsewhere. Lowering also always froze (about 5%
+  of a pass), because the evaluator and optimizer took a frozen program as safe to share. Phase 3 of the
+  [plan for item 5](../done/shared-checked-types-plan.md) changed that.
 - `watch` (`src/frontend/infer/effects.ts:181`) copies the state of every place for each lens argument. Copy
   only places with something pending or empty.
 - `captureUses` (`src/frontend/captures.ts:25`) copies the whole scope set for each binder. Keep one counted
@@ -176,7 +176,9 @@ recursion benchmark.
 `finishBounds` and `defaultNumbers` (`src/frontend/types.ts:518`, `:582`) scan the obligations repeatedly,
 about another 10% there. Index obligations by variable.
 
-### 5. Share equal types, and build the tree once (complex)
+### 5. Share equal types, and build the tree once (complex, implemented)
+
+This was the recommendation; [what was done](#item-5-as-implemented) differs in places.
 
 This is the deeper version of item 2 and the main way to make a single pass much faster. Today a type is a
 plain nested object that gets resolved, converted, cloned, frozen, lowered and serialized, often as a full
@@ -193,7 +195,7 @@ copy each time.
 Finishing, lowering, scheme imports and input cloning are about a third of a pass, which is the main pool this
 draws from. I have not measured how much of it this would recover.
 
-Plan: [Share equal types, and build the elaborated tree once](../plans/shared-checked-types-plan.md).
+Plan: [Share equal types, and build the elaborated tree once](../done/shared-checked-types-plan.md).
 
 ### 6. Import schemes when first used (complex)
 
@@ -235,13 +237,43 @@ platform module works the same way. `stream` went from 130 group checks to 76.
 **A check that fills an empty cache is slower than one without a cache**: 2.71 s against 2.17 s for asteroids.
 Before, the cache hid this by absorbing the repeated checks. It still pays off on the next run.
 
+## Item 5 as implemented
+
+Measured on Linux (4 cores), Bun 1.4.5, so compare only within this table. Medians, alternating the versions:
+
+| | asteroids before | after | tea-ui `form` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| One pass, in process, one adapter | 707 ms | 615 ms | 1,345 ms | 1,169 ms |
+| `laminar check`, `--no-cache` | 1.62 s | 1.52 s | 2.48 s | 2.24 s |
+| `laminar check`, empty cache | 1.86 s | 1.57 s | 2.85 s | 2.43 s |
+| `laminar check`, warm cache | 0.95 s | 0.83 s | 1.27 s | 1.07 s |
+| Type objects in the elaborations | 41,753 | 4,652 | 137,435 | 11,509 |
+| Distinct types, counted per definition | 3,880 | 3,880 | 9,080 | 9,080 |
+
+- **A pass is 13% faster**, not "much faster" as hoped above. Most of that is from no longer freezing in a normal
+  run; sharing by itself pays where a cache is written or read.
+- **Types are shared within a definition**, and identity proves only that two types are equal. Equality is not
+  `===`, which needs one table for the whole program.
+- **Solved types only.** No mark for unsolved variables was added, since it would save a few milliseconds at most.
+- **`finish` writes final ids and types**, and nothing rewrites the tree afterwards. It is still converted to
+  typed IR by lowering, which now takes about half as long.
+- **Checking very small functions got about 5 to 7% slower**, 0.04 ms each. `finish` itself is no faster.
+- **Not done:** scheme imports (item 6) and the copying and numbering of the input, both of which this item
+  counted in its "third of a pass".
+
+The [plan](../done/shared-checked-types-plan.md#phase-7-measure-and-decide-what-is-next-simple--done) has all the
+tables and a new profile.
+
 ## Suggested order for the rest
 
-Choose between items 3 and 5: item 5 helps every program, item 3 helps long functions with many branches.
-Leave item 4 until recursive groups get large.
+1. Number the input's nodes more cheaply in `ElaborationBuilder.prepare`: the walk that does it is 4 to 6% of a
+   pass, and it is small and local.
+2. Item 6, up to 6% of a pass, and more as modules grow.
+3. Item 3, for long functions with many branches. In the two apps joining arms is only 1 to 4% of a pass.
+4. Item 4, once recursive groups get large.
 
 About 0.3 s of an uncached check is startup, and most of the rest is one pass at unwarmed speed. Going well
-below that in the CLI means making the pass itself do less, with items 3 and 5.
+below that in the CLI means making the pass itself do less. No single item above would do that alone.
 
 ## How this was checked
 
