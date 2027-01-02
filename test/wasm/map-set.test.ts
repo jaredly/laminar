@@ -191,11 +191,7 @@ const runPoisoned = (source: string, expected: unknown) => {
 };
 
 for (const { name, source, expected } of tableLoopSamples)
-    test(
-        `Wasm walks the slots: ${name}`,
-        () => runPoisoned(source, expected),
-        120_000,
-    );
+    test(`Wasm walks the slots: ${name}`, () => runPoisoned(source, expected), 120_000);
 
 test('Wasm walks the slots through the walkers of a user type', () => {
     runPoisoned(
