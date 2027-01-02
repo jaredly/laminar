@@ -415,9 +415,22 @@ export function firstBy<T>(
     return first;
 }
 
+/** What `ElaborationBuilder.finish` makes, and what its ids were while the body was checked. */
+export type FinishedElaboration = {
+    elaboration: Elaboration;
+    /** The record of each binding, by the id that the builder gave it. */
+    bindings: ReadonlyMap<BindingId, BindingRecord>;
+    /** The solver's variable behind each variable of the body that is no parameter. */
+    variables: ReadonlyMap<TypeVariableId, number>;
+};
+
 /**
  * Mutable construction is internal; finish emits a detached, serializable DTO, which is frozen
  * under verification.
+ *
+ * The ids of bindings (`b0`) and places (`p0`) are the builder's own, numbered as the checker meets
+ * them, which counts more than the definition holds. They have no definition in them, so that one
+ * that `finish` writes without giving it its final number refers to nothing.
  */
 export class ElaborationBuilder {
     private ids = new WeakMap<object, NodeId>();
@@ -583,13 +596,13 @@ export class ElaborationBuilder {
         this.records.get(id)!.type = type;
     }
     place(): PlaceId {
-        return `${this.context.id}/p${this.nextPlace++}`;
+        return `p${this.nextPlace++}`;
     }
     borrow(): string {
         return `${this.context.id}/loan${this.nextBorrow++}`;
     }
     binding(record: Omit<(typeof this.bindings)[number], 'id'>): BindingId {
-        const id = `${this.context.id}/b${this.nextBinding++}`;
+        const id = `b${this.nextBinding++}`;
         this.bindings.push({ id, ...record });
         return id;
     }
@@ -598,6 +611,12 @@ export class ElaborationBuilder {
         const record = this.bindings.find((b) => b.id === id)!;
         (record.alternatives ??= []).push(this.node(node));
     }
+    /**
+     * The elaboration, which says only what its own definition does: a check of the same definition
+     * against another environment gives the same one if the names it uses mean the same. So global
+     * bindings are in the order of their names, and bindings (`b`), places (`p`), type variables
+     * (`t`) and rigid variables (`r`) have the numbers that `final` gives them.
+     */
     finish(
         source: Linear,
         declaration: Decl | undefined,
@@ -607,11 +626,42 @@ export class ElaborationBuilder {
         bodyVariables: Map<number, Ty>,
         /** For each member of the group used here, what its type parameters are given. */
         recursive: ReadonlyMap<DefinitionId, { parameter: TypeVariableId; type: Ty }[]>,
-    ): Elaboration {
-        const variable = (id: number) => {
-            const index = scheme.quantified.indexOf(id);
-            return index < 0 ? `${this.context.id}/t${id}` : `${this.context.id}/q${index}`;
+    ): FinishedElaboration {
+        const finals = new Map<string, string>();
+        const counts = new Map<string, number>();
+        /**
+         * The id in the elaboration of what the checker calls `id`: a letter for its kind, and a
+         * number that is how many others of that kind were written before it. Everything that
+         * writes one of these has to ask this.
+         */
+        const final = (id: string): string => {
+            let found = finals.get(id);
+            if (found === undefined) {
+                const series = id[0]!;
+                const index = counts.get(series) ?? 0;
+                counts.set(series, index + 1);
+                finals.set(id, (found = `${this.context.id}/${series}${index}`));
+            }
+            return found;
         };
+        const variables = new Map<TypeVariableId, number>();
+        const variable = (id: number): TypeVariableId => {
+            const index = scheme.quantified.indexOf(id);
+            if (index >= 0) return `${this.context.id}/q${index}`;
+            const found = final(`t${id}`);
+            variables.set(found, id);
+            return found;
+        };
+        const ordered = [
+            ...this.bindings
+                .filter((b) => b.kind === 'global')
+                .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+            ...this.bindings.filter((b) => b.kind !== 'global'),
+        ];
+        for (const b of ordered) {
+            final(b.id);
+            final(b.place);
+        }
         const rawType = (t: Ty): Ty => solver.prune(t);
         // The published type speaks of the scheme's variables; all else of the body's.
         const bodyEffects = effectSealer(),
@@ -637,7 +687,7 @@ export class ElaborationBuilder {
             ),
         );
         const bind = (i: MethodEvidence<Ty, number>): void => {
-            i.each?.forEach((id) => bound.set(id, `${this.context.id}/r${id}`));
+            i.each?.forEach((id) => bound.set(id, final(`r${id}`)));
             i.evidence?.forEach(bind);
         };
         for (const i of this.instantiations) i.evidence?.forEach(bind);
@@ -649,7 +699,7 @@ export class ElaborationBuilder {
                 case 'rigid':
                     return {
                         tag: 'variable',
-                        id: bound.get(t.id) ?? `${this.context.id}/r${t.id}`,
+                        id: bound.get(t.id) ?? final(`r${t.id}`),
                         rigid: !bound.has(t.id),
                     };
                 case 'con':
@@ -721,10 +771,21 @@ export class ElaborationBuilder {
                 effects.mark(made, f.effects);
             return made;
         };
-        const state = (s: RawState): PlaceState => ({ ...s, type: type(s.type) });
-        /** `found` with its records converted. A row that was filled in brought field types. */
-        const recorded = <P extends { records?: Ty[] }>({ records, ...found }: P) => ({
+        const state = (s: RawState): PlaceState => ({
+            ...s,
+            place: final(s.place),
+            type: type(s.type),
+        });
+        /**
+         * `found` with its place and records converted. A row that was filled in brought field
+         * types.
+         */
+        const recorded = <P extends { place: PlaceId; records?: Ty[] }>({
+            records,
+            ...found
+        }: P) => ({
             ...found,
+            place: final(found.place),
             ...(records && { records: records.map((r) => fieldsOnly(type(r))) }),
         });
         const quantified = scheme.quantified.map(variable);
@@ -771,6 +832,18 @@ export class ElaborationBuilder {
             ...(i.evidence ? { evidence: i.evidence.map(evidence) } : {}),
             ...(i.each ? { each: i.each.map((id) => bound.get(id)!) } : {}),
         });
+        // Converted in the order they were met, which is the order that effects are named in.
+        const records = new Map<BindingId, BindingRecord>(
+            this.bindings.map((b) => [
+                b.id,
+                {
+                    ...recorded(b),
+                    id: final(b.id),
+                    access: b.access(),
+                    initialType: type(b.initialType),
+                },
+            ]),
+        );
         const result: Elaboration = {
             schemaVersion: 1,
             id: this.context.id,
@@ -780,12 +853,8 @@ export class ElaborationBuilder {
             declaration: undefined,
             root: this.node(source),
             nodes: this.nodes.map((n) => ({ ...n, type: n.type ? flow(n.type) : undefined })),
-            bindings: this.bindings.map((b) => ({
-                ...recorded(b),
-                access: b.access(),
-                initialType: type(b.initialType),
-            })),
-            uses: this.uses,
+            bindings: ordered.map((b) => records.get(b.id)!),
+            uses: this.uses.map((u) => ({ ...u, binding: final(u.binding) })),
             ...(this.methodCalls.length ? { methodCalls: this.methodCalls } : {}),
             ...(this.loops.length
                 ? {
@@ -810,9 +879,11 @@ export class ElaborationBuilder {
                 ...recorded(loan),
                 ...(owners && { owners: owners.map(recorded) }),
             })),
-            ...(this.shared.size ? { shared: [...this.shared] } : {}),
+            ...(this.shared.size ? { shared: [...this.shared].map(final) } : {}),
             temporaryLenses: this.temporaryLenses.map((m) => ({
                 ...m,
+                temporary: final(m.temporary),
+                dependencies: m.dependencies.map(final),
                 staged: m.staged.map(state),
                 cleaned: m.cleaned.map(state),
             })),
@@ -825,7 +896,12 @@ export class ElaborationBuilder {
                     ? recursive.get(i.definition)!.map((a) => ({ ...a, type: convert(a.type) }))
                     : i.arguments.map((a) => ({ ...a, type: type(a.type) })),
             })),
-            captures: this.captures.map((c) => ({ ...c, type: type(c.type) })),
+            captures: this.captures.map((c) => ({
+                ...c,
+                from: final(c.from),
+                to: final(c.to),
+                type: type(c.type),
+            })),
             ...(this.throwsCoercions.length
                 ? {
                       throwsCoercions: this.throwsCoercions.map((c) => ({
@@ -853,7 +929,7 @@ export class ElaborationBuilder {
             lensMoves: this.lensMoves.map((m) => {
                 const made: Elaboration['lensMoves'][number] = {
                     node: m.node,
-                    binding: m.binding,
+                    binding: final(m.binding),
                     ...(m.write ? { write: type(m.write) } : {}),
                 };
                 if (m.effects !== undefined) effects.mark(made, m.effects);
@@ -866,6 +942,7 @@ export class ElaborationBuilder {
             })),
             branches: this.branches.map((b) => ({
                 ...b,
+                ...(b.held && { held: b.held.map((h) => ({ ...h, place: final(h.place) })) }),
                 input: b.input.map(state),
                 restored: b.restored?.map(state),
                 caught: b.caught?.map(state),
@@ -879,7 +956,11 @@ export class ElaborationBuilder {
             ...(this.supplies.size ? { supplies: [...this.supplies] } : {}),
             ...(this.moves.size ? { moves: [...this.moves] } : {}),
             ...(this.copies.size ? { copies: [...this.copies] } : {}),
-            scopes: this.scopes.map((s) => ({ ...s, exit: s.exit.map(state) })),
+            scopes: this.scopes.map((s) => ({
+                ...s,
+                bindings: s.bindings.map(final),
+                exit: s.exit.map(state),
+            })),
             functions: this.functions.map(({ type: made, ...f }) => {
                 const own = made && type(made);
                 const used = this.records.get(f.node)?.type;
@@ -887,6 +968,8 @@ export class ElaborationBuilder {
                     own && used?.tag === 'plain' && !structuralEqual(own, type(used.value));
                 return {
                     ...f,
+                    parameters: f.parameters.map((p) => p.map(final)),
+                    parameterPlaces: f.parameterPlaces.map((p) => p.map(final)),
                     entry: f.entry.map(state),
                     exit: f.exit.map(state),
                     ...(differs ? { type: own } : {}),
@@ -927,7 +1010,12 @@ export class ElaborationBuilder {
         // Keep the indexed source objects used by the legacy occurrence-type map.
         detached.source = source;
         detached.declaration = declaration;
-        return freezeChecked(detached);
+        freezeChecked(detached);
+        return {
+            elaboration: detached,
+            bindings: new Map(ordered.map((b, i) => [b.id, detached.bindings[i]!])),
+            variables,
+        };
     }
 }
 

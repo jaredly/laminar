@@ -3,8 +3,7 @@
 // the snapshot (`src/bundled-members.ts`), and uses `checkLibrary` only for the definitions of
 // structural shapes, which are generated on demand. Nothing here may import the snapshot, so that it can be
 // regenerated from an empty or stale one.
-import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
-import { canonicalElaboration } from './frontend/canonical-elaboration.ts';
+import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import type { IRScheme } from './core/ir-scheme.ts';
 import { decodeDeclarationIdentity, unitIdentity } from './frontend/identity.ts';
 import { encodeDefinition, encodeValue } from './cache/item-codec.ts';
@@ -75,10 +74,7 @@ export function checkLibrary(library: BundledLibrarySource): CheckedLibrary {
             throw new Error(`The bundled ${library.id} library did not define ${spelling}`);
     return {
         bindings,
-        // As a cached check gives them, so that a program is the same with and without a cache.
-        elaborations: analysis.elaborations.map((definition) =>
-            isElaboration(definition) ? canonicalElaboration(definition) : definition,
-        ),
+        elaborations: analysis.elaborations,
         imports: analysis.imports,
     };
 }

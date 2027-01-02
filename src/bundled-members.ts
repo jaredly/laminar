@@ -5,8 +5,7 @@
 // Bundled sources are not loaded through a module host. Each is checked under its stable identity
 // (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`, `laminar:vector`, `laminar:order`), its schemes become builtin
 // member bindings for every unit, and its lowered definitions join a program only when a unit refers to one of them.
-import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
-import { markCanonical } from './frontend/canonical-elaboration.ts';
+import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import type { IRScheme } from './core/ir-scheme.ts';
 import { publish, type CheckedInterface } from './frontend/check.ts';
 import { decodeDefinition, decodeValue } from './cache/item-codec.ts';
@@ -80,7 +79,7 @@ function restoreLibrary(library: BundledLibrarySource, base: number): BundledLib
             return (elaborations ??= stored.definitions.map((text) => {
                 const definition = decodeDefinition(text);
                 if (!definition) throw stale(library.id);
-                return isElaboration(definition) ? markCanonical(definition) : definition;
+                return definition;
             }));
         },
     };

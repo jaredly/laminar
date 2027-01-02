@@ -40,7 +40,6 @@ import { PoisonedUse } from './infer.ts';
 import type { StructuralCompare } from './infer/context.ts';
 import { checkingOrder, hiddenFrom, outerScope, prepareFile, type Unit } from './dependencies.ts';
 import { resolveType, type Names, type Scope, type Expansion } from './impls.ts';
-import { canonicalElaboration } from './canonical-elaboration.ts';
 import {
     isElaboration,
     type AnalysisDefinition,
@@ -943,14 +942,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
             else {
                 let delta: GroupDelta | undefined;
                 const leniencies = checker.leniencies;
-                const made = checkUnit(checker, unit, (changed) => (delta = changed));
-                // Checked for a cache, an elaboration says only what its definition does.
-                const results = cached
-                    ? made.map(([index, elaboration]): [number, Elaboration] => [
-                          index,
-                          canonicalElaboration(elaboration),
-                      ])
-                    : made;
+                const results = checkUnit(checker, unit, (changed) => (delta = changed));
                 for (const [index, elaboration] of results) checked.set(index, elaboration);
                 // Getting here means no diagnostic: a group that has one throws, or is recovered.
                 // Nor is one that only deferring accepts: strict mode reads the same key.
@@ -1124,10 +1116,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
                     result = salvage(error, () => checker.checkTest(item));
                     if (!result) throw error;
                 }
-                const { checked: test } = result;
-                const elaboration = cached
-                    ? canonicalElaboration(test.elaboration)
-                    : test.elaboration;
+                const { elaboration } = result.checked;
                 if (clean && reusable)
                     cached?.store(position, { kind: 'test' }, [[index, elaboration]]);
                 tests.push({
@@ -1158,11 +1147,6 @@ export function analyze(source: string, options: UnitCheckOptions) {
                 results = salvage(error, () => checkUnit(checker, unit));
                 if (!results) throw error;
             }
-            if (cached)
-                results = results.map(([at, elaboration]) => [
-                    at,
-                    canonicalElaboration(elaboration),
-                ]);
             for (const [at, elaboration] of results) checked.set(at, elaboration);
             if (clean && reusable && delta && checker.leniencies === leniencies)
                 cached?.store(position, delta, results);
@@ -1187,14 +1171,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
             'rejects' in test ? locate(source, test.rejects.loc).line : test.location.line;
         tests.sort((a, b) => line(a) - line(b));
     }
-    // Checked for a cache, every elaboration of the unit says only what its definition does,
-    // whether it was restored or not.
-    const settle = (definition: AnalysisDefinition): AnalysisDefinition =>
-        cached && isElaboration(definition) ? canonicalElaboration(definition) : definition;
-    const executable = inOrder().map(settle);
-    if (cached)
-        for (const test of tests)
-            if (!('rejects' in test)) test.elaborations = test.elaborations.map(settle);
+    const executable = inOrder();
     /**
      * The scheme of a parameter that is declared to be of the function type `signature`, as a
      * definition's own signature would write it: `fn f(value) { () }` with `f :: (signature) => ()`.

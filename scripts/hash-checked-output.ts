@@ -33,7 +33,7 @@ import { splitOptions } from '../src/check-options.ts';
 import { defaultPlatformSelection, usesDefaultPlatform } from '../src/default-platform.ts';
 import { CompileError } from '../src/compiler.ts';
 import { programSource } from '../src/frontend.ts';
-import { canonicalElaboration } from '../src/frontend/canonical-elaboration.ts';
+import { canonicalElaboration } from '../test/support/canonical-elaboration.ts';
 import { isElaboration, type AnalysisDefinition } from '../src/frontend/elaborated.ts';
 import { analyzeProgram, lowerCheckedProgram, type CheckedProgram } from '../src/module-check.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
@@ -129,10 +129,7 @@ const diagnosticsOf = (error: unknown): unknown[] =>
         : [{ thrown: error instanceof Error ? `${error.name}: ${error.message}` : String(error) }];
 
 function settle(definition: AnalysisDefinition): AnalysisDefinition {
-    if (!canonical || !isElaboration(definition)) return definition;
-    // A copy, since one that is marked as canonical already, as the bundled libraries' are, is
-    // otherwise returned with whatever numbers it has.
-    return canonicalElaboration({ ...definition });
+    return canonical && isElaboration(definition) ? canonicalElaboration(definition) : definition;
 }
 
 /**

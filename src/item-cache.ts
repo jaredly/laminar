@@ -13,7 +13,6 @@
 import type { Checker, GroupDelta } from './frontend/check.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import { freezeChecked, isElaboration } from './frontend/elaborated.ts';
-import { markCanonical } from './frontend/canonical-elaboration.ts';
 import {
     refId,
     itemKey,
@@ -183,11 +182,7 @@ export class ItemCache {
             const restored = encoded && decodeItem(encoded);
             if (!restored) return undefined;
             const { count: _count, definition: _one, definitions, ...rest } = restored;
-            // Only canonical elaborations are ever stored.
-            item = {
-                ...rest,
-                definitions: definitions().map((d) => (isElaboration(d) ? markCanonical(d) : d)),
-            };
+            item = { ...rest, definitions: definitions() };
         } catch (error) {
             // An entry that is not one is no entry.
             if (error instanceof ItemCodecError) return undefined;
@@ -540,9 +535,7 @@ export class UnitItems {
                           found.definitions,
                           rebase === 'same' ? (n) => n : rebase,
                           rename,
-                      ).map((d) =>
-                          isElaboration(d) ? markCanonical(freezeChecked(d)) : freezeChecked(d),
-                      ),
+                      ).map(freezeChecked),
                       delta: rebaseValue(
                           found.delta,
                           rebase === 'same' ? (n) => n : rebase,

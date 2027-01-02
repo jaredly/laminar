@@ -148,5 +148,5 @@ fn main() { label(N.(1)) }
     const evidence = main.instantiations.flatMap((i) => i.evidence ?? []);
     expect(evidence.map((e) => e.definition.endsWith('N.show'))).toEqual([true]);
     const listed = main.bindings.filter((b) => b.kind === 'global');
-    expect(listed.map((b) => b.definition!.replace(/.*%40/, ''))).toEqual(['main', 'label']);
+    expect(listed.map((b) => b.definition!.replace(/.*%40/, ''))).toEqual(['label', 'main']);
 });

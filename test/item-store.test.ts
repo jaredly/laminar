@@ -25,7 +25,7 @@ import {
     itemStoreStats,
 } from '../src/cache/item-store.ts';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
-import { canonical, difference, settled } from './cache-equivalence.ts';
+import { canonical, difference } from './cache-equivalence.ts';
 
 let directory: string;
 beforeAll(() => {
@@ -239,14 +239,14 @@ describe('ItemCache over a directory', () => {
         const uncached = check({});
         expect(
             difference(
-                canonical(lowerCheckedProgram(settled(restored))),
-                canonical(lowerCheckedProgram(settled(uncached))),
+                canonical(lowerCheckedProgram(restored)),
+                canonical(lowerCheckedProgram(uncached)),
             ),
         ).toBeUndefined();
         expect(
             difference(
-                canonical(lowerCheckedProgram(settled(made))),
-                canonical(lowerCheckedProgram(settled(uncached))),
+                canonical(lowerCheckedProgram(made)),
+                canonical(lowerCheckedProgram(uncached)),
             ),
         ).toBeUndefined();
     });

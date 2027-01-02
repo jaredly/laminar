@@ -322,6 +322,10 @@ export function verifyElaboration(e: Elaboration): void {
         if (e.bindings.find((b) => b.id === c.to)!.kind !== 'capture')
             fail('Capture destination is not an owned capture', c.node);
     });
+    e.lensMoves.forEach((m) => {
+        node(m.node);
+        binding(m.binding);
+    });
     e.transitions.forEach((t) => {
         if (t.kind === 'move' && shared.has(t.before.place))
             fail('A shared value is moved out of', t.node);
@@ -355,6 +359,9 @@ export function verifyElaboration(e: Elaboration): void {
         const kind = e.nodes.find((n) => n.id === b.node)!;
         if (kind.type?.tag === 'flow' && (!b.restored || b.arms.some((a) => !a.restored)))
             fail('Lens branch is missing restoration states', b.node);
+        b.held?.forEach((h) => {
+            if (!h.place.startsWith(`${e.id}/p`)) fail('Unscoped held place', b.node);
+        });
         b.input.forEach(state);
         b.output.forEach(state);
         b.restored?.forEach(state);

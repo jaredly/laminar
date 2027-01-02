@@ -1,38 +1,6 @@
 // What the cache equivalence tests (`item-cache.test.ts`, `unit-cache.test.ts`) compare checks,
-// lowered programs and optimized programs with.
-import { canonicalElaboration } from '../src/frontend/canonical-elaboration.ts';
-import { isElaboration, type AnalysisDefinition } from '../src/frontend/elaborated.ts';
-import type { analyzeProgram } from '../src/modules.ts';
-
-type Checked = ReturnType<typeof analyzeProgram>;
-
-/**
- * A check as a cached one gives it. A unit checked against a cache has elaborations that say
- * only what their definitions do, which the checker would not otherwise guarantee, so what an
- * uncached check made is brought to that form before it is compared.
- */
-export function settled(checked: Checked): Checked {
-    const settle = (definition: AnalysisDefinition): AnalysisDefinition =>
-        isElaboration(definition) ? canonicalElaboration(definition) : definition;
-    return {
-        ...checked,
-        elaborations: checked.elaborations.map(settle),
-        analyses: new Map(
-            [...checked.analyses].map(([unit, analysis]) => [
-                unit,
-                {
-                    ...analysis,
-                    executable: analysis.executable.map(settle),
-                    tests: analysis.tests.map((test) =>
-                        'rejects' in test
-                            ? test
-                            : { ...test, elaborations: test.elaborations.map(settle) },
-                    ),
-                },
-            ]),
-        ),
-    };
-}
+// lowered programs and optimized programs with. An elaboration says only what its own definition
+// does, whether or not there is a cache, so elaborations are compared as they are.
 
 /**
  * `value` with the numbers a checker's global counters made, which name the variables of a scheme

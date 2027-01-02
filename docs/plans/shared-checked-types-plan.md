@@ -206,7 +206,7 @@ runs each of Phase 2 and this, alternating, on the machine of the Phase 1 baseli
 - The code that `laminar emit` writes for the examples (C, Go, TypeScript, browser and linear) is the same
   as before in a normal run.
 
-## Phase 4: number ids once, in `finish` (complex)
+## Phase 4: number ids once, in `finish` (complex) — done
 
 Today the builder numbers bindings, places and variables as the checker meets them. When there is an item
 cache, `canonicalElaboration` then walks the finished elaboration twice, renumbering and copying all of it, so
@@ -237,6 +237,30 @@ Done when:
 
 **Main risk:** an id written without going through the function. It would still look valid. The `--canonical`
 comparison catches it if the id then refers to nothing or to something else, so run it over the whole corpus.
+
+Result: the `--canonical` hashes are unchanged for all 627 files. The plain ones changed, as expected, except
+those of the diagnostics. Without the cache, `finish` takes 5 to 10 ms longer. With one, the checker no longer
+does the 80 ms (asteroids) and 170 ms (`form`) that `canonicalElaboration` takes over the whole program.
+Medians of 2 runs each of Phase 3 and this, alternating, on the machine of the Phase 1 baseline:
+
+| | asteroids before | after | `form` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| `ElaborationBuilder.finish` | 43 ms | 50 ms | 135 ms | 142 ms |
+| Whole check | 606 ms | 625 ms | 1,141 ms | 1,140 ms |
+
+- `bench:check`, cold and then warm, for asteroids: 1.64 s and 0.83 s before, 1.59 s and 0.85 s after, which
+  is within the noise.
+- The builder's own ids are now `b0` and `p0`, without the definition's name. One that is written without
+  going through `final` is then not an id of any definition, which the verifier and the comparison see.
+  The verifier checks the places of `held` and the bindings of `lensMoves` too, which it did not.
+- `finish` also returns the solver's variable behind each `t` id. `Inferencer.droppable` read that number out
+  of the id, which this plan did not mention; it would have given a bound to the wrong parameter.
+- Bindings are converted in the order they were met and then listed by name, since effect ids are named in the
+  order that types are converted in.
+- `src/item-cache.ts` also marked what it restored as canonical. The mark is gone, and so is `settled` in
+  `test/cache-equivalence.ts`: a cached and an uncached check are compared as they are.
+- No file of the corpus has a branch with `held` places or a loop with `local` ones, so
+  `test/canonical-elaboration.test.ts` has a definition with each.
 
 ## Phase 5: share types in `finish` (complex)
 

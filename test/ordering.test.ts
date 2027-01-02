@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { backendAvailable, expectRun, normalize, type BackendName } from './backend/backends.ts';
-import { canonical, difference, settled } from './cache-equivalence.ts';
+import { canonical, difference } from './cache-equivalence.ts';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { CompileError } from '../src/core/errors.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
@@ -451,7 +451,7 @@ fn g() {
                 imports: program.imports,
                 elaborations: program.elaborations,
             });
-        const plain = view(settled(checked(main, files)));
+        const plain = view(checked(main, files));
         const cache = new ItemCache();
         for (let round = 0; round < 2; round++)
             expect(difference(view(checked(main, files, cache)), plain)).toBeUndefined();
@@ -563,7 +563,7 @@ fn f() {
             });
         const first = checked(main, files);
         expect(first.diagnostics).toEqual([]);
-        const plain = view(settled(first));
+        const plain = view(first);
         const cache = new ItemCache();
         for (let round = 0; round < 2; round++)
             expect(difference(view(checked(main, files, cache)), plain)).toBeUndefined();

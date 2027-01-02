@@ -19,7 +19,7 @@
 // Sharing within a definition brings the first count down to the second. The positions of function
 // types and nodes (`SemanticFlow`) are counted on their own.
 import { join, resolve } from 'node:path';
-import { canonicalElaboration } from '../src/frontend/canonical-elaboration.ts';
+import { canonicalElaboration } from '../test/support/canonical-elaboration.ts';
 import { ElaborationBuilder, isElaboration, type Elaboration } from '../src/frontend/elaborated.ts';
 import { checkProject, type CheckedPlatformProject } from '../src/platform-project.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
@@ -82,7 +82,7 @@ function check({ file, target }: (typeof apps)[number]): Check {
         const start = performance.now();
         const made = original.apply(this, args);
         finishMs += performance.now() - start;
-        elaborations.push(made);
+        elaborations.push(made.elaboration);
         return made;
     };
     try {
@@ -182,9 +182,8 @@ function measure(app: (typeof apps)[number]): string[] {
         },
     );
     const canonicalMs = time(
-        // A copy, since a canonical elaboration is otherwise remembered and returned as it is.
-        () => checked.elaborations.filter(isElaboration).map((e) => ({ ...e })),
-        (copies) => copies.forEach((e) => canonicalElaboration(e)),
+        () => checked.elaborations.filter(isElaboration),
+        (elaborations) => elaborations.forEach((e) => canonicalElaboration(e)),
     );
     const freezeMs = time(() => structuredClone(program.units), deepFreeze);
     const counts = countTypes(elaborations);

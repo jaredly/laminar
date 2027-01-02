@@ -3,7 +3,7 @@
 // can have changed.
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { checkedExamples } from '../scripts/checked-examples.ts';
-import { canonical, difference, settled } from './cache-equivalence.ts';
+import { canonical, difference } from './cache-equivalence.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
 import {
     sessionOf,
@@ -79,7 +79,7 @@ function both(
     const uncached = check(text, files, options);
     const cached = check(text, files, { ...options, session: sessionOf(cache) });
     expect(
-        difference(canonical(observe(cached.value)), canonical(observe(settled(uncached.value)))),
+        difference(canonical(observe(cached.value)), canonical(observe(uncached.value))),
     ).toBeUndefined();
     return { cached: cached.elaborations, uncached: uncached.elaborations };
 }
@@ -470,7 +470,7 @@ describe('over every example', () => {
             expect(Boolean(warm.checked)).toBe(Boolean(expected.checked));
             if (!expected.checked) continue;
             examples++;
-            const reference = canonical(observe(settled(expected.checked)));
+            const reference = canonical(observe(expected.checked));
             const first = difference(canonical(observe(cold.checked!)), reference);
             if (first)
                 throw new Error(`${expected.id}: the first cached check differs at ${first}`);

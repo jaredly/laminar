@@ -12,7 +12,7 @@ import { canonicalizeUnitCopyReads } from '../src/optimized-ir/copy-read.ts';
 import { canonicalizeUnitNativeCalls } from '../src/optimized-ir/native.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
 import { simplifyUnit } from '../src/optimized-ir/simplify.ts';
-import { canonical, difference, same, settled } from './cache-equivalence.ts';
+import { canonical, difference, same } from './cache-equivalence.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 
@@ -60,7 +60,7 @@ function expectSame(
 /** Check, lower and optimize `text` with no cache anywhere, as the cache is meant to be told apart. */
 function reference(text: string, files: Record<string, string> = {}) {
     const checked = analyzeProgram(root(text), { host: new MemoryModuleHost(files) });
-    return pipeline(settled(checked));
+    return pipeline(checked);
 }
 
 function cachedRun(text: string, cache: ItemCache, files: Record<string, string> = {}) {
@@ -322,7 +322,7 @@ describe('over every example', () => {
             expect(Boolean(cold.checked)).toBe(Boolean(expected.checked));
             if (!expected.checked) continue;
             examples++;
-            const wanted = pipeline(settled(expected.checked));
+            const wanted = pipeline(expected.checked);
             const wantedOutcome = outcome(wanted.program);
             for (const [label, run] of [
                 ['cold', cold],

@@ -2325,8 +2325,8 @@ export class Inferencer implements InferVisitContext {
                     for (const v of shared(member, member.scheme.quantified[index]!))
                         dropped.add(v);
                 else {
-                    const local = `${member.builder.context.id}/t`;
-                    if (id.startsWith(local)) dropped.add(Number(id.slice(local.length)));
+                    const local = member.localVariables.get(id);
+                    if (local !== undefined) dropped.add(local);
                 }
             }
         });
@@ -2359,6 +2359,8 @@ export class Inferencer implements InferVisitContext {
             return { body, cleanup };
         };
     }
+    /** The solver's variable behind each of the elaboration's that is no parameter. */
+    private localVariables: ReadonlyMap<string, number> = new Map();
     /** The finished scheme and the elaboration that goes with it. */
     private publish(): Inference {
         const ast = this.ast,
@@ -2383,7 +2385,7 @@ export class Inferencer implements InferVisitContext {
                 ];
             }),
         );
-        const elaboration = this.builder.finish(
+        const { elaboration, bindings, variables } = this.builder.finish(
             ast,
             this.declaration,
             this.solver,
@@ -2392,7 +2394,7 @@ export class Inferencer implements InferVisitContext {
             this.bodyVariables,
             uses,
         );
-        const bindingRecords = new Map(elaboration.bindings.map((b) => [b.id, b]));
+        this.localVariables = variables;
         return {
             elaboration,
             acceptsLinear: new Set(callsOnce),
@@ -2406,7 +2408,7 @@ export class Inferencer implements InferVisitContext {
             bindings: new Map(
                 [...this.ownership.bindings].map(([node, binding]) => [
                     node,
-                    bindingRecords.get(binding.id!)!,
+                    bindings.get(binding.id!)!,
                 ]),
             ),
         };
