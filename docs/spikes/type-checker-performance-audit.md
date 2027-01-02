@@ -146,7 +146,8 @@ All are done except where noted:
   error: 3,268 prints in one pass. Print on failure.
 - `prepare` uses `structuredClone` and then always freezes the copy. Use a plain tree copy, and freeze only
   when IR verification is on, as `freezeChecked` already does elsewhere. Lowering also always freezes (about 5%
-  of a pass), but that has to stay: the evaluator and optimizer take a frozen program as safe to share.
+  of a pass), but the evaluator and optimizer take a frozen program as safe to share, so that
+  has to change first (Phase 3 of the [plan for item 5](../plans/shared-checked-types-plan.md)).
 - `watch` (`src/frontend/infer/effects.ts:181`) copies the state of every place for each lens argument. Copy
   only places with something pending or empty.
 - `captureUses` (`src/frontend/captures.ts:25`) copies the whole scope set for each binder. Keep one counted

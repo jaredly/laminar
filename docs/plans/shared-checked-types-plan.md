@@ -32,7 +32,7 @@ runs, after warm-up.
 | The same, ignoring effects | 1,152 | 2,367 |
 
 The `lowerTypedUnit` row mostly excludes freezing types, because the runs after the first found them already
-frozen. A real check pays for that once.
+frozen. A real check pays for that once. The `freezeTree` row covers whole units, not only their types.
 
 What this says:
 
@@ -42,6 +42,8 @@ What this says:
   A check that fills a cache also pays for canonicalization and encoding. The audit's "about a third of a
   pass" also counts scheme imports and input cloning, which this plan leaves alone. Expect a useful
   improvement, not a second halving.
+- **Freezing is pure overhead in a normal run.** The row above is a rough guide to what Phase 3
+  removes from a check: some data is never frozen from scratch, and some is rewritten and frozen again.
 - **Lowering scans lists to find things by id.** `lowerTypedUnit` uses `e.nodes.find`, `e.uses.find` and
   `e.bindings.find` for each node. That is 20,138 searches over 875,921 elements for asteroids, and 51,885
   over 3,992,269 for `form`. The cost is quadratic in the size of a definition.
@@ -57,6 +59,11 @@ What this says:
   for the same object. This departs from the audit, which wanted `===` to be equality. That needs one
   program-wide table, and a type built anywhere outside it would silently compare as different. Dozens of
   files build type objects by hand.
+- **Freezing happens only under `LAMINAR_VERIFY_IR`.** It is an assertion that nobody writes to shared data, and
+  costs time in a normal run. Lowering and later stages still freeze in every run; Phase 3 stops that, and
+  nothing in this plan adds a freeze to a normal run. Bun tests set the variable, so they still catch a write
+  to a shared type. The audit says lowering's freeze has to stay because the evaluator and optimizer take a
+  frozen program as safe to share. That only means they need another way to know it.
 - **Effects stay on the types.** They more than double the distinct types, but the boundary, runtime
   services, editor and IR verifier read them there. Moving them to a side table would be a larger change
   with its own risks.
@@ -83,7 +90,7 @@ What this says:
 - Add `scripts/hash-checked-output.ts`: for every `.lm` and `.fl` file in `examples/` and `test/`, hash the
   elaborations, the lowered program and the diagnostics, and write one line per file, so that two versions can
   be compared with a diff. Files that fail to check are hashed by their diagnostics. Give it a `--canonical`
-  flag that applies `canonicalElaboration` first, which Phase 3 needs. Split the files among a few processes.
+  flag that applies `canonicalElaboration` first, which Phase 4 needs. Split the files among a few processes.
 - Record the baseline in this document.
 
 Done when two runs on the same source give the same hashes.
@@ -101,7 +108,42 @@ Done when two runs on the same source give the same hashes.
 
 Done when the output hashes are unchanged and the benchmark shows the change in lowering time.
 
-## Phase 3: number ids once, in `finish` (complex)
+## Phase 3: freeze only under verification (complex)
+
+- Replace `freezeTree` with `freezeChecked` (`src/frontend/elaborated.ts`) for compiler data everywhere in
+  `src/`: lowering, `method-evidence`, `held-sends`, specialization, representations, layouts, concrete IR,
+  constants, `unit-cache`, builtins, `check.ts`, targets, runtime services and the language service. Make
+  `freezeFresh` (`src/optimized-ir/walk.ts`) conditional in the same way. Then keep `freezeTree` private to
+  that one helper, so that an unconditional freeze cannot come back unnoticed.
+- Three places read `Object.isFrozen` in normal runs, and must stop relying on it first:
+  - `factsOf` (`src/optimized-ir/facts.ts`) keeps a program's facts only if its body is frozen. Otherwise it
+    computes them again on every call, which would be much slower. Have `optimizeTypedProgram` record the
+    bodies it makes in a `WeakSet`, and keep facts for those.
+  - `runTypedProgram` (`src/eval-typed.ts`) copies a program that is not frozen. The evaluator never writes to
+    a program, so drop that copy. Keep the one for `options.link`, which is there because `unitFingerprints`
+    is keyed by unit. Document that a caller must not change a program while it runs.
+  - `verifyOptimizedProgram` (`src/optimized-ir/verify.ts`) rejects a program that is not frozen. It is also
+    exported, so make that one check conditional on `verifyIR`.
+- Leave the `structuredClone` calls beside some of these freezes. They isolate a copy that is then changed or
+  kept, which is a separate question.
+- Correct the comments and docs that say units are always frozen: `lowerTypedProgram`, `emit-cache.ts`,
+  `unit-cache.ts`, `src/platform/prepare.ts` and [optimized-ir.md](../optimized-ir.md).
+- Include the evaluator's freeze of a constant's run-time value, which also only guards against a compiler bug.
+- Out of scope: freezes that generated programs do (constants, and debug builds), and a few shallow
+  `Object.freeze` calls on single small records.
+
+Nothing can start writing to this data unnoticed: today such a write throws in every run, and after this it
+still throws in tests.
+
+Done when:
+
+- the output hashes are unchanged, both with and without `LAMINAR_VERIFY_IR=1`;
+- a test run in a child process without the variable shows that a lowered program is not frozen, that
+  `factsOf` returns the same facts twice for an optimized program, and that evaluating a program leaves it
+  unchanged;
+- the benchmark shows the change in lowering and whole-check time.
+
+## Phase 4: number ids once, in `finish` (complex)
 
 Today the builder numbers bindings, places and variables as the checker meets them. When there is an item
 cache, `canonicalElaboration` then walks the finished elaboration twice, renumbering and copying all of it, so
@@ -133,7 +175,7 @@ Done when:
 **Main risk:** an id written without going through the function. It would still look valid. The `--canonical`
 comparison catches it if the id then refers to nothing or to something else, so run it over the whole corpus.
 
-## Phase 4: share types in `finish` (complex)
+## Phase 5: share types in `finish` (complex)
 
 - Add `src/core/type-table.ts`: a table that, given a tag and already shared parts, returns the one object for
   that type. Give each shared type a small number inside the table and build keys from the numbers of its
@@ -147,10 +189,10 @@ comparison catches it if the id then refers to nothing or to something else, so 
   change during `finish`, so this is safe, and it skips the walk as well as the allocation.
 - **Effects are filled in after the types are built** (`effectSealer.seal` assigns `owner.effects`). Key each
   arrow and lens on its effect variable, so that two positions share an object only if they have the same
-  variable, and seal before freezing. Use separate tables for the body and the published signature, since
+  variable. Under verification, seal before freezing. Use separate tables for the body and the published signature, since
   the same variable is named differently in each.
-- After sealing, freeze every type in the tables, in all runs. `freezeTree` stops at a frozen object, so
-  freezing a lowered unit then skips its types. Nothing else becomes frozen in normal runs.
+- Do not freeze the types here. `finish` already ends with `freezeChecked`, which covers them under
+  verification and does nothing in a normal run.
 - `unresolved` is collected by walking every node's type. Visit each shared type once, keeping the order in
   which variables are first met.
 
@@ -163,10 +205,12 @@ Done when the output hashes are unchanged (sharing is invisible in JSON), the ob
 1.5 times the distinct count, and tests pass with `LAMINAR_VERIFY_IR=1`, where a write to a shared type
 throws.
 
-**Main risk:** code that changes a type it was given. Tests already freeze elaborations and lowered units are
-always frozen, so this should be rare, but a normal run would now throw where it used to succeed.
+**Main risk:** code that changes a type it was given, which would now change it everywhere it is shared. A
+normal run would not notice. Tests freeze elaborations and lowered units, so they catch this wherever they
+reach; run `hash-checked-output.ts` over the corpus with `LAMINAR_VERIFY_IR=1` as well, and compare those hashes
+with a run without it.
 
-## Phase 5: keep sharing in the item codec (complex)
+## Phase 6: keep sharing in the item codec (complex)
 
 The codec writes an object again each time it is met, so a cache entry would expand every shared type, and
 decoding would give back separate copies.
@@ -179,7 +223,7 @@ decoding would give back separate copies.
   of types.
 - `rebaseValue` (`src/cache/item-layout.ts`) moves positions in restored items by copying what changed. Have
   it remember the result for each object, so that sharing survives.
-- Freeze decoded types as Phase 4 does, so that a restored definition lowers as cheaply as a fresh one.
+- Decoding keeps using `freezeChecked`, so a restored definition is frozen only under verification.
 - Bump `ITEM_CODEC_VERSION` and run `bun run bundled-members`.
 
 Done when:
@@ -190,19 +234,19 @@ Done when:
   recorded before and after;
 - `bun run bench:check` shows cold and warm runs no slower than before.
 
-If encoding gets slower by more than the smaller output saves, keep only what Phase 4 needs and say so here.
+If encoding gets slower by more than the smaller output saves, keep only what Phase 5 needs and say so here.
 
-## Phase 6: measure and decide what is next (simple)
+## Phase 7: measure and decide what is next (simple)
 
 - Run `bench:checked-types`, `bench:check` and `bench:check-scaling` against the base, alternating the versions.
   Record the tables here, including anything that did not improve.
 - Update item 5 in the audit, and the checker part of item 11 in the architecture review, with the results.
-- Describe the two rules in [architecture.md](../architecture.md): types in an elaboration are shared and
-  frozen, and identity proves equality but not inequality.
+- Describe the two rules in [architecture.md](../architecture.md): types in an elaboration are shared, so
+  nobody may change one (tests freeze them to enforce it), and identity proves equality but not inequality.
 
 ## Testing
 
-Run these for each phase from 2 to 5, in parallel where they do not depend on each other:
+Run these for each phase from 2 to 6, in parallel where they do not depend on each other:
 
 - `bun run typecheck` and `bun run format:check`;
 - `elaborated`, `canonical-elaboration`, `typed-ir`, `print-typed`, `mutual-recursion`, `item-codec`,
