@@ -21,7 +21,7 @@ import {
     unsupported,
     variantLayout,
 } from './module.ts';
-import { bindLowered, endpoint } from './patterns.ts';
+import { bindLowered, endpoint, makesTupleLenses, partsLens, tupleShape } from './patterns.ts';
 import {
     blockValueUses,
     clean,
@@ -297,7 +297,11 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         }
         case 'lens-tuple':
             f.lensTuples.set(i.out.id, i.items);
-            return valueFromPointer(f.low, i.out, lensTuple(f, i.items));
+            return valueFromPointer(
+                f.low,
+                i.out,
+                lensTuple(f, i.items, endpoint(f.low, i.out.layout)),
+            );
         case 'lens-construct':
             return valueFromPointer(f.low, i.out, lowerLensConstruct(f, i));
         case 'swap': {
@@ -411,11 +415,11 @@ function lowerMove(f: FunctionState, i: Of<'move'>): I {
     return result;
 }
 
-function lensTuple(f: FunctionState, items: string[]): I {
-    return f.b.lens(
-        1,
-        f.b.words(items.map((v) => pointerWord(f, value(f, v), 'lens tuple item'))),
-        items.length,
+function lensTuple(f: FunctionState, items: string[], layoutId: string): I {
+    return partsLens(
+        f,
+        items.map((v) => pointerWord(f, value(f, v), 'lens tuple item')),
+        layoutId,
     );
 }
 
@@ -423,7 +427,7 @@ function lowerLensConstruct(f: FunctionState, i: Of<'lens-construct'>): I {
     const payload =
         i.items.length === 1
             ? pointerWord(f, value(f, i.items[0]), 'constructor lens payload')
-            : lensTuple(f, i.items);
+            : lensTuple(f, i.items, variantLayout(f.low, endpoint(f.low, i.out.layout), i.name));
     return f.b.lens(3, payload, tag(f.low, i.name));
 }
 
@@ -450,11 +454,18 @@ function lowerSwap(f: FunctionState, i: Of<'swap'>): I {
     const replacement = value(f, i.value);
     const replacementLayout = f.types.get(i.value)!;
     const slot = f.lensSlots.get(i.lens);
+    // Between reading the old value and writing the new one.
+    const reshape = (): void => {
+        if (!makesTupleLenses(low) || layout(low, replacementLayout).kind !== 'record') return;
+        const shape = tupleShape(f, replacementLayout, true);
+        b.emit(drop(call('lens_reshape', lens.pointer, shape)));
+    };
     if (slot && slot.path.length) {
         const target = layoutAtSlot(f, slot);
         const composite = f.places.get(slot.place)?.composite;
         if (!composite && target && !sameLayout(low, target, replacementLayout)) {
             const result = b.save(call('lens_get', lens.pointer));
+            reshape();
             if (rebuildPlacePath(f, slot, replacement, replacementLayout) === undefined)
                 b.emit(
                     drop(call('lens_set', lens.pointer, pointerWord(f, replacement, 'swap value'))),
@@ -464,6 +475,7 @@ function lowerSwap(f: FunctionState, i: Of<'swap'>): I {
         }
     }
     const result = b.save(call('lens_get', lens.pointer));
+    reshape();
     b.emit(drop(call('lens_set', lens.pointer, pointerWord(f, value(f, i.value), 'swap value'))));
     if (!lens.noFinish) b.finish(lens.pointer);
     if (slot && !slot.path.length) rebuildPlacePath(f, slot, replacement, replacementLayout);

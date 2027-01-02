@@ -48,28 +48,38 @@ const partOf = (lens: I, n: I): I =>
     add(load(lens, lensDescriptor.fields.target), op('i32.mul', n, i32(4)));
 
 /**
- * Returns the field value at `address`: a word reference is loaded directly; an inline scalar
- * access (1 i32, 2 u8, 3 i64, 4 f64) is boxed into a fresh eight-byte scalar box.
+ * Puts the field value at `address` in `result`: a word reference is loaded directly; an inline
+ * scalar access (1 i32, 2 u8, 3 i64, 4 f64) is boxed into a fresh eight-byte scalar box.
  */
-function returnFieldValue(address: string, access: string, result: string): I[] {
+function boxFieldValue(address: string, access: string, result: string): I[] {
     return [
-        iff(op('i32.eqz', get(access)), [ret(load(get(address)))]),
-        set(result, call('allocate', i32(wasmScalarSize))),
-        iff(op('i32.eq', get(access), i32(1)), [
-            store(get(result), ins('i32.load', [get(address)])),
-        ]),
-        iff(op('i32.eq', get(access), i32(2)), [
-            store(get(result), ins('i32.load8_u', [get(address)])),
-        ]),
-        iff(op('i32.eq', get(access), i32(3)), [
-            ins('i64.store', [get(result), ins('i64.load', [get(address)])]),
-        ]),
-        iff(op('i32.eq', get(access), i32(4)), [
-            ins('f64.store', [get(result), ins('f64.load', [get(address)])]),
-        ]),
-        ret(get(result)),
+        iff(
+            op('i32.eqz', get(access)),
+            [set(result, load(get(address)))],
+            [
+                set(result, call('allocate', i32(wasmScalarSize))),
+                iff(op('i32.eq', get(access), i32(1)), [
+                    store(get(result), ins('i32.load', [get(address)])),
+                ]),
+                iff(op('i32.eq', get(access), i32(2)), [
+                    store(get(result), ins('i32.load8_u', [get(address)])),
+                ]),
+                iff(op('i32.eq', get(access), i32(3)), [
+                    ins('i64.store', [get(result), ins('i64.load', [get(address)])]),
+                ]),
+                iff(op('i32.eq', get(access), i32(4)), [
+                    ins('f64.store', [get(result), ins('f64.load', [get(address)])]),
+                ]),
+            ],
+        ),
     ];
 }
+
+/** Returns the field value at `address`: see `boxFieldValue`. */
+const returnFieldValue = (address: string, access: string, result: string): I[] => [
+    ...boxFieldValue(address, access, result),
+    ret(get(result)),
+];
 
 /** Stores the scalar or reference in box `source` into the field at `address`. */
 function storeFieldValue(address: string, source: string, access: string): I[] {
@@ -89,6 +99,23 @@ function storeFieldValue(address: string, source: string, access: string): I[] {
         ]),
     ];
 }
+
+/**
+ * A tuple lens (kind 1) has in its context the shape of the tuple it holds: zero, for a word per
+ * part, or the tuple's size and then two words for each part, the context word of a projection to
+ * it and the part's own shape, which only a write needs.
+ *
+ * Sets `access` and `addr` to where part `k` is in the tuple at `tuple`.
+ */
+const locatePart = (tuple: I): I[] => [
+    set('access', i32(0)),
+    set('addr', add(tuple, op('i32.mul', get('k'), i32(4)))),
+    iff(get('meta'), [
+        set('offset', load(add(get('meta'), op('i32.mul', get('k'), i32(8))), 4)),
+        set('access', op('i32.and', get('offset'), i32(7))),
+        set('addr', add(tuple, op('i32.shr_u', get('offset'), i32(3)))),
+    ]),
+];
 
 /**
  * For a projection (kind 2 or 6) of a tuple lens, `then` with the address of the part it names. Such
@@ -112,6 +139,70 @@ const projectsPart = (then: (part: I) => I[]): I =>
         },
         iff(op('i32.eq', load(get('target')), i32(1)), then(load(partOf(get('target'), get('n'))))),
     ]);
+
+/**
+ * `lens_reshape(lens, shape)`: a write is about to put a tuple of this shape through `lens`. A write
+ * may change the types in a tuple, and with them where its parts are, so each tuple lens that the
+ * write reaches takes the new shape.
+ */
+function lensReshape(): WasmFunction {
+    const fn = func('lens_reshape', 2);
+    fn.locals = ['kind', 'target', 'n', 'k', 'part'].map((name) => ({ name, type: 'i32' }));
+    const lens = get('p0'),
+        shape = get('p1'),
+        kind = get('kind'),
+        k = get('k');
+    fn.body = [
+        {
+            op: 'loop',
+            immediate: 'next',
+            args: [],
+            then: [
+                set('kind', load(lens, lensDescriptor.fields.kind)),
+                set('target', load(lens, lensDescriptor.fields.target)),
+                iff(op('i32.eq', kind, i32(transparentLensKind)), [
+                    set('p0', get('target')),
+                    ins('br', [], 'next'),
+                ]),
+                // A projection of a tuple lens is that part.
+                projectsPart((part) => [set('p0', part), ins('br', [], 'next')]),
+            ],
+        },
+        iff(op('i32.ne', kind, i32(1)), [ret(i32(0))]),
+        store(lens, shape, lensDescriptor.fields.context),
+        iff(op('i32.eqz', shape), [ret(i32(0))]),
+        set('n', load(lens, lensDescriptor.fields.index)),
+        {
+            op: 'block',
+            immediate: 'done',
+            args: [],
+            then: [
+                {
+                    op: 'loop',
+                    immediate: 'again',
+                    args: [],
+                    then: [
+                        ins('br_if', [op('i32.ge_u', k, get('n'))], 'done'),
+                        set('part', load(add(get('target'), op('i32.mul', k, i32(4))))),
+                        iff(load(add(shape, op('i32.mul', k, i32(8))), 8), [
+                            drop(
+                                call(
+                                    'lens_reshape',
+                                    get('part'),
+                                    load(add(shape, op('i32.mul', k, i32(8))), 8),
+                                ),
+                            ),
+                        ]),
+                        set('k', add(k, i32(1))),
+                        ins('br', [], 'again'),
+                    ],
+                },
+            ],
+        },
+        i32(0),
+    ];
+    return fn;
+}
 
 /**
  * `lens_place(lens)`: a lens on the same location that is a place in storage (kind 0), or is made of
@@ -174,7 +265,10 @@ const newLens = (local: string, kind: number, target: I, context: I = i32(0)): I
 function listStep(): WasmFunction {
     // p2 is the head field offset, p3 its field access code, p4 the tail field offset.
     const fn = func(listStepName, 5);
-    fn.locals = ['lens', 'cell', 'element'].map((name) => ({ name, type: 'i32' }));
+    fn.locals = ['lens', 'cell', 'element'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
     const at = get('p0'),
         cons = get('p1'),
         headOffset = get('p2'),
@@ -407,7 +501,11 @@ export function runtime(module: WasmModule): void {
         set('access', op('i32.and', get('meta'), i32(7))),
         iff(op('i32.eqz', get('kind')), returnFieldValue('target', 'access', 'result')),
         iff(op('i32.eq', get('kind'), i32(1)), [
-            set('result', call('allocate', op('i32.mul', get('n'), i32(4)))),
+            iff(
+                get('meta'),
+                [set('result', call('allocate', load(get('meta'))))],
+                [set('result', call('allocate', op('i32.mul', get('n'), i32(4))))],
+            ),
             {
                 op: 'block',
                 immediate: 'done',
@@ -419,13 +517,15 @@ export function runtime(module: WasmModule): void {
                         args: [],
                         then: [
                             ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
-                            store(
-                                add(get('result'), op('i32.mul', get('k'), i32(4))),
+                            set(
+                                'value',
                                 call(
                                     'lens_get',
                                     load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
                                 ),
                             ),
+                            ...locatePart(get('result')),
+                            ...storeFieldValue('addr', 'value', 'access'),
                             set('k', add(get('k'), i32(1))),
                             ins('br', [], 'again'),
                         ],
@@ -475,11 +575,13 @@ export function runtime(module: WasmModule): void {
                         args: [],
                         then: [
                             ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
+                            ...locatePart(get('p1')),
+                            ...boxFieldValue('addr', 'access', 'value'),
                             drop(
                                 call(
                                     'lens_set',
                                     load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
-                                    load(add(get('p1'), op('i32.mul', get('k'), i32(4)))),
+                                    get('value'),
                                 ),
                             ),
                             set('k', add(get('k'), i32(1))),
@@ -560,9 +662,12 @@ export function runtime(module: WasmModule): void {
         ]),
         i32(0),
     ];
-    module.functions.push(lensPlace(), listStep());
+    module.functions.push(lensPlace(), lensReshape(), listStep());
     const concat = func('string_concat', 2);
-    concat.locals = ['length', 'bytes', 'result'].map((name) => ({ name, type: 'i32' }));
+    concat.locals = ['length', 'bytes', 'result'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
     concat.body = [
         set('length', add(load(get('p0'), stringBox.length), load(get('p1'), stringBox.length))),
         set('bytes', call('allocate', get('length'))),
@@ -628,7 +733,10 @@ export function runtime(module: WasmModule): void {
     // The first index at or after `p4` where the `p3` bytes at `p2` occur in the `p1` bytes
     // at `p0`, or -1.
     const find = func('string_find', 5);
-    find.locals = ['i', 'j', 'limit', 'same', 'result'].map((name) => ({ name, type: 'i32' }));
+    find.locals = ['i', 'j', 'limit', 'same', 'result'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
     find.body = [
         iff(op('i32.lt_u', get('p1'), get('p3')), [ret(i32(-1))]),
         set('limit', op('i32.sub', get('p1'), get('p3'))),
@@ -732,7 +840,10 @@ export function runtime(module: WasmModule): void {
  */
 function scratchRuntime(module: WasmModule, maxBytes: number): WasmFunction[] {
     const relocate = func('relocate_scratch', 4, []);
-    relocate.locals = ['delta', 'oldEnd', 'ptr'].map((name) => ({ name, type: 'i32' }));
+    relocate.locals = ['delta', 'oldEnd', 'ptr'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
     relocate.body = [
         set('delta', op('i32.sub', get('p1'), get('p0'))),
         iff(get('p2'), [ins('memory.copy', [get('p1'), get('p0'), get('p2')])]),

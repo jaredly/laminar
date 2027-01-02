@@ -5,7 +5,14 @@ import {
     type ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { armPatterns, positions, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
-import { children, layout, scalarKind, scalarType, type WasmLowering } from './module.ts';
+import {
+    children,
+    compositeLensLayout,
+    layout,
+    scalarKind,
+    scalarType,
+    type WasmLowering,
+} from './module.ts';
 import { resolveNative } from './natives.ts';
 import { endpoint } from './patterns.ts';
 import type { ValueType } from '../syntax.ts';
@@ -461,6 +468,13 @@ function scanCode(
                     if (wrapper?.kind === 'invoke' && !('field' in i && i.field !== undefined)) {
                         const target = currentForms.get(wrapper.code);
                         if (!target) {
+                            unsupported.add(prov.root);
+                            return;
+                        }
+                        // A call with a composite lens is never made directly, so a token for
+                        // it could not be turned back into the lens that the call needs.
+                        const argLayout = valueLayouts.get(arg);
+                        if (argLayout && compositeLensLayout(low, argLayout)) {
                             unsupported.add(prov.root);
                             return;
                         }

@@ -10,16 +10,6 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
 import { typedProgram } from './backend/typed-program.ts';
 
-/**
- * Direct Wasm gets some of these programs wrong whatever erasure does: it drops a write through a
- * lens that a function passes on to a nested field, and through a lens of several fields.
- */
-const wrongOnWasm = new Set([
-    'a row-polymorphic function at two layouts',
-    'lens results and lens parameters',
-    'borrowed matches and loops',
-]);
-
 const samples: { name: string; source: string; expected: unknown }[] = [
     {
         name: 'a place whose record changes shape',
@@ -156,8 +146,7 @@ describe('record field positions', () => {
             name,
             async () => {
                 for (const backend of selectedBackends())
-                    if (backend !== 'wasm' || !wrongOnWasm.has(name))
-                        await expectRun(backend, source, { expected });
+                    await expectRun(backend, source, { expected });
             },
             180_000,
         );

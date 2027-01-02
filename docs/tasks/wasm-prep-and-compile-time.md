@@ -37,3 +37,6 @@ parts. IR verification is to be off unless `LAMINAR_VERIFY_IR=1`, which its phas
 ## Plan
 
 [Run a large application in the playground in under 2 seconds](../plans/playground-run-speed.md).
+
+Plan for the optimizing, specializing and lowering row:
+[Make optimizing, specializing and lowering to concrete IR faster](../plans/lowering-to-concrete-speed.md).
