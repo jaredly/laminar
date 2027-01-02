@@ -26,7 +26,7 @@ import type {
 import { isElaboration } from '../frontend/elaborated.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
-import { freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
+import { firstBy, freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
@@ -372,15 +372,35 @@ export function lowerTypedUnit(
     const fail = (message: string, node: object): never => {
         throw new BackendDiagnostic('typed-lowering', message, id(node));
     };
+    // What is looked up by an id, which is done for every node: searching the lists each time would
+    // take time quadratic in the size of the definition.
+    const nodesById = firstBy(e.nodes, (n) => n.id);
+    const bindingsById = firstBy(e.bindings, (b) => b.id);
+    const usesByNode = firstBy(e.uses, (u) => u.node);
+    const instantiationsByNode = firstBy(e.instantiations, (i) => i.node);
+    const functionsByNode = firstBy(e.functions, (f) => f.node);
+    const branchesByNode = firstBy(e.branches, (b) => b.node);
+    const methodCallsByNode = firstBy(e.methodCalls, (m) => m.node);
+    const lensMovesByNode = firstBy(e.lensMoves, (m) => m.node);
+    const temporaryLensesByNode = firstBy(e.temporaryLenses, (m) => m.node);
+    const loopsByNode = firstBy(e.loops, (l) => l.node);
+    const trapsByNode = firstBy(e.traps, (t) => t.node);
+    const recordDefaultsByNode = firstBy(e.recordDefaults, (d) => d.node);
+    const cancellationsByNode = firstBy(e.cancellations, (c) => c.node);
+    /** Bindings by the patterns that declare them: see `declaration`. */
+    const declarations = new Map<string, BindingRecord>();
+    for (const b of e.bindings)
+        for (const pattern of [b.declaration, ...(b.alternatives ?? [])])
+            if (pattern !== undefined && !declarations.has(pattern)) declarations.set(pattern, b);
     const type = (node: object): SemanticFlow =>
-        e.nodes.find((n) => n.id === id(node))?.type ?? fail('Missing occurrence type', node);
+        nodesById.get(id(node))?.type ?? fail('Missing occurrence type', node);
     const plainType = (node: object): SemanticType => {
         const t = type(node);
         return t.tag === 'plain' ? t.value : fail('Expected a plain occurrence type', node);
     };
     const binding = (node: object): BindingRecord => {
-        const b = e.uses.find((u) => u.node === id(node))?.binding;
-        return e.bindings.find((v) => v.id === b) ?? fail('Missing resolved binding', node);
+        const use = usesByNode.get(id(node));
+        return (use && bindingsById.get(use.binding)) ?? fail('Missing resolved binding', node);
     };
     /**
      * The body of a loop that calls a walker, while it is lowered as a function of its own. What it
@@ -393,19 +413,20 @@ export function lowerTypedUnit(
     };
     let within: LoopBody | undefined;
     const borrows = e.borrows.map(irLoan);
+    const borrowsById = firstBy(borrows, (loan) => loan.id);
+    const borrowsByNode = firstBy(borrows, (loan) => loan.node);
     /** Loans and bindings as they are in the function of the loop body that made them. */
     const loans = new Map<string, Loan>();
     const bindings = new Map<string, IRBinding>();
     /** The loans on the source and the elements of a loop, where the walker's contract has them. */
     const walkedLoans = new Set<string>();
-    const loanOf = (loan: string) => loans.get(loan) ?? borrows.find((v) => v.id === loan);
+    const loanOf = (loan: string) => loans.get(loan) ?? borrowsById.get(loan);
     /** Where what is written as `slot` is in the function being lowered. */
     const at = (slot: SlotRef): SlotRef => {
         if (!within) return slot;
         const { places, loans: own } = within;
         let { permit } = slot;
-        while (permit && !own.has(permit))
-            permit = borrows.find((loan) => loan.id === permit)?.parent;
+        while (permit && !own.has(permit)) permit = borrowsById.get(permit)?.parent;
         const from = places.find(
             ({ from }) =>
                 from.place === slot.place &&
@@ -511,16 +532,15 @@ export function lowerTypedUnit(
     };
     /** What `p` binds: a name of its own, or of the first pattern of its arm if it is in a later one. */
     const declaration = (p: Pat): BindingRecord =>
-        e.bindings.find((b) => b.declaration === id(p) || b.alternatives?.includes(id(p))) ??
-        fail('Missing pattern declaration', p);
+        declarations.get(id(p)) ?? fail('Missing pattern declaration', p);
     const instance = (node: object): Instance => {
-        const i = e.instantiations.find((i) => i.node === id(node));
+        const i = instantiationsByNode.get(id(node));
         if (!i) return fail('Missing generic instantiation', node);
         const { node: _node, ...selected } = i;
         return selected;
     };
     /** Whether a constructor is a declared one; the others make structural unions. */
-    const declared = (node: object): boolean => e.instantiations.some((i) => i.node === id(node));
+    const declared = (node: object): boolean => instantiationsByNode.has(id(node));
     /** Where an owned lens binding keeps its lens: a scope's loan, or a parameter or capture. */
     const holder = (b: BindingRecord): { loan: string } | { place: string } =>
         b.borrow ? { loan: b.borrow } : { place: b.place };
@@ -542,8 +562,7 @@ export function lowerTypedUnit(
         bindingId: string,
         result: SemanticFlow,
     ): IRValue => {
-        const b =
-            e.bindings.find((v) => v.id === bindingId) ?? fail('Missing moved lens binding', node);
+        const b = bindingsById.get(bindingId) ?? fail('Missing moved lens binding', node);
         const from = holder(b);
         const moved = { from, declared: e.bindings.indexOf(b) };
         given.set(holderKey(from), moved);
@@ -551,17 +570,16 @@ export function lowerTypedUnit(
         return emit(block, node, { op: 'give', from }, result);
     };
     const typeById = (nodeId: string): SemanticFlow =>
-        e.nodes.find((n) => n.id === nodeId)?.type ??
-        fail('Missing occurrence type', { nodeId } as object);
+        nodesById.get(nodeId)?.type ?? fail('Missing occurrence type', { nodeId } as object);
     const bindingById = (nodeId: string): BindingRecord => {
-        const found = e.uses.find((u) => u.node === nodeId)?.binding;
+        const use = usesByNode.get(nodeId);
         return (
-            e.bindings.find((v) => v.id === found) ??
+            (use && bindingsById.get(use.binding)) ??
             fail('Missing resolved binding', { nodeId } as object)
         );
     };
     const instanceById = (nodeId: string): Instance => {
-        const found = e.instantiations.find((i) => i.node === nodeId);
+        const found = instantiationsByNode.get(nodeId);
         if (!found) return fail('Missing generic instantiation', { nodeId } as object);
         const { node: _node, ...selected } = found;
         return selected;
@@ -931,7 +949,7 @@ export function lowerTypedUnit(
         n: (Linear | Lens) & { type: 'apply' },
         b: IRBlock,
     ): IRValue | undefined => {
-        const callee = e.instantiations.find((i) => i.node === id(n.fn));
+        const callee = instantiationsByNode.get(id(n.fn));
         if (!callee || avoidableError(callee.definition) === undefined) return undefined;
         const { node: _node, type: whole, ...native } = callee;
         if (whole.tag !== 'fn') return undefined;
@@ -953,7 +971,7 @@ export function lowerTypedUnit(
     };
     const call = (n: (Linear | Lens) & { type: 'apply' }, b: IRBlock): IRValue => {
         // A dot call that selected a member is a direct call of it, with the receiver first.
-        const selected = e.methodCalls?.find((m) => m.node === id(n));
+        const selected = methodCallsByNode.get(id(n));
         // Lenses are set up first, wherever they are written. A lens on the receiver is the first.
         const borrowed =
             selected?.lens && n.fn.type === 'field'
@@ -990,11 +1008,8 @@ export function lowerTypedUnit(
         // The read of a constant names its definition, which is the callee's. A callee that
         // deferred checking replaced with a trap names nothing, and is never called.
         const read = (n as { constant?: string }).constant === undefined ? undefined : id(n.fn);
-        const constant =
-            read === undefined
-                ? undefined
-                : e.bindings.find((v) => v.id === e.uses.find((u) => u.node === read)?.binding)
-                      ?.definition;
+        const named = read === undefined ? undefined : usesByNode.get(read);
+        const constant = named && bindingsById.get(named.binding)?.definition;
         return emit(b, n, {
             op: 'call',
             callee: callee.id,
@@ -1018,12 +1033,12 @@ export function lowerTypedUnit(
     ): IRValue => {
         // A dot call that borrowed its receiver skipped the shared receiver copy.
         if (n.receiverCopy && n.body.type === 'apply') {
-            const selected = e.methodCalls?.find((m) => m.node === id(n.body));
+            const selected = methodCallsByNode.get(id(n.body));
             if (selected?.lens) return lensBody ? lens(n.body as Lens, b) : linear(n.body, b);
         }
         const nested = block(n);
         if (n.value.type === 'lens') {
-            const loan = borrows.find((loan) => loan.node === id(n));
+            const loan = borrowsByNode.get(id(n));
             if (!loan) {
                 // Another name for a shared value: it borrows nothing, so nothing has to end.
                 if (!e.shared?.includes(binding(n.value.lens).place))
@@ -1254,7 +1269,7 @@ export function lowerTypedUnit(
         return emit(b, n, { op: 'swap', lens: target.id, value: value.id }, nothing);
     };
     /** The recovery trap that stands for `n`, which was never checked. */
-    const trapOf = (n: object) => e.traps?.find((t) => t.node === id(n));
+    const trapOf = (n: object) => trapsByNode.get(id(n));
     type For = Linear & { type: 'for' };
     type Focus = SemanticFlow & { tag: 'flow' };
     type Plain = SemanticFlow & { tag: 'plain' };
@@ -1321,12 +1336,11 @@ export function lowerTypedUnit(
             { tag: 'plain', value: type, mode: 'shared' },
         );
     };
-    const loanAt = (node: object) =>
-        borrows.find((loan) => loan.node === id(node)) ?? fail('Missing loop loan', node);
+    const loanAt = (node: object) => borrowsByNode.get(id(node)) ?? fail('Missing loop loan', node);
     /** The places made here for shared values that some lens is of: see `IRUnit.shared`. */
     const madeShared: string[] = [];
     const forLoop = (n: For, b: IRBlock): IRValue => {
-        const loop = e.loops?.find((l) => l.node === id(n)) ?? fail('Missing loop metadata', n);
+        const loop = loopsByNode.get(id(n)) ?? fail('Missing loop metadata', n);
         const given = builtIns?.get(loop.node);
         const builtIn = loop.builtIn ?? given?.name;
         return builtIn ? builtInLoop(n, loop, builtIn, b, given) : walkerLoop(n, loop, b);
@@ -1876,7 +1890,7 @@ export function lowerTypedUnit(
                 // Evaluate in source order, then lay the values out in name order.
                 const values = new Map(n.fields.map((f) => [f.name, linear(f.value, b).id]));
                 // A nominal record fills what it omits from its type's checked defaults.
-                const filled = e.recordDefaults?.find((d) => d.node === id(n));
+                const filled = recordDefaultsByNode.get(id(n));
                 if (filled)
                     for (const field of filled.fields)
                         values.set(field.name, defaultValue(field.value, field.type, b, id(n)));
@@ -2034,16 +2048,14 @@ export function lowerTypedUnit(
             case 'let':
                 return letBody(n, b, false);
             case 'fn': {
-                const f =
-                    e.functions.find((f) => f.node === id(n)) ??
-                    fail('Missing function metadata', n);
+                const f = functionsByNode.get(id(n)) ?? fail('Missing function metadata', n);
                 const t = f.type ?? plainType(n);
                 if (t.tag !== 'fn') return fail('Function has a non-function type', n);
                 const captures = e.captures
                     .filter((c) => c.node === id(n))
                     .map((c) => {
-                        const from = e.bindings.find((v) => v.id === c.from)!,
-                            to = e.bindings.find((v) => v.id === c.to)!;
+                        const from = bindingsById.get(c.from)!,
+                            to = bindingsById.get(c.to)!;
                         const move = e.lensMoves.find(
                             (m) => m.node === id(n) && m.binding === c.from,
                         );
@@ -2135,7 +2147,7 @@ export function lowerTypedUnit(
             case 'case': {
                 if (n.value.type === 'lens')
                     return fail('Lens cases have not been semantically checked', n);
-                const join = e.branches.find((v) => v.node === id(n))!;
+                const join = branchesByNode.get(id(n))!;
                 if (isFocus(n)) {
                     const { owner, arms } = focusParts(n, b);
                     const cases = arms.map(({ source, write: _, ...arm }) => ({
@@ -2192,9 +2204,7 @@ export function lowerTypedUnit(
     const focusParts = (n: BorrowedCase, b: IRBlock) => {
         const arms = n.cases.map((arm) => {
             const written = arm.focus?.written ?? fail('Missing focus arm', n);
-            const loan =
-                borrows.find((loan) => loan.node === id(written)) ??
-                fail('Missing focus loan', written);
+            const loan = borrowsByNode.get(id(written)) ?? fail('Missing focus loan', written);
             open(loan);
             const matched = armPattern(arm.pat),
                 left = armPattern(written);
@@ -2266,7 +2276,7 @@ export function lowerTypedUnit(
     };
     /** Whether the body of a `try` or a cleanup may be cancelled as it waits: see `CANCELLED`. */
     const presenceAt = (node: object): SemanticType | undefined =>
-        e.cancellations?.find((c) => c.node === id(node))?.presence;
+        cancellationsByNode.get(id(node))?.presence;
     /** The body of the lens cleanup `n`, which may wait but is not itself cancelled. */
     const cleanupBody = (n: Lens & { type: 'aslens' }, into: IRBlock): string => {
         const presence = presenceAt(n);
@@ -2337,7 +2347,7 @@ export function lowerTypedUnit(
         };
     };
     const tryCatch = (n: Linear & { type: 'try' }, b: IRBlock): IRValue => {
-        const join = e.branches.find((v) => v.node === id(n)) ?? fail('Missing `try` metadata', n);
+        const join = branchesByNode.get(id(n)) ?? fail('Missing `try` metadata', n);
         // Every arm matches the union of what the body throws.
         const thrown = plainType(n.cases[0]!.pat);
         if (thrown.tag !== 'union') return fail('A `catch` matches a union', n);
@@ -2525,8 +2535,8 @@ export function lowerTypedUnit(
                                 v.place === output.place &&
                                 v.borrow &&
                                 input.borrows.includes(v.borrow) &&
-                                borrows
-                                    .find((l) => l.id === v.borrow)!
+                                borrowsById
+                                    .get(v.borrow)!
                                     .path.every((v, i) => path[i] === stepName(v)),
                         )?.borrow;
                     return {
@@ -2542,7 +2552,7 @@ export function lowerTypedUnit(
     const lens = (n: Lens, b: IRBlock): IRValue => {
         switch (n.type) {
             case 'id': {
-                const move = e.lensMoves.find((m) => m.node === id(n));
+                const move = lensMovesByNode.get(id(n));
                 if (move) return give(b, n, move.binding, type(n));
                 return emit(b, n, { op: 'acquire', slot: ref(binding(n)) });
             }
@@ -2578,11 +2588,10 @@ export function lowerTypedUnit(
                 return letBody(n, b, true);
             case 'aslens': {
                 const record =
-                    e.temporaryLenses.find((m) => m.node === id(n)) ??
+                    temporaryLensesByNode.get(id(n)) ??
                     fail('Missing temporary lens restoration metadata', n);
                 const backing =
-                    e.bindings.find((v) => v.id === record.temporary) ??
-                    fail('Missing temporary lens backing', n);
+                    bindingsById.get(record.temporary) ?? fail('Missing temporary lens backing', n);
                 const value = linear(n.value, b);
                 const cleanup = block(n.body);
                 const final = emit(cleanup, n.pat, { op: 'move', slot: ref(backing) });
@@ -2618,7 +2627,7 @@ export function lowerTypedUnit(
                     backing: backing.place,
                     holds: record.dependencies
                         .filter((id) => id !== backing.id)
-                        .map((id) => ref(e.bindings.find((v) => v.id === id)!)),
+                        .map((id) => ref(bindingsById.get(id)!)),
                     cleanup,
                 });
             }
@@ -2626,7 +2635,7 @@ export function lowerTypedUnit(
                 return fail('Vector syntax is expanded before lowering', n);
             case 'case': {
                 if (n.value.type === 'lens') return fail('Borrowed matching is not checked', n);
-                const join = e.branches.find((v) => v.node === id(n))!;
+                const join = branchesByNode.get(id(n))!;
                 const before = given.size;
                 const unmoved = (arm: Lens) => {
                     if (given.size !== before)
@@ -2700,7 +2709,7 @@ export function lowerTypedUnit(
         origins: unitOrigins(e),
         bindings: [
             ...e.bindings.map((b) => bindings.get(b.id) ?? irBinding(b)),
-            ...[...bindings.values()].filter((b) => !e.bindings.some((v) => v.id === b.id)),
+            ...[...bindings.values()].filter((b) => !bindingsById.has(b.id)),
         ],
         loans: borrows.filter((l) => !walkedLoans.has(l.id)).map((l) => loans.get(l.id) ?? l),
         ...(e.shared || madeShared.length ? { shared: [...(e.shared ?? []), ...madeShared] } : {}),

@@ -2,7 +2,7 @@ import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
 import { decodeDeclarationIdentity, definitionIdentity } from './identity.ts';
 import { impliesPredicate, type Bound } from './constraints.ts';
-import { freezeChecked, freezeTree } from './elaborated.ts';
+import { firstBy, freezeChecked, freezeTree } from './elaborated.ts';
 import { type Decl, type Linear, type TestItem, type TypeDecl } from './ast.ts';
 import {
     Group,
@@ -631,7 +631,8 @@ export class Checker {
 
     /** Variables whose values can be discarded along an exit path. */
     private dropRequirements(elaboration: Elaboration): Set<string> {
-        const loc = (node: string) => elaboration.nodes.find((n) => n.id === node)?.loc ?? NOWHERE;
+        const nodes = firstBy(elaboration.nodes, (n) => n.id);
+        const loc = (node: string) => nodes.get(node)?.loc ?? NOWHERE;
         /** Refuse what happens at `node`, which recovery then knows to replace. */
         const refused = (node: string, error: TypeDiagnostic) =>
             Object.assign(error, { siteId: node });
@@ -721,7 +722,7 @@ export class Checker {
         }
         // A closure that is not linear may be dropped, so what it holds must not be.
         for (const capture of elaboration.captures) {
-            const closure = elaboration.nodes.find((n) => n.id === capture.node)?.type;
+            const closure = nodes.get(capture.node)?.type;
             if (
                 closure?.tag !== 'plain' ||
                 closure.value.tag !== 'fn' ||

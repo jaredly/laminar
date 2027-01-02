@@ -400,6 +400,19 @@ export function freezeTree<T>(value: T): T {
  */
 export const freezeChecked = <T>(value: T): T => (verifyIR ? freezeTree(value) : value);
 
+/** The first item of `list` for each key, which is what searching it for that key would find. */
+export function firstBy<T>(
+    list: readonly T[] | undefined,
+    keyOf: (item: T) => string,
+): Map<string, T> {
+    const first = new Map<string, T>();
+    for (const item of list ?? []) {
+        const key = keyOf(item);
+        if (!first.has(key)) first.set(key, item);
+    }
+    return first;
+}
+
 /**
  * Mutable construction is internal; finish emits a detached, serializable DTO, which is frozen
  * under verification.

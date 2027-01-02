@@ -127,7 +127,7 @@ the benchmark that were made differed by up to about 15% in the smaller rows.
   is then reported as `internal`. In Phases 3 and 5, compare a verified run with the verified baseline, and
   expect only these three between the two kinds of run.
 
-## Phase 2: look things up by id in lowering (simple)
+## Phase 2: look things up by id in lowering (simple) — done
 
 - At the top of `lowerTypedUnit` (`src/typed-ir/lower-typed.ts`), build maps for nodes, bindings, uses,
   instantiations, functions and branches by the id they are searched by, and use them in place of each
@@ -139,6 +139,21 @@ the benchmark that were made differed by up to about 15% in the smaller rows.
 - Leave `src/frontend/verify-elaboration.ts` alone: it only runs under verification.
 
 Done when the output hashes are unchanged and the benchmark shows the change in lowering time.
+
+Result: the output hashes are unchanged, with and without `LAMINAR_VERIFY_IR=1`. Medians of 4 benchmark
+runs before and 5 after, mostly alternating, on the machine of the Phase 1 baseline:
+
+| | asteroids before | after | `form` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| `lowerTypedUnit`, all definitions | 98 ms | 83 ms | 184 ms | 140 ms |
+| Whole check | 709 ms | 700 ms | 1,336 ms | 1,344 ms |
+
+- The whole check did not measurably change: what lowering saves is within the noise between runs.
+- `firstBy` in `src/frontend/elaborated.ts` builds the maps. The lists searched by node that the plan did not
+  name (`methodCalls`, `lensMoves`, `temporaryLenses`, `loops`, `traps`, `recordDefaults`, `cancellations`)
+  have one too.
+- Two searches of a list of `e` are still there, since neither is by one id: the binding of a local named
+  function, by name and scope, and the lens move of a capture, by node and binding.
 
 ## Phase 3: freeze only under verification (complex)
 
