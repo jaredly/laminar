@@ -166,9 +166,28 @@ export function analyzeEditorProgram(root: SourceUnit, split: SplitOptions): Edi
     };
 }
 
-function checkGraph(root: SourceUnit, split: SplitOptions, editor: boolean): ProgramState {
+/**
+ * Checks the modules `sourceIds` names and what those import, and not the rest of the program of
+ * `root`. A module with an error in it has no analysis; nothing is reported.
+ */
+export function analyzeModules(
+    root: SourceUnit,
+    split: SplitOptions,
+    sourceIds: ReadonlySet<string>,
+): Pick<CheckedProgram, 'graph' | 'analyses'> {
+    return checkGraph(root, split, false, sourceIds);
+}
+
+/** Checks the program of `root`, or only the modules `only` names and what those import. */
+function checkGraph(
+    root: SourceUnit,
+    split: SplitOptions,
+    editor: boolean,
+    only?: ReadonlySet<string>,
+): ProgramState {
     const program = startProgram(root, split, editor);
-    for (const unit of program.graph.order) {
+    const { order } = program.graph;
+    for (const unit of only ? withImports(order, only) : order) {
         const supplied = split.graph.moduleInterfaces?.get(unit.source.id);
         if (supplied) addSupplied(program, unit, supplied);
         else if (program.graph.unavailable.has(unit.source.id)) continue;
@@ -176,6 +195,18 @@ function checkGraph(root: SourceUnit, split: SplitOptions, editor: boolean): Pro
     }
     addBundledMembers(program);
     return program;
+}
+
+/** The units of `order` that `sourceIds` names, and those they import, in the same order. */
+function withImports(order: readonly ModuleUnit[], sourceIds: ReadonlySet<string>): ModuleUnit[] {
+    const wanted = new Set<ModuleUnit>();
+    const want = (unit: ModuleUnit): void => {
+        if (wanted.has(unit)) return;
+        wanted.add(unit);
+        for (const { target } of unit.imports) want(target);
+    };
+    for (const unit of order) if (sourceIds.has(unit.source.id)) want(unit);
+    return order.filter((unit) => wanted.has(unit));
 }
 
 /**

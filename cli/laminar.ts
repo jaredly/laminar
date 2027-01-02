@@ -993,14 +993,13 @@ async function main(argv: string[]): Promise<number> {
             bundledFlag: boolean,
             entryText?: string,
         ): Promise<Array<{ profile?: string; error: CompileError }>> {
-            const { checkApplication } = await import('./distribution/prepare.ts');
+            const { checkApplicationTargets } = await import('./distribution/prepare.ts');
             const { target, profiles } = platformCommandTarget(appPath, appText, bundledFlag);
             const sourceId = toModulePath(realpathSync(resolve(appPath)));
-            const requestFor = (requestTarget: string): PlatformProjectRequest => ({
+            const request: Omit<PlatformProjectRequest, 'target'> = {
                 file: appPath,
                 text: appText,
                 sourceId,
-                target: requestTarget,
                 defaultPlatform: bundledFlag,
                 resolveTarget: contractCheckTarget,
                 sourceRoot: args.sourceRoot,
@@ -1011,22 +1010,16 @@ async function main(argv: string[]): Promise<number> {
                 onTypeErrors,
                 session,
                 ...(entryText === undefined ? {} : { entryText }),
-            });
-            const failures: Array<{ profile?: string; error: CompileError }> = [];
-            const run = (requestTarget: string, profile?: string) => {
-                try {
-                    checkApplication(requestFor(requestTarget));
-                } catch (error) {
-                    if (!(error instanceof CompileError)) throw error;
-                    failures.push(profile ? { profile, error } : { error });
-                }
             };
-            if (!bundledFlag && !args.targetGiven && profiles.length > 1) {
-                for (const profile of profiles) run(targetForProfile(profile), profile);
-            } else {
-                run(target);
-            }
-            return failures;
+            // Without --target, every adapter the platform declares is checked.
+            const every = !bundledFlag && !args.targetGiven && profiles.length > 1;
+            const targets = every ? profiles.map(targetForProfile) : [target];
+            return checkApplicationTargets(request, targets).flatMap((outcome, i) => {
+                if (!('error' in outcome)) return [];
+                const { error } = outcome;
+                if (!(error instanceof CompileError)) throw error;
+                return [every ? { profile: profiles[i]!, error } : { error }];
+            });
         }
 
         async function checkPlatformPackageContext(
@@ -1265,20 +1258,21 @@ async function main(argv: string[]): Promise<number> {
                 onTypeErrors,
                 session,
             });
-            const { prepareApplication, checkApplication } =
+            const { prepareApplication, checkApplication, checkApplicationTargets } =
                 await import('./distribution/prepare.ts');
             const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) =>
                 prepareApplication({ ...requestFor(text), ...options });
             if (args.command === 'check') {
                 if (!bundled && !args.targetGiven && profiles.length > 1) {
-                    const failures: string[] = [];
-                    for (const profile of profiles) {
-                        try {
-                            checkApplication(requestFor(source, targetForProfile(profile)));
-                        } catch (error) {
-                            failures.push(`profile ${profile}:\n${describe(error, file, argv)}`);
-                        }
-                    }
+                    const outcomes = checkApplicationTargets(
+                        requestFor(source),
+                        profiles.map(targetForProfile),
+                    );
+                    const failures = outcomes.flatMap((outcome, i) =>
+                        'error' in outcome
+                            ? [`profile ${profiles[i]}:\n${describe(outcome.error, file, argv)}`]
+                            : [],
+                    );
                     if (failures.length) {
                         console.error(failures.join('\n'));
                         return 1;

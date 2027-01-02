@@ -290,13 +290,39 @@ export class Checker {
     private install(name: string, scheme: Scheme, definition: string, loc?: number): void {
         this.refuseOpen(name, scheme, loc);
         const previous = this.definitionIds.get(name);
+        if (this.environment.has(name)) this.unindexMember(name);
         this.environment.set(name, publish(scheme));
+        this.indexMember(name, scheme);
         this.definitionIds.set(name, definition);
         if (loc !== undefined) this.definedAt.set(name, loc);
         this.indexNative(name, previous, definition);
     }
+    /** The names in `environment` by their last part. */
+    private shortNames = new Map<string, Set<string>>();
+    /** How many members of each short name lend their receiver. */
+    private lensMembers = new Map<string, number>();
+    private indexMember(name: string, scheme: Scheme): void {
+        const short = name.slice(name.lastIndexOf('.') + 1);
+        const found = this.shortNames.get(short);
+        if (found) found.add(name);
+        else this.shortNames.set(short, new Set([name]));
+        if (name.includes('.') && takesBorrowedLens(scheme.body))
+            this.lensMembers.set(short, (this.lensMembers.get(short) ?? 0) + 1);
+    }
+    private unindexMember(name: string): void {
+        const scheme = this.environment.get(name);
+        if (!scheme) return;
+        const short = name.slice(name.lastIndexOf('.') + 1);
+        this.shortNames.get(short)?.delete(name);
+        if (name.includes('.') && takesBorrowedLens(scheme.body)) {
+            const left = this.lensMembers.get(short)! - 1;
+            if (left) this.lensMembers.set(short, left);
+            else this.lensMembers.delete(short);
+        }
+    }
     private uninstall(name: string): void {
         const previous = this.definitionIds.get(name);
+        this.unindexMember(name);
         this.environment.delete(name);
         this.definitionIds.delete(name);
         this.definedAt.delete(name);
@@ -407,9 +433,7 @@ export class Checker {
      */
     private lensReceiverNames(bodies: readonly CheckBody[]): ReadonlySet<string> {
         const short = (name: string) => name.slice(name.lastIndexOf('.') + 1);
-        const names = new Set<string>();
-        for (const [name, scheme] of this.environment)
-            if (name.includes('.') && takesBorrowedLens(scheme.body)) names.add(short(name));
+        const names = new Set<string>(this.lensMembers.keys());
         for (const { ast } of bodies) {
             if (ast.type !== 'fn' || !ast.name || !ast.name.includes('.')) continue;
             const first = ast.args[0];
@@ -423,14 +447,13 @@ export class Checker {
      */
     private readerMethodNames(readers: ReadonlySet<string>): ReadonlySet<string> {
         const short = (name: string) => name.slice(name.lastIndexOf('.') + 1);
-        const members = [...this.environment.keys(), ...this.declaredNames.members];
         const names = new Set<string>();
-        for (const reader of readers) {
-            if (!reader.includes('.')) continue;
-            const name = short(reader);
-            if (!members.some((other) => !readers.has(other) && short(other) === name))
-                names.add(name);
-        }
+        for (const reader of readers) if (reader.includes('.')) names.add(short(reader));
+        for (const name of names)
+            for (const other of this.shortNames.get(name) ?? [])
+                if (!readers.has(other)) names.delete(name);
+        for (const other of this.declaredNames.members)
+            if (!readers.has(other)) names.delete(short(other));
         return names;
     }
 
@@ -532,7 +555,7 @@ export class Checker {
         );
     }
     get hostedImports(): IRScheme[] {
-        return this.valueImports().filter((entry) => this.hostedDefinitions.has(entry.definition));
+        return this.valueImports((definition) => this.hostedDefinitions.has(definition));
     }
     private hostedDefinitions = new Set<string>();
     declareHosted(item: Linear & { type: 'fn' }, declaration: Decl): void {
@@ -569,23 +592,22 @@ export class Checker {
     /** Typed-IR imports: the natives this checker started with, plus every constructor. */
     get imports(): IRScheme[] {
         return [
-            ...this.valueImports().filter(
-                (entry) =>
-                    this.preludeDefinitions.has(entry.definition) ||
-                    [...this.serviceBindings.values()].some(
-                        (b) => b.definition === entry.definition,
-                    ) ||
-                    this.hostedDefinitions.has(entry.definition),
+            ...this.valueImports(
+                (definition) =>
+                    this.preludeDefinitions.has(definition) ||
+                    [...this.serviceBindings.values()].some((b) => b.definition === definition) ||
+                    this.hostedDefinitions.has(definition),
             ),
             ...this.constructorImports(),
         ];
     }
     /** Public aliases share one IR contract, keyed by runtime identity. */
-    private valueImports(): IRScheme[] {
+    private valueImports(wanted: (definition: string) => boolean = () => true): IRScheme[] {
         return [
             ...new Map(
-                [...this.environment].map(([name, scheme]) => {
+                [...this.environment].flatMap(([name, scheme]) => {
                     const definition = this.definitionIds.get(name)!;
+                    if (!wanted(definition)) return [];
                     const entry = importScheme(definition, scheme);
                     if (
                         !this.hostedDefinitions.has(definition) &&
@@ -594,7 +616,7 @@ export class Checker {
                         )
                     )
                         entry.serviceTemplate = true;
-                    return [definition, entry];
+                    return [[definition, entry] as const];
                 }),
             ).values(),
         ];
@@ -675,7 +697,7 @@ export class Checker {
         ]);
         for (const { node, joined, arms } of joins) {
             for (const after of joined)
-                for (const arm of arms) {
+                for (const arm of after.empty.length ? arms : []) {
                     const state = arm.find((s) => s.place === after.place)!;
                     for (const path of after.empty) {
                         if (state.empty.some((p) => p.every((v, i) => path[i] === v))) continue;

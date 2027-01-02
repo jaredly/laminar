@@ -1,7 +1,7 @@
 // Checking a platform application: the root must bind every requirement the platform declares,
 // and every value requirement must be compatible with the root's published binding. Runtime
-// service slots take their schemes from the first pass, so they are checked in a second pass.
-import { analyzeProgram, type CheckedProgram } from '../modules.ts';
+// services take their schemes from the modules that declare them, which are checked first.
+import { analyzeModules, analyzeProgram, type CheckedProgram } from '../modules.ts';
 import type { SplitOptions } from '../check-options.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { Diagnostic } from '../diagnostics.ts';
@@ -14,6 +14,7 @@ import type { Scheme } from '../frontend/types.ts';
 import {
     declarationIdentity,
     decodeDeclarationIdentity,
+    decodeDefinitionIdentity,
     definitionIdentity,
     unitIdentity,
 } from '../frontend/identity.ts';
@@ -31,7 +32,7 @@ import { platformRequirementChecker } from './requirements.ts';
 /** Compiler-resolved bindings a checked program's runtime service slots name. */
 export type CompilerServiceBindings = Map<
     string,
-    { scheme: Scheme; definition: string; service?: string }
+    { scheme: Scheme; definition: string; validated?: true; service?: string }
 >;
 
 /** Where an application type is declared, for a related diagnostic location. */
@@ -185,7 +186,7 @@ export function checkPlatformApplication(
  * Resolve the platform's runtime service table against the complete canonical module inventory,
  * before any inference: operation and effect names are looked up in the platform's own and listed
  * modules, never through application scope. Returns the service bindings, the task slots, and the
- * compiler bindings the first check is given (scheme-less until `checkWithSlots`).
+ * compiler bindings the first check is given (provisional until `checkWithServices`).
  */
 export function resolveRuntimeServices(
     config: SourceUnit,
@@ -267,11 +268,64 @@ export function resolveRuntimeServices(
 }
 
 /**
- * Check the application with its runtime service slots. The first pass checks the program with
- * scheme-less slot bindings; when there are slots, their schemes are read from the checked
- * declarations and the program is checked again with those schemes, so no provisional scheme
- * survives into executable IR. Both passes run the same checks and share the same sources.
+ * `bindings` with the schemes that the checked declarations of their operations publish, in place
+ * of the provisional ones. One whose declaration is not among `analyses` is left out.
  */
+function settledBindings(
+    analyses: CheckedProgram['analyses'],
+    bindings: CompilerServiceBindings,
+): CompilerServiceBindings {
+    const schemes = new Map<string, Scheme>();
+    for (const { interface: declared } of analyses.values())
+        for (const [name, { definition, scheme }] of declared.values)
+            if (name.startsWith('@') && !schemes.has(definition)) schemes.set(definition, scheme);
+    return new Map(
+        [...bindings].flatMap(([name, { definition, service }]) => {
+            const scheme = schemes.get(definition);
+            return scheme
+                ? [[name, { definition, scheme, service, validated: true as const }] as const]
+                : [];
+        }),
+    );
+}
+
+/**
+ * Check a program whose platform binds runtime services. An operation's declaration decides its
+ * scheme, and its declaring module is itself checked with the operations bound. So the modules that
+ * declare them are checked first, with provisional schemes, and then the program is checked with
+ * the schemes they publish: no provisional scheme survives into executable IR.
+ *
+ * Where one of those modules has an error, the program is checked with the provisional schemes
+ * instead, which reports everything wrong with it. `missing` is given the name of each binding
+ * that is still without a checked declaration; those it accepts are not bound.
+ */
+export function checkWithServices<Checked extends Pick<CheckedProgram, 'analyses'>>(
+    root: SourceUnit,
+    split: SplitOptions,
+    bindings: CompilerServiceBindings | undefined,
+    check: (split: SplitOptions) => Checked,
+    missing: (name: string) => void,
+): { checked: Checked; split: SplitOptions } {
+    if (!bindings?.size) return { checked: check(split), split };
+    const declaring = new Set(
+        [...bindings.values()].map(
+            ({ definition }) => decodeDefinitionIdentity(definition)!.sourceId,
+        ),
+    );
+    const { graph, analyses } = analyzeModules(root, split, declaring);
+    const checkedIds = new Set([...analyses.keys()].map((unit) => unit.source.id));
+    const failed = [...declaring].some((id) => graph.units.has(id) && !checkedIds.has(id));
+    const settled = settledBindings(failed ? check(split).analyses : analyses, bindings);
+    for (const name of bindings.keys()) if (!settled.has(name)) missing(name);
+    const { serviceBindings: _provisional, ...authority } = split.authority;
+    const validated = {
+        ...split,
+        authority: settled.size ? { ...authority, serviceBindings: settled } : authority,
+    };
+    return { checked: check(validated), split: validated };
+}
+
+/** Check the application with its runtime service slots; see `checkWithServices`. */
 export function checkWithSlots(input: {
     root: SourceUnit;
     contract: SourceUnit;
@@ -296,35 +350,7 @@ export function checkWithSlots(input: {
         checked.graph.sources.add(config);
         return checked;
     };
-    let split = input.split;
-    let checked = check(split);
-    if (!input.compilerBindings.size) return { checked, split };
-    // Resolve slot aliases from the checked declarations themselves. The initial templates
-    // are only for the declaration cycle; no provisional scheme survives into executable IR.
-    const values = [...checked.analyses.values()].flatMap((a) =>
-        [...a.interface.values].filter(([name]) => name.startsWith('@')).map(([, value]) => value),
+    return checkWithServices(root, input.split, input.compilerBindings, check, (name) =>
+        fail(config, 'runtime-services', `No checked task slot ${name}`),
     );
-    split = {
-        ...split,
-        authority: {
-            ...split.authority,
-            serviceBindings: new Map(
-                [...input.compilerBindings].map(([name, binding]) => {
-                    const value = values.find((v) => v.definition === binding.definition);
-                    if (!value) fail(config, 'runtime-services', `No checked task slot ${name}`);
-                    return [
-                        name,
-                        {
-                            definition: binding.definition,
-                            scheme: value.scheme,
-                            service: (binding as { service?: string }).service,
-                            validated: true as const,
-                        },
-                    ];
-                }),
-            ),
-        },
-    };
-    checked = check(split);
-    return { checked, split };
 }

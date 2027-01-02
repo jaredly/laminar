@@ -3430,7 +3430,8 @@ export class Inferencer implements InferVisitContext {
         }
         for (const branch of this.builder.branches)
             for (const after of branch.output)
-                for (const arm of branch.arms.filter((a) => !a.diverges)) {
+                for (const arm of after.empty.length ? branch.arms : []) {
+                    if (arm.diverges) continue;
                     const state = arm.output.find((s) => s.place === after.place);
                     for (const path of after.empty) {
                         if (!state || state.empty.some((p) => p.every((v, i) => path[i] === v)))

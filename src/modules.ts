@@ -6,6 +6,7 @@ export type { ImportRequest, ModuleEdge, ModuleHost, ModuleUnit } from './module
 export { loadModuleGraph, MemoryModuleHost } from './module-graph.ts';
 export { ModuleHostError } from './module-path.ts';
 export {
+    analyzeModules,
     analyzeProgram,
     checkProgram,
     checkProgramTests,

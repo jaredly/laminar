@@ -30,7 +30,7 @@ import type { WalkMode } from './where-clauses.ts';
 import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { structuralEqual } from '../structural-equal.ts';
-import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
+import { FIXED, type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
 import { verifyIR } from '../verification.ts';
 
 /** Compile-time member selection, or a forwarded clause of the enclosing definition. */
@@ -366,6 +366,26 @@ export type AnalysisDefinition = Elaboration | RecoveredDefinition | TrappedExpr
 export const isElaboration = (definition: AnalysisDefinition): definition is Elaboration =>
     !('kind' in definition);
 
+/** A copy of plain data that keeps what it shares, without leaving the engine as `structuredClone` does. */
+function cloneTree<T>(value: T, seen = new Map<object, object>()): T {
+    if (!value || typeof value !== 'object') return value;
+    const known = seen.get(value);
+    if (known) return known as T;
+    if (Array.isArray(value)) {
+        const made: unknown[] = [];
+        seen.set(value, made);
+        for (const item of value) made.push(cloneTree(item, seen));
+        return made as T;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return structuredClone(value);
+    const made: Record<string, unknown> = {};
+    seen.set(value, made);
+    for (const key of Object.keys(value))
+        made[key] = cloneTree((value as Record<string, unknown>)[key], seen);
+    return made as T;
+}
+
 export function freezeTree<T>(value: T): T {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
         for (const child of Object.values(value)) freezeTree(child);
@@ -521,7 +541,7 @@ export class ElaborationBuilder {
         return id;
     }
     prepare(ast: Linear, declaration?: Decl): { ast: Linear; declaration?: Decl } {
-        const copy = structuredClone({
+        const copy = cloneTree({
             ast: normalizeBorrowed(normalizeVectors(ast)),
             declaration,
         });
@@ -541,7 +561,7 @@ export class ElaborationBuilder {
         };
         visit(copy.ast);
         visit(copy.declaration);
-        return freezeTree(copy);
+        return freezeChecked(copy);
     }
     record(node: object, type: FlowTy): void {
         const id = this.node(node);
@@ -577,7 +597,7 @@ export class ElaborationBuilder {
             const index = scheme.quantified.indexOf(id);
             return index < 0 ? `${this.context.id}/t${id}` : `${this.context.id}/q${index}`;
         };
-        const rawType = (t: Ty): Ty => solver.resolve(t);
+        const rawType = (t: Ty): Ty => solver.prune(t);
         // The published type speaks of the scheme's variables; all else of the body's.
         const bodyEffects = effectSealer(),
             signatureEffects = effectSealer();
@@ -670,9 +690,17 @@ export class ElaborationBuilder {
                 ...serializedLensMode(f.lensMode),
             };
         };
+        /** `f` with its lens mode known; a read-only lens writes what it reads, and is fixed. */
+        const settled = (f: FlowTy): FlowTy => {
+            if (f.tag === 'plain') return f;
+            const lensMode = solver.prune(f.lensMode);
+            return solver.lensMode(lensMode) === 'read'
+                ? { ...f, lensMode, write: f.read, replaceable: FIXED }
+                : { ...f, lensMode };
+        };
         /** A lens position of a function type, whose end someone performs. */
         const position = (f: FlowTy, result: boolean): SemanticFlow => {
-            const made = flow(f);
+            const made = flow(settled(f));
             // The variable of a borrowed parameter means nothing.
             if (f.tag === 'flow' && made.tag === 'flow' && (result || made.lensMode === 'own'))
                 effects.mark(made, f.effects);
@@ -880,7 +908,7 @@ export class ElaborationBuilder {
         };
         bodyEffects.seal(this.context.id, (ids) => solver.effects.generalize(ids));
         signatureEffects.seal(this.context.id, schemeEffects(scheme.effects));
-        const detached = structuredClone(result);
+        const detached = verifyIR ? structuredClone(result) : result;
         // Keep the indexed source objects used by the legacy occurrence-type map.
         detached.source = source;
         detached.declaration = declaration;

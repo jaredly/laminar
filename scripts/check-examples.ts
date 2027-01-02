@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkApplication } from '../cli/distribution/prepare.ts';
+import { checkApplicationTargets } from '../cli/distribution/prepare.ts';
 import { defaultPlatformSelection, usesDefaultPlatform } from '../src/default-platform.ts';
 import {
     createFileContextResolver,
@@ -108,28 +108,28 @@ function checkApplicationSource(options: {
           : profiles.length === 1
             ? [{ target: targetForProfile(profiles[0]!) }]
             : [{ target: 'native' }];
-    const failures: Array<{ profile?: string; error: CompileError }> = [];
-    for (const { target, profile } of targets) {
-        const request: PlatformProjectRequest = {
-            file: appPath,
-            text: appText,
-            sourceId,
-            target,
-            defaultPlatform: bundled,
-            resolveTarget: contractCheckTarget,
-            typeErrors: 'strict',
-            pure: options.pure,
-            session,
-            ...(options.entryText === undefined ? {} : { entryText: options.entryText }),
-        };
-        try {
-            checkApplication(request);
-        } catch (error) {
-            if (!(error instanceof CompileError)) throw error;
-            failures.push(profile ? { profile, error } : { error });
-        }
-    }
-    return failures;
+    const request: Omit<PlatformProjectRequest, 'target'> = {
+        file: appPath,
+        text: appText,
+        sourceId,
+        defaultPlatform: bundled,
+        resolveTarget: contractCheckTarget,
+        typeErrors: 'strict',
+        pure: options.pure,
+        session,
+        ...(options.entryText === undefined ? {} : { entryText: options.entryText }),
+    };
+    const outcomes = checkApplicationTargets(
+        request,
+        targets.map(({ target }) => target),
+    );
+    return outcomes.flatMap((outcome, i) => {
+        if (!('error' in outcome)) return [];
+        const { error } = outcome;
+        if (!(error instanceof CompileError)) throw error;
+        const { profile } = targets[i]!;
+        return [profile ? { profile, error } : { error }];
+    });
 }
 
 function checkModuleThroughApplications(

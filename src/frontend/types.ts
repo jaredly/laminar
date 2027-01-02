@@ -210,35 +210,85 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
         case 'meta':
         case 'rigid':
             return t;
-        case 'con':
-            return { ...t, args: t.args.map((a) => mapType(a, replace)) };
-        case 'tuple':
-            return tuple(...t.items.map((a) => mapType(a, replace)));
-        case 'record':
-            return record(
-                t.fields.map((f) => ({ name: f.name, type: mapType(f.type, replace) })),
-                t.rest && mapType(t.rest, replace),
-            );
-        case 'union':
-            return union(mapType(t.row, replace));
-        case 'fn':
-            return rebuildFn(t, {
-                args: t.args.map((a) => mapFlow(a, (v) => mapType(v, replace))),
-                result: mapFlow(t.result, (v) => mapType(v, replace)),
-                needs: t.needs && mapType(t.needs, replace),
-                throws: t.throws && mapType(t.throws, replace),
+        case 'con': {
+            const args = mapShared(t.args, (a) => mapType(a, replace));
+            return args === t.args ? t : { ...t, args };
+        }
+        case 'tuple': {
+            const items = mapShared(t.items, (a) => mapType(a, replace));
+            return items === t.items ? t : { tag: 'tuple', items };
+        }
+        case 'record': {
+            const fields = mapShared(t.fields, (f) => {
+                const type = mapType(f.type, replace);
+                return type === f.type ? f : { name: f.name, type };
             });
-        case 'needs':
-            return needs(
-                t.entries.map((e) => ({ ...e, type: mapType(e.type, replace) })),
-                t.rest && mapType(t.rest, replace),
-            );
+            const rest = t.rest && mapType(t.rest, replace);
+            return fields === t.fields && rest === t.rest ? t : record(fields, rest);
+        }
+        case 'union': {
+            const row = mapType(t.row, replace);
+            return row === t.row ? t : union(row);
+        }
+        case 'fn': {
+            const inner = (v: Ty) => mapType(v, replace);
+            const args = mapShared(t.args, (a) => mapFlow(a, inner)),
+                result = mapFlow(t.result, inner),
+                needs = t.needs && inner(t.needs),
+                throws = t.throws && inner(t.throws);
+            // A function whose kind is still open is changed in place later, so a copy is separate.
+            return args === t.args &&
+                result === t.result &&
+                needs === t.needs &&
+                throws === t.throws &&
+                !t.open &&
+                !t.unstated
+                ? t
+                : rebuildFn(t, { args, result, needs, throws });
+        }
+        case 'needs': {
+            const entries = mapShared(t.entries, (e) => {
+                const type = mapType(e.type, replace);
+                return type === e.type ? e : { ...e, type };
+            });
+            const rest = t.rest && mapType(t.rest, replace);
+            return entries === t.entries && rest === t.rest ? t : needs(entries, rest);
+        }
     }
 }
+/** `list` with `f` applied to each item, which is `list` itself where that changes none. */
+function mapShared<T>(list: T[], f: (item: T) => T): T[] {
+    let made: T[] | undefined;
+    for (let i = 0; i < list.length; i++) {
+        const item = list[i]!,
+            next = f(item);
+        if (made) made.push(next);
+        else if (next !== item) {
+            made = list.slice(0, i);
+            made.push(next);
+        }
+    }
+    return made ?? list;
+}
 export function mapFlow(t: FlowTy, f: (t: Ty) => Ty): FlowTy {
-    return t.tag === 'plain'
-        ? plain(f(t.value), f(t.mode))
-        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.lensMode), t.effects);
+    if (t.tag === 'plain') {
+        const value = f(t.value),
+            mode = f(t.mode);
+        return value === t.value && mode === t.mode ? t : plain(value, mode);
+    }
+    const read = f(t.read),
+        write = f(t.write),
+        replaceable = f(t.replaceable),
+        lensMode = f(t.lensMode);
+    return read === t.read &&
+        write === t.write &&
+        replaceable === t.replaceable &&
+        lensMode === t.lensMode &&
+        (lensMode.tag !== 'con' ||
+            lensMode.name !== READ_LENS_NAME ||
+            (write === read && replaceable === FIXED))
+        ? t
+        : flow(read, write, replaceable, lensMode, t.effects);
 }
 
 /**
@@ -1406,11 +1456,53 @@ export class Solver {
     }
     free(t: Ty): Set<number> {
         const ids = new Set<number>();
-        mapType(this.resolve(t), (v) => {
-            if (v.tag === 'meta') ids.add(v.id);
-            return undefined;
+        this.someMeta(t, (id) => {
+            ids.add(id);
+            return false;
         });
         return ids;
+    }
+    /** Whether `test` holds of some variable of `t`, asked in the order `resolve` would list them. */
+    private someMeta(t: Ty, test: (id: number) => boolean): boolean {
+        t = this.prune(t);
+        switch (t.tag) {
+            case 'meta':
+                return test(t.id);
+            case 'rigid':
+                return false;
+            case 'con':
+                for (const a of t.args) if (this.someMeta(a, test)) return true;
+                return false;
+            case 'tuple':
+                for (const a of t.items) if (this.someMeta(a, test)) return true;
+                return false;
+            case 'record':
+                for (const f of t.fields) if (this.someMeta(f.type, test)) return true;
+                return !!t.rest && this.someMeta(t.rest, test);
+            case 'union':
+                return this.someMeta(t.row, test);
+            case 'needs':
+                for (const e of t.entries) if (this.someMeta(e.type, test)) return true;
+                return !!t.rest && this.someMeta(t.rest, test);
+            case 'fn':
+                for (const a of t.args) if (this.someMetaFlow(a, test)) return true;
+                return (
+                    this.someMetaFlow(t.result, test) ||
+                    (!!t.needs && this.someMeta(t.needs, test)) ||
+                    (!!t.throws && this.someMeta(t.throws, test))
+                );
+        }
+    }
+    private someMetaFlow(f: FlowTy, test: (id: number) => boolean): boolean {
+        if (f.tag === 'plain') return this.someMeta(f.value, test) || this.someMeta(f.mode, test);
+        // A read-only lens writes what it reads and is fixed, whatever it was made with.
+        if (this.lensMode(f.lensMode) === 'read') return this.someMeta(f.read, test);
+        return (
+            this.someMeta(f.read, test) ||
+            this.someMeta(f.write, test) ||
+            this.someMeta(f.replaceable, test) ||
+            this.someMeta(f.lensMode, test)
+        );
     }
     instantiate(s: Scheme, rigid = false): Ty {
         return this.instantiateWithArguments(s, rigid).type;
@@ -1608,9 +1700,12 @@ export class Solver {
         }
     }
     private printed(t: Ty, names?: Map<number, string>): string {
+        return printType(this.settled(t), undefined, names);
+    }
+    private settled(t: Ty): Ty {
         // A mode nothing has decided yet prints as what it would become, and so does a
         // literal.
-        const settled = mapType(this.resolve(t), (v) =>
+        return mapType(this.resolve(t), (v) =>
             v.tag !== 'meta'
                 ? undefined
                 : this.modeMetas.has(v.id)
@@ -1619,19 +1714,21 @@ export class Solver {
                     ? con('Int')
                     : undefined,
         );
-        return printType(settled, undefined, names);
     }
     private unifyThrows(a: Ty, b: Ty, loc: number): void {
-        const shown = [a, b].map((t) => this.printed(union(this.prune(t))));
+        // As they are now: unifying may fill them in before it fails.
+        const before = [a, b].map((t) => this.settled(union(this.prune(t))));
         try {
             this.unify(a, b, loc);
         } catch (e) {
-            if (e instanceof TypeDiagnostic && ['type-mismatch', 'row-lacks'].includes(e.code))
+            if (e instanceof TypeDiagnostic && ['type-mismatch', 'row-lacks'].includes(e.code)) {
+                const shown = before.map((t) => printType(t));
                 throw new TypeDiagnostic(
                     'throws-mismatch',
                     loc,
                     `These functions throw different errors: ${shown[0]} and ${shown[1]}`,
                 );
+            }
             throw e;
         }
     }
@@ -1764,7 +1861,7 @@ export class Solver {
         if (bindable(a) || bindable(b)) {
             const variable = (bindable(a) ? a : b) as Ty & { tag: 'meta' };
             const value = variable === a ? b : a;
-            if (this.free(value).has(variable.id))
+            if (this.someMeta(value, (id) => id === variable.id))
                 throw new TypeDiagnostic(
                     'infinite-type',
                     loc,

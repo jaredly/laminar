@@ -4,11 +4,13 @@ import { dirname, join, resolve } from 'node:path';
 import { CompileError } from '@/src/frontend.ts';
 import {
     checkProject,
+    checkProjectTargets,
     prepareProject,
     type CheckedPlatformProject,
     type PlatformProjectRequest,
     type PreparedPlatformProject,
 } from '@/src/platform-project.ts';
+import { attempt, type Outcome } from '@/src/platform/prepare.ts';
 import { MODULES_DIRECTORY } from './install.ts';
 import { LOCKFILE } from './manifest.ts';
 import {
@@ -20,9 +22,9 @@ import {
 } from './resolve.ts';
 
 /** Run `prepare` with a lockfile beside the application, verifying the installed tree first. */
-function withLockedApplication<T>(
-    request: PlatformProjectRequest,
-    prepare: (request: PlatformProjectRequest) => T,
+function withLockedApplication<T, Request extends Omit<PlatformProjectRequest, 'target'>>(
+    request: Request,
+    prepare: (request: Request) => T,
     finish?: (prepared: T, resolution: Resolution) => T,
 ): T {
     const directory = dirname(realpathSync(resolve(request.file)));
@@ -53,4 +55,28 @@ export function prepareApplication(request: PlatformProjectRequest): PreparedPla
  */
 export function checkApplication(request: PlatformProjectRequest): CheckedPlatformProject {
     return withLockedApplication(request, checkProject);
+}
+
+/**
+ * `checkApplication` for several targets of one application, which checks what they have in common
+ * once. Each target has its own outcome, in order.
+ */
+export function checkApplicationTargets(
+    request: Omit<PlatformProjectRequest, 'target'>,
+    targets: readonly string[],
+): Outcome<CheckedPlatformProject>[] {
+    const checked = attempt(() =>
+        withLockedApplication(
+            request,
+            (locked) => checkProjectTargets(locked, targets),
+            (outcomes, resolution) =>
+                outcomes.map((outcome) =>
+                    'error' in outcome && outcome.error instanceof CompileError
+                        ? { error: explainDiagnostics(outcome.error, resolution) }
+                        : outcome,
+                ),
+        ),
+    );
+    // A lockfile that cannot be used fails every target.
+    return 'error' in checked ? targets.map(() => checked) : checked.value;
 }
