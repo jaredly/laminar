@@ -262,7 +262,7 @@ Medians of 2 runs each of Phase 3 and this, alternating, on the machine of the P
 - No file of the corpus has a branch with `held` places or a loop with `local` ones, so
   `test/canonical-elaboration.test.ts` has a definition with each.
 
-## Phase 5: share types in `finish` (complex)
+## Phase 5: share types in `finish` (complex) — done
 
 - Add `src/core/type-table.ts`: a table that, given a tag and already shared parts, returns the one object for
   that type. Give each shared type a small number inside the table and build keys from the numbers of its
@@ -296,6 +296,34 @@ throws.
 normal run would not notice. Tests freeze elaborations and lowered units, so they catch this wherever they
 reach; run `hash-checked-output.ts` over the corpus with `LAMINAR_VERIFY_IR=1` as well, and compare those hashes
 with a run without it.
+
+Result: the output hashes are unchanged: plain, with `LAMINAR_VERIFY_IR=1`, and `--canonical`. So are the bundled
+snapshot and the code that `laminar emit` writes for `examples/language` and `examples/pure` (C, Go,
+TypeScript and linear). Medians of 5 benchmark runs each of Phase 4 and this, alternating, on the machine of
+the Phase 1 baseline:
+
+| | asteroids before | after | `form` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Type objects in the elaborations | 41,753 | 4,652 | 137,435 | 11,509 |
+| Distinct types, counted per definition | 3,880 | 3,880 | 9,080 | 9,080 |
+| Position objects in the elaborations | 18,256 | 4,215 | 46,245 | 10,765 |
+| Distinct positions, counted per definition | 3,784 | 3,784 | 9,868 | 9,868 |
+| `ElaborationBuilder.finish` | 52 ms | 58 ms | 147 ms | 135 ms |
+| `lowerTypedUnit`, all definitions | 52 ms | 53 ms | 85 ms | 81 ms |
+| `freezeTree` on an unfrozen copy of the final units | 58 ms | 43 ms | 136 ms | 73 ms |
+| Whole check | 672 ms | 657 ms | 1,185 ms | 1,177 ms |
+
+- There are 1.20 and 1.27 times as many type objects as distinct types, and 1.11 and 1.09 times as many
+  positions, so types are not built a second time with their final effects.
+- **This does not make an uncached check measurably faster.** Building the keys costs about what the skipped
+  walks and allocations save. `freezeTree` shows what a pass that visits each object once gains.
+- A type does not compile in `src/core/type-table.ts` until its key names every field it has, apart from
+  `effects`, for which the effect variable stands.
+- No code in `src/`, `cli/` or `web/` was found to change a type it was given. The passes that do write to types
+  (`eraseEffects`, the service bindings' `ownership`, `lowerNeeds`) write to a copy of their own. No map keyed
+  by a type object stands for one occurrence of it.
+- The places of `records` need a shared unit type and a union's empty row a shared record, so `fieldsOnly` takes
+  the unit to use and `unionRow` is apart from `semanticUnion`.
 
 ## Phase 6: keep sharing in the item codec (complex)
 

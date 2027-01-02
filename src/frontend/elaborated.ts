@@ -6,9 +6,9 @@ import {
     schemeEffects,
     semanticNeeds,
     semanticRecord,
-    semanticUnion,
     serializedLensMode,
     throwsProperty,
+    unionRow,
     releasedProperty,
     type Bound,
     type BindingId,
@@ -23,6 +23,7 @@ import {
     type Step,
     type TypeVariableId,
 } from '../core/semantic.ts';
+import { TypeTable } from '../core/type-table.ts';
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear, WrittenName } from './ast.ts';
@@ -662,23 +663,35 @@ export class ElaborationBuilder {
             final(b.id);
             final(b.place);
         }
-        const rawType = (t: Ty): Ty => solver.prune(t);
+        /**
+         * Types that say what they perform in the same terms. Equal ones are one object, and what
+         * the solver's types became is remembered, since it changes none of them from here on.
+         */
+        const terms = () => {
+            const effects = effectSealer();
+            return {
+                effects,
+                table: new TypeTable(effects),
+                types: new Map<Ty, SemanticType>(),
+                converted: new Map<Ty, SemanticType>(),
+                flows: new Map<FlowTy, SemanticFlow>(),
+                parameters: new Map<FlowTy, SemanticFlow>(),
+                results: new Map<FlowTy, SemanticFlow>(),
+            };
+        };
         // The published type speaks of the scheme's variables; all else of the body's.
-        const bodyEffects = effectSealer(),
-            signatureEffects = effectSealer();
-        let effects = bodyEffects;
+        const bodyTerms = terms(),
+            signatureTerms = terms();
+        let current = bodyTerms;
         const type = (t: Ty): SemanticType => {
-            t = rawType(t);
-            switch (t.tag) {
-                case 'meta': {
-                    const replacement = bodyVariables.get(t.id);
-                    if (replacement && !(replacement.tag === 'meta' && replacement.id === t.id))
-                        return convert(replacement);
-                    return { tag: 'variable', id: variable(t.id), rigid: false };
-                }
-                default:
-                    return convert(t);
+            const { types } = current;
+            let made = types.get(t);
+            if (!made) {
+                const pruned = solver.prune(t);
+                const known = pruned.tag === 'meta' ? bodyVariables.get(pruned.id) : undefined;
+                types.set(t, (made = convert(known ?? pruned)));
             }
+            return made;
         };
         // The variables a clause binds, and those of the evidence given to one.
         const bound = new Map<number, string>(
@@ -693,47 +706,57 @@ export class ElaborationBuilder {
         for (const i of this.instantiations) i.evidence?.forEach(bind);
         for (const { evidence } of this.loops) if (evidence) bind(evidence);
         const convert = (t: Ty): SemanticType => {
+            const { converted } = current;
+            let made = converted.get(t);
+            if (!made) converted.set(t, (made = makeConverted(t)));
+            return made;
+        };
+        const makeConverted = (t: Ty): SemanticType => {
+            const { table } = current;
             switch (t.tag) {
                 case 'meta':
-                    return { tag: 'variable', id: variable(t.id), rigid: false };
+                    return table.share({ tag: 'variable', id: variable(t.id), rigid: false });
                 case 'rigid':
-                    return {
+                    return table.share({
                         tag: 'variable',
                         id: bound.get(t.id) ?? final(`r${t.id}`),
                         rigid: !bound.has(t.id),
-                    };
+                    });
                 case 'con':
-                    return { ...t, args: t.args.map(type) };
+                    return table.share({ tag: 'con', name: t.name, args: t.args.map(type) });
                 case 'tuple':
-                    return { ...t, items: t.items.map(type) };
+                    return table.share({ tag: 'tuple', items: t.items.map(type) });
                 case 'record': {
                     const fields = t.fields.map((f) => ({ name: f.name, type: type(f.type) }));
                     // `type` may expand a body variable, so absorb a remainder that became known.
-                    return semanticRecord(fields, t.rest && type(t.rest));
+                    return table.share(semanticRecord(fields, t.rest && type(t.rest)));
                 }
                 case 'union':
-                    return semanticUnion(type(t.row));
-                case 'fn': {
-                    const made: SemanticType & { tag: 'fn' } = {
-                        tag: 'fn',
-                        args: t.args.map((a) => position(a, false)),
-                        result: position(t.result, true),
-                        ...(t.capture ? { capture: t.capture } : {}),
-                        ...needsProperty(t.needs && type(t.needs)),
-                        ...throwsProperty(t.throws && type(t.throws)),
-                        ...releasedProperty(t.released),
-                    };
-                    effects.mark(made, t.effects);
-                    return made;
-                }
+                    return table.share({ tag: 'union', row: table.share(unionRow(type(t.row))) });
+                case 'fn':
+                    return table.share(
+                        {
+                            tag: 'fn',
+                            args: t.args.map(parameter),
+                            result: result(t.result),
+                            ...(t.capture ? { capture: t.capture } : {}),
+                            ...needsProperty(t.needs && type(t.needs)),
+                            ...throwsProperty(t.throws && type(t.throws)),
+                            ...releasedProperty(t.released),
+                        },
+                        t.effects,
+                    );
                 case 'needs':
-                    return semanticNeeds(
-                        t.entries.map((e) => ({ name: e.name, type: type(e.type) })),
-                        t.rest && type(t.rest),
+                    return table.share(
+                        semanticNeeds(
+                            t.entries.map((e) => ({ name: e.name, type: type(e.type) })),
+                            t.rest && type(t.rest),
+                        ),
                     );
             }
         };
-        const flow = (f: FlowTy): SemanticFlow => {
+        /** `f` converted, and not yet shared, since that takes what ending it performs. */
+        const unsharedFlow = (f: FlowTy): SemanticFlow => {
             if (f.tag === 'plain')
                 return {
                     tag: 'plain',
@@ -763,12 +786,31 @@ export class ElaborationBuilder {
                 ? { ...f, lensMode, write: f.read, replaceable: FIXED }
                 : { ...f, lensMode };
         };
-        /** A lens position of a function type, whose end someone performs. */
-        const position = (f: FlowTy, result: boolean): SemanticFlow => {
-            const made = flow(settled(f));
-            // The variable of a borrowed parameter means nothing.
-            if (f.tag === 'flow' && made.tag === 'flow' && (result || made.lensMode === 'own'))
-                effects.mark(made, f.effects);
+        const flow = (f: FlowTy): SemanticFlow => {
+            const { flows, table } = current;
+            let made = flows.get(f);
+            if (!made) flows.set(f, (made = table.share(unsharedFlow(f))));
+            return made;
+        };
+        /** A position of a function type. Someone performs the end of a lens that is in one. */
+        const parameter = (f: FlowTy): SemanticFlow => {
+            const { parameters, table } = current;
+            let made = parameters.get(f);
+            if (!made) {
+                made = unsharedFlow(settled(f));
+                // The variable of a borrowed parameter means nothing.
+                const owned = f.tag === 'flow' && made.tag === 'flow' && made.lensMode === 'own';
+                parameters.set(f, (made = table.share(made, owned ? f.effects : undefined)));
+            }
+            return made;
+        };
+        const result = (f: FlowTy): SemanticFlow => {
+            const { results, table } = current;
+            let made = results.get(f);
+            if (!made) {
+                const effect = f.tag === 'flow' ? f.effects : undefined;
+                results.set(f, (made = table.share(unsharedFlow(settled(f)), effect)));
+            }
             return made;
         };
         const state = (s: RawState): PlaceState => ({
@@ -776,6 +818,7 @@ export class ElaborationBuilder {
             place: final(s.place),
             type: type(s.type),
         });
+        const unit = bodyTerms.table.share({ tag: 'tuple', items: [] });
         /**
          * `found` with its place and records converted. A row that was filled in brought field
          * types.
@@ -786,13 +829,19 @@ export class ElaborationBuilder {
         }: P) => ({
             ...found,
             place: final(found.place),
-            ...(records && { records: records.map((r) => fieldsOnly(type(r))) }),
+            ...(records && {
+                records: records.map((r) => bodyTerms.table.share(fieldsOnly(type(r), unit))),
+            }),
         });
         const quantified = scheme.quantified.map(variable);
         const generic = new Set(quantified);
         const unresolved = new Set<string>();
         const body = type(bodyType);
+        // What was scanned before adds no variable, and says none earlier.
+        const scanned = new Set<SemanticType | SemanticFlow>();
         const scan = (t: SemanticType): void => {
+            if (scanned.has(t)) return;
+            scanned.add(t);
             if (t.tag === 'variable') {
                 if (!generic.has(t.id)) unresolved.add(t.id);
             } else if (t.tag === 'con') t.args.forEach(scan);
@@ -811,8 +860,15 @@ export class ElaborationBuilder {
                 if (t.throws) scan(t.throws);
             }
         };
-        const scanFlow = (f: SemanticFlow) =>
-            f.tag === 'plain' ? scan(f.value) : (scan(f.read), scan(f.write));
+        const scanFlow = (f: SemanticFlow): void => {
+            if (scanned.has(f)) return;
+            scanned.add(f);
+            if (f.tag === 'plain') scan(f.value);
+            else {
+                scan(f.read);
+                scan(f.write);
+            }
+        };
         scan(body);
         for (const node of this.nodes) if (node.type) scanFlow(flow(node.type));
         // A body that no call says may wait lowers as if the question had not come up.
@@ -844,7 +900,7 @@ export class ElaborationBuilder {
                 },
             ]),
         );
-        const result: Elaboration = {
+        const made: Elaboration = {
             schemaVersion: 1,
             id: this.context.id,
             // Placeholders: the checker's own syntax objects are attached after the detaching
@@ -932,7 +988,7 @@ export class ElaborationBuilder {
                     binding: final(m.binding),
                     ...(m.write ? { write: type(m.write) } : {}),
                 };
-                if (m.effects !== undefined) effects.mark(made, m.effects);
+                if (m.effects !== undefined) bodyTerms.effects.mark(made, m.effects);
                 return made;
             }),
             transitions: this.transitions.map((e) => ({
@@ -991,9 +1047,9 @@ export class ElaborationBuilder {
                 ...(scheme.rows && { rows: scheme.rows }),
                 ...(scheme.callsOnce && { callsOnce: scheme.callsOnce }),
                 type: (() => {
-                    effects = signatureEffects;
+                    current = signatureTerms;
                     const published = type(scheme.body);
-                    effects = bodyEffects;
+                    current = bodyTerms;
                     return published;
                 })(),
                 bodyType: body,
@@ -1004,9 +1060,9 @@ export class ElaborationBuilder {
                 unresolved: [...unresolved],
             },
         };
-        bodyEffects.seal(this.context.id, (ids) => solver.effects.generalize(ids));
-        signatureEffects.seal(this.context.id, schemeEffects(scheme.effects));
-        const detached = verifyIR ? structuredClone(result) : result;
+        bodyTerms.effects.seal(this.context.id, (ids) => solver.effects.generalize(ids));
+        signatureTerms.effects.seal(this.context.id, schemeEffects(scheme.effects));
+        const detached = verifyIR ? structuredClone(made) : made;
         // Keep the indexed source objects used by the legacy occurrence-type map.
         detached.source = source;
         detached.declaration = declaration;

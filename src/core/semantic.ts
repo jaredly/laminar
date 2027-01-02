@@ -116,22 +116,22 @@ export function semanticRecord(
  * A record with unit for the type of each field: its names and row, which is all that says where
  * each field is. A type that is not a record is returned as it is.
  */
-export const fieldsOnly = (type: SemanticType): SemanticType =>
+export const fieldsOnly = (
+    type: SemanticType,
+    unit: SemanticType = { tag: 'tuple', items: [] },
+): SemanticType =>
     type.tag === 'record'
         ? semanticRecord(
-              type.fields.map((f) => ({
-                  name: f.name,
-                  type: { tag: 'tuple', items: [] },
-              })),
+              type.fields.map((f) => ({ name: f.name, type: unit })),
               type.rest,
           )
         : type;
-/** A structural union over `row`. A row nothing constrained is the union with no cases. */
+/** The row of a union. One that nothing constrained has no cases. */
+export const unionRow = (row: SemanticType): SemanticType =>
+    row.tag === 'tuple' && !row.items.length ? semanticRecord([]) : row;
+/** A structural union over `row`. */
 export function semanticUnion(row: SemanticType): SemanticType {
-    return {
-        tag: 'union',
-        row: row.tag === 'tuple' && !row.items.length ? semanticRecord([]) : row,
-    };
+    return { tag: 'union', row: unionRow(row) };
 }
 export type TypeVariableId = string;
 /**
@@ -149,6 +149,10 @@ export type SemanticEffects = {
     includes: string[];
     /** Upper bounds, each of which holds: these names and whatever these sets hold. */
     limits?: { names: string[]; vars: string[] }[];
+};
+/** Takes the places that have an effect variable. */
+export type EffectMarker = {
+    mark(owner: { effects?: SemanticEffects }, id: number): void;
 };
 /** Collects the places that have an effect variable, then writes what each holds. */
 export function effectSealer() {
