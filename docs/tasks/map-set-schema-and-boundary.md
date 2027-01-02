@@ -70,4 +70,4 @@ host boundary, with clear rules for keys, duplicate entries, iteration order and
 - The Map and Set builtin types and layouts from
   [`docs/done/map-and-set.md`](../done/map-and-set.md).
 - Existing schema boundary support for lists, records and unions; see the
-  [platform unions tasks](README.md#platform-unions-and-the-tea-ui-performance-work).
+  [platform unions tasks](../done/tasks/platform-unions.md).
