@@ -178,11 +178,12 @@ function run(command: string, args: string[], cwd: string, env?: NodeJS.ProcessE
 
 /** The C type names the host needs, read from the generated header. */
 function declaredTypes(header: string) {
-    const list =
-        /typedef struct (lm_l_[0-9a-f]+) \{ const int64_t \*data; uint64_t length; \}/.exec(header);
+    const list = /typedef struct (lm_l_\w+) \{ const int64_t \*data; uint64_t length; \}/.exec(
+        header,
+    );
     if (!list) throw Error('No wire list of Int');
     const row =
-        /field map: f_6964=id, f_6f6e=on, f_7469746c65=title \*\/\ntypedef struct (lm_t_[0-9a-f]+) \{/.exec(
+        /field map: f_6964=id, f_6f6e=on, f_7469746c65=title \*\/\ntypedef struct (lm_t_\w+) \{/.exec(
             header,
         );
     if (!row) throw Error('No wire Row record');

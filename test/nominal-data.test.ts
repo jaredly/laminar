@@ -64,6 +64,17 @@ it('derives complete ordered union schemas from constructor imports', () => {
         ],
         // The builtin vector element buffer is always available.
         ['Vector', ['p0'], [['elements', true]]],
+        // So are the other builtin containers.
+        [
+            'Map',
+            ['p0', 'p1'],
+            [
+                ['key', true],
+                ['value', true],
+            ],
+        ],
+        ['Set', ['p0'], [['key', true]]],
+        ['StringBuilder', [], []],
     ]);
     // Multi-argument payloads are tuples; single payloads are the argument itself.
     const node = defs[4]!.fields[1]!.type;

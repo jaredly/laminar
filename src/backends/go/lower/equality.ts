@@ -3,7 +3,7 @@ import { isScalarStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { unsupported } from './layouts.ts';
-import { equalTables } from './maps.ts';
+import { tableFields } from './table-layouts.ts';
 import type { GoLowering } from './module.ts';
 
 /** Structural equality of two values of one layout, as a Go boolean. */
@@ -65,4 +65,55 @@ export function equalValues(low: GoLowering, left: Expr, right: Expr, id: string
             ' && ',
         )}`,
     ]);
+}
+
+/** The slot that holds `key`, or the empty one where it would go. */
+export function probe(low: GoLowering, id: string): string {
+    const [key] = tableFields(low, id);
+    return low.registry.vectorHelper('table_probe', id, (name) => ({
+        signature: goText`func ${name}(table ${low.names.type(id)}, hash uint64, key ${low.names.type(key)}) int`,
+        body: [
+            'mask := len(table.slots) - 1',
+            'i := int(hash & uint64(mask))',
+            {
+                head: 'for table.slots[i].occupied',
+                body: [
+                    {
+                        head: `if table.slots[i].hash == hash && ${equalValues(low, 'table.slots[i].key', 'key', key)}`,
+                        body: ['break'],
+                    },
+                    'i = (i + 1) & mask',
+                ],
+            },
+            'return i',
+        ],
+    }));
+}
+
+function equalTables(low: GoLowering, left: Expr, right: Expr, id: string): Expr {
+    const [, value] = tableFields(low, id);
+    const name = low.registry.vectorHelper('table_equal', id, (name) => ({
+        signature: goText`func ${name}(left, right ${low.names.type(id)}) bool`,
+        body: [
+            { head: 'if left.length != right.length', body: ['return false'] },
+            {
+                head: 'for _, slot := range left.slots',
+                body: [
+                    { head: 'if !slot.occupied', body: ['continue'] },
+                    `at := ${probe(low, id)}(right, slot.hash, slot.key)`,
+                    { head: 'if !right.slots[at].occupied', body: ['return false'] },
+                    ...(value
+                        ? [
+                              {
+                                  head: `if !${equalValues(low, 'slot.value', 'right.slots[at].value', value)}`,
+                                  body: ['return false'],
+                              },
+                          ]
+                        : []),
+                ],
+            },
+            'return true',
+        ],
+    }));
+    return low.code.go`${name}(${left}, ${right})`;
 }

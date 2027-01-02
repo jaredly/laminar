@@ -38,6 +38,7 @@ import {
     type FieldAccess,
     type WasmLayout,
 } from '../layout.ts';
+import { wordRecordLayouts } from '../word-records.ts';
 import { outlineFailures } from './failure-outline.ts';
 import { pruneUnreachable } from './prune.ts';
 import type { Builder } from './builder.ts';
@@ -83,6 +84,8 @@ export type WasmLowering = {
     readonly module: WasmModule;
     /** Layouts by id. `endpoint` adds the `read:` layouts it invents. */
     readonly layouts: Map<string, ConcreteLayout>;
+    /** The records with no inline field. See `word-records.ts`. */
+    readonly wordRecords: Set<string>;
     readonly abis: Map<string, ConcreteABI>;
     /** The function name of each concrete code (`code${n}`) and wrapper (`wrapper${n}`). */
     readonly codes: Map<string, string>;
@@ -139,7 +142,7 @@ export const layout = (low: WasmLowering, id: string): ConcreteLayout =>
 
 /** The physical layout of a concrete layout, from `layout.ts`. */
 export const physicalLayout = (low: WasmLowering, id: string): WasmLayout =>
-    wasmLayout(layout(low, id), (child) => low.layouts.get(child));
+    wasmLayout(layout(low, id), (child) => low.layouts.get(child), low.wordRecords.has(id));
 
 export const physicalFields = (low: WasmLowering, id: string): readonly FieldAccess[] =>
     physicalLayout(low, id).fields;
@@ -514,11 +517,17 @@ export function startModule(
             });
     }
     runtime(module);
+    const layouts = new Map(program.layouts.map((l) => [l.id, l]));
+    const wordRecords = wordRecordLayouts(
+        program,
+        (id) => layouts.get(id) ?? unsupported(`Unknown layout ${id}`),
+    );
     return {
         program,
+        wordRecords,
         options,
         module,
-        layouts: new Map(program.layouts.map((l) => [l.id, l])),
+        layouts,
         abis: new Map(program.abis.map((a) => [a.id, a])),
         codes: new Map(program.code.map((c, n) => [c.id, `code${n}`])),
         wrappers: new Map(program.wrappers.map((w, n) => [w.id, `wrapper${n}`])),

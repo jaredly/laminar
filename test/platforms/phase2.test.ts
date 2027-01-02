@@ -188,7 +188,7 @@ test('names an unknown field and where it is, at every level', () => {
 });
 test('names an unknown profile and lists the known ones', () => {
     expect(refusal({ ...manifest, adapters: { 'rust-native': {} } })).toBe(
-        'platform/config: Unknown profile "rust-native" in "adapters"; expected one of c-native, go-native, ts-node, ts-browser, wasm-direct-node, wasm-direct-browser',
+        'platform/config: Unknown profile "rust-native" in "adapters"; expected one of c-native, c-android, go-native, ts-node, ts-browser, wasm-direct-node, wasm-direct-browser',
     );
 });
 test('refuses fields that version 1 had, with what replaced them', () => {

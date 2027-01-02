@@ -5,6 +5,7 @@ import { add, drop, global, globalSet, load, op, ret, store, trap } from '../run
 import { Builder } from './builder.ts';
 import { builderList, unit, type WasmLowering } from './module.ts';
 import type { NativeCall } from './natives.ts';
+import { lengthOf, textOf } from './builder-text.ts';
 import { display } from './values.ts';
 
 // A `StringBuilder` is a box of its buffer, length and capacity. It is changed where it is, and an
@@ -18,27 +19,12 @@ import { display } from './values.ts';
 // buffer of a copy is not in the list: it is as old as the copy's box, so the two go together.
 const minCapacity = 16;
 
-export const textOf = (builder: I): I => load(builder, builderBox.data);
-export const lengthOf = (builder: I): I => load(builder, builderBox.length);
 const capacityOf = (builder: I): I => load(builder, builderBox.capacity);
 
 // The two words in front of a buffer, which only the header of a boxed value would use.
 const nextWord = -wasmHeaderBytes,
     ownerWord = nextWord + 4;
 const beside = (buffer: I, offset: number): I => add(buffer, i32(offset));
-
-/** A new box with a buffer that has the text and no room for more. */
-export function copyBuilder(b: Builder, builder: I): I {
-    const length = b.save(lengthOf(builder)),
-        data = b.local();
-    b.emit(
-        iff(length, [
-            set(data, call('allocate', length)),
-            ins('memory.copy', [get(data), textOf(builder), length]),
-        ]),
-    );
-    return b.words([get(data), length, length]);
-}
 
 /** Calls a function of the module, which `build` writes the first time it is needed. */
 function helper(

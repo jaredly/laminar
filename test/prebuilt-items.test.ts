@@ -223,7 +223,7 @@ describe('determinism', () => {
                         '--out',
                         out,
                         '--only',
-                        '^(hello|examples/snake\\.lm|benchmarks/crc32\\.lm)$',
+                        '^(hello|examples/programs/snake\\.lm|benchmarks/crc32\\.lm)$',
                     ],
                     { stderr: 'pipe', stdout: 'pipe' },
                 );

@@ -396,7 +396,7 @@ describe('the interface fingerprint', () => {
             profiles: ['c-native'],
             emit: () => ({
                 files: [],
-                recipe: {} as AssemblyRecipe,
+                recipe: { generated: [] as string[] } as unknown as AssemblyRecipe,
                 ...(abiFingerprint ? { abiFingerprint } : {}),
             }),
         });

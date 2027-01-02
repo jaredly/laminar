@@ -32,8 +32,9 @@ export function optionGoTypes(source: string): OptionGoTypes {
         optTree,
         tree: match(`func ${optTree}_Some\\(v0 (\\w+)\\)`),
         rec: match(`type LmRunRecordArgs struct \\{\\s*A0 (\\w+)`),
-        shape: match(`type LmRunShapeArg0 = (\\w+)`),
-        chain: match(`type LmRunChainArg0 = (\\w+)`),
+        // A union with a declared name is emitted under it.
+        shape: 'LookupShape',
+        chain: 'LookupChain',
         optChain: match(`__Get_Link\\(value \\w+\\) \\(v0 int64, v1 \\*(\\w+)`),
         failing: match(`type LmRunFailingResult = (\\w+)`),
         err: match(`type LmOpFailingOutcome = Outcome\\[\\w+, (\\w+)\\]`),

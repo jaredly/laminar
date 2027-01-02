@@ -6,7 +6,7 @@
 // concrete union layouts number their cases independently, so a backend must locate a case in a
 // concrete layout BY NAME (`mapConcreteCase`), never by comparing positions or numbers.
 import type { ConcreteField, ConcreteLayout } from '../concrete-ir/concrete-ir.ts';
-import type { SourceName } from '../boundary/types.ts';
+import type { SourceName } from '../source-name.ts';
 import { compareCodePoints } from '../core/text.ts';
 import type {
     BoundaryErrorPlan,

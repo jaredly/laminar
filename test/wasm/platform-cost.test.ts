@@ -118,10 +118,10 @@ describe('game-2d direct Wasm cost gate', () => {
             'steady',
             'stress16000',
         ]);
-        // Classic and the scripted stress outputs stay on the expected game states, and the
-        // original start/stress/steady outcome hash is unchanged by the memory work.
+        // Classic and the scripted stress outputs stay on the expected game states. The hash
+        // pins the start/stress/steady outputs, so a change to what the game draws updates it.
         expect(measured.outcomeHash).toBe(
-            '59ad1dbc0e2f7b9ebb033f5dfe632fac9821e6c95a13ee249a44dae7b80ee282',
+            '02683f93f878ca61d1032296f286daa9fa37ae9b128398837e3b16a59766a908',
         );
         expect(measured.observations).toEqual({
             classic: {

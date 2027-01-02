@@ -258,30 +258,30 @@ typedef struct { const char *code; const char *message; } lm_failure;
 
 /* wire record 0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 */
 /* field map: (empty record) */
-typedef struct lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 {
+typedef struct lm_t_HostEmpty {
     uint8_t reserved; /* empty record placeholder */
-} lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773;
+} lm_t_HostEmpty;
 
 /* wire record a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c */
 /* field map: f_78=x */
-typedef struct lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c {
+typedef struct lm_t_HostInner {
     uint32_t f_78;/* x */
-} lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c;
+} lm_t_HostInner;
 
 /* wire record 9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef */
 /* field map: f_62=b, f_6279746573=bytes, f_656d707479=empty, f_66=f, f_69=i, f_696e6e6572=inner, f_73=s, f_753332=u32, f_753634=u64, f_7538=u8 */
-typedef struct lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef {
+typedef struct lm_t_HostPayload {
     uint8_t f_62;/* b */
     lm_view f_6279746573;/* bytes */
-    lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 f_656d707479;/* empty */
+    lm_t_HostEmpty f_656d707479;/* empty */
     double f_66;/* f */
     int64_t f_69;/* i */
-    lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c f_696e6e6572;/* inner */
+    lm_t_HostInner f_696e6e6572;/* inner */
     lm_view f_73;/* s */
     uint32_t f_753332;/* u32 */
     uint64_t f_753634;/* u64 */
     uint8_t f_7538;/* u8 */
-} lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef;
+} lm_t_HostPayload;
 
 /* wire record e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 */
 /* field map: f_636f6465=code, f_6d657373616765=message */
@@ -305,19 +305,19 @@ typedef struct lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590
 } lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd;
 
 /* checked-error row 2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 */
-typedef struct lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 {
+typedef struct lm_e_HostError {
     uint32_t tag; /* one-based case discriminator; zero is invalid */
     union {
         struct { lm_t_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 v0; } c1;/* BadRecord */
         struct { uint8_t reserved; } c2;/* Empty */
     } as;
-} lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76;
+} lm_e_HostError;
 
 typedef struct lm_host_0_outcome {
     lm_status status;
     union {
-        struct { lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef value; } ok;
-        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        struct { lm_t_HostPayload value; } ok;
+        struct { lm_e_HostError error; } declared;
         lm_failure failure;
     } as;
     lm_owner owner;
@@ -327,7 +327,7 @@ typedef struct lm_host_1_outcome {
     lm_status status;
     union {
         struct { uint8_t value; } ok;
-        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        struct { lm_e_HostError error; } declared;
         lm_failure failure;
     } as;
     lm_owner owner;
@@ -343,14 +343,14 @@ typedef struct lm_host_2_outcome {
 } lm_host_2_outcome;
 
 typedef struct lm_app_0_args {
-    lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef a0;/* parameter 0 */
+    lm_t_HostPayload a0;/* parameter 0 */
 } lm_app_0_args;
 
 typedef struct lm_app_0_outcome {
     lm_status status;
     union {
-        struct { lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef value; } ok;
-        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        struct { lm_t_HostPayload value; } ok;
+        struct { lm_e_HostError error; } declared;
         lm_failure failure;
     } as;
     lm_owner owner;
@@ -377,7 +377,7 @@ typedef struct lm_app_2_outcome {
     lm_status status;
     union {
         struct { uint32_t value; } ok;
-        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        struct { lm_e_HostError error; } declared;
         lm_failure failure;
     } as;
     lm_owner owner;
@@ -408,7 +408,7 @@ typedef struct lm_app_4_outcome {
 /* The host supplies one implementation and one borrowed context per instance. */
 typedef struct {
     void *context;
-    lm_status (*host_0)(void *context, const lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef *a0, lm_host_0_outcome *out);
+    lm_status (*host_0)(void *context, const lm_t_HostPayload *a0, lm_host_0_outcome *out);
     lm_status (*host_1)(void *context, uint32_t a0, lm_host_1_outcome *out);
     lm_status (*host_2)(void *context, lm_host_2_outcome *out);
 } lm_host;

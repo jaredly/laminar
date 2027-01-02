@@ -1,4 +1,3 @@
-import { concreteBlocks, type ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import {
     inlineField,
@@ -17,7 +16,6 @@ import {
     literal,
     literalScalar,
     physicalFields,
-    physicalLayout,
     scalarKind,
     scalarRead,
     tableIndex,
@@ -293,11 +291,7 @@ export function endpoint(low: WasmLowering, id: string): string {
         key: '[null,null,"data"]',
         origin: { kind: 'aggregate', items: parts },
         kind: parts.length ? 'record' : 'unit',
-        fields: parts.map((layout, n) => ({
-            kind: 'value',
-            layout,
-            name: `item${n}`,
-        })),
+        fields: parts.map((layout, n) => ({ kind: 'value', layout, name: `item${n}` })),
     });
     return name;
 }
@@ -335,53 +329,5 @@ function focusItems(f: FunctionState, items: IRPattern[], lens: I, layoutId: str
         const next = field?.layout ?? layoutId;
         return focus(f, p, b.project(lens, n, context), next);
     });
-    return partsLens(f, parts, layoutId);
-}
-
-const tupleLenses = new WeakMap<WasmLowering, boolean>();
-
-/** Whether any code of the program can make a tuple lens, with `~(a, b)` or in a `case`. */
-export function makesTupleLenses(low: WasmLowering): boolean {
-    let found = tupleLenses.get(low);
-    if (found === undefined) {
-        const makes = (block: ConcreteBlock): boolean =>
-            block.instructions.some(
-                (i) =>
-                    i.op === 'lens-tuple' || i.op === 'case-focus' || concreteBlocks(i).some(makes),
-            );
-        found = low.program.code.some((code) => makes(code.body));
-        tupleLenses.set(low, found);
-    }
-    return found;
-}
-
-/** A lens made of the lenses `parts`, whose value is a tuple of layout `layoutId`. */
-export function partsLens(f: FunctionState, parts: I[], layoutId: string): I {
-    const { b } = f;
-    const words = b.words(parts);
-    return b.lens(1, words, parts.length, 0, tupleShape(f, layoutId, false));
-}
-
-/**
- * Where the parts of a tuple of layout `layoutId` are, for a tuple lens: see `locatePart` in the
- * runtime. With `nested`, each part that is itself a tuple has its shape too.
- */
-export function tupleShape(f: FunctionState, layoutId: string, nested: boolean): I {
-    const { b, low } = f;
-    const record = layout(low, layoutId);
-    // A callable or an environment is a record too, but no tuple lens holds one as its parts.
-    const data = record.fields.every((field) => 'layout' in field && field.layout);
-    if (record.kind !== 'record' || !data) return i32(0);
-    const { size, fields } = physicalLayout(low, layoutId);
-    const inner = nested
-        ? children(low, layoutId).map((child) => tupleShape(f, child, true))
-        : fields.map(() => i32(0));
-    const plain =
-        inner.every((shape) => shape.immediate === 0) &&
-        fields.every((field, n) => field.access === 'reference' && field.offset === n * 4);
-    if (plain) return i32(0);
-    return b.words([
-        i32(size),
-        ...fields.flatMap((field, n) => [i32(projectionContext(field)), inner[n]!]),
-    ]);
+    return b.tupleLens(parts, fields);
 }

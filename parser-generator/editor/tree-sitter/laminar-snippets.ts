@@ -50,6 +50,9 @@ export const snippets: readonly string[] = [
     'x :: [...A.B]',
     // Signatures with a `where` clause
     'x :: (a) => a where []',
+    // A predicate constraint, on its own and inside the brackets
+    'x :: (a) => a where Hashable(a)',
+    'x :: (a) => a where [Hashable(a), a.f : a]',
     'x :: (a) => a where [a.f : (a) => a]',
     'x :: (a) => a where [a.f : (a) => a, a.g : (a) ={!e}> a]',
     'x :: (a) => a where [a.f : (a) => a\na.g : a]',

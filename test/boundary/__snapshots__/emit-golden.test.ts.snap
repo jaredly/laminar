@@ -185,6 +185,30 @@ exports[`emitBoundary golden output scalar on ts-node 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/program-bindings.json",
       "role": "binding",
       "sha256": "<hash>",
@@ -214,6 +238,26 @@ exports[`emitBoundary golden output scalar on ts-node 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -258,6 +302,30 @@ exports[`emitBoundary golden output scalar on ts-browser 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/program-bindings.json",
       "role": "binding",
       "sha256": "<hash>",
@@ -287,6 +355,26 @@ exports[`emitBoundary golden output scalar on ts-browser 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -657,6 +745,30 @@ exports[`emitBoundary golden output union-list on ts-node 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -692,6 +804,26 @@ exports[`emitBoundary golden output union-list on ts-node 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -741,6 +873,30 @@ exports[`emitBoundary golden output union-list on ts-browser 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -776,6 +932,26 @@ exports[`emitBoundary golden output union-list on ts-browser 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -1151,6 +1327,30 @@ exports[`emitBoundary golden output recursive on ts-node 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -1186,6 +1386,26 @@ exports[`emitBoundary golden output recursive on ts-node 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -1235,6 +1455,30 @@ exports[`emitBoundary golden output recursive on ts-browser 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -1270,6 +1514,26 @@ exports[`emitBoundary golden output recursive on ts-browser 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -1645,6 +1909,30 @@ exports[`emitBoundary golden output hosted-operations on ts-node 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/program-bindings.json",
       "role": "binding",
       "sha256": "<hash>",
@@ -1674,6 +1962,26 @@ exports[`emitBoundary golden output hosted-operations on ts-node 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -1718,6 +2026,30 @@ exports[`emitBoundary golden output hosted-operations on ts-browser 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/program-bindings.json",
       "role": "binding",
       "sha256": "<hash>",
@@ -1747,6 +2079,26 @@ exports[`emitBoundary golden output hosted-operations on ts-browser 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -1951,6 +2303,30 @@ exports[`emitBoundary golden output abi3-reference on ts-node 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -1992,6 +2368,26 @@ exports[`emitBoundary golden output abi3-reference on ts-node 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -2046,6 +2442,30 @@ exports[`emitBoundary golden output abi3-reference on ts-browser 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -2087,6 +2507,26 @@ exports[`emitBoundary golden output abi3-reference on ts-browser 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -2141,6 +2581,30 @@ exports[`emitBoundary golden output abi3-hosted on ts-node 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -2182,6 +2646,26 @@ exports[`emitBoundary golden output abi3-hosted on ts-node 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -2236,6 +2720,30 @@ exports[`emitBoundary golden output abi3-hosted on ts-browser 1`] = `
     },
     {
       "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/open-table.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/resource-limits.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/scalars.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
+      "path": "host/ts/laminar_generated/structural-hash.ts",
+      "role": "source",
+      "sha256": "<hash>",
+    },
+    {
+      "bytes": "<bytes>",
       "path": "host/ts/laminar_generated/bindings.ts",
       "role": "binding",
       "sha256": "<hash>",
@@ -2277,6 +2785,26 @@ exports[`emitBoundary golden output abi3-hosted on ts-browser 1`] = `
       },
       {
         "path": "host/ts/laminar_generated/errors.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },

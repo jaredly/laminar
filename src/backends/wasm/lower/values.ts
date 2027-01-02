@@ -29,17 +29,20 @@ import {
 import {
     capacityOf,
     countOf,
-    disposeEntries,
     eachSlot,
-    findSlot,
+    emptySlot,
+    home,
+    maskOf,
     newSlots,
+    next,
     slotAt,
     slotHash,
     slotKey,
     slotValue,
+    writeCount,
     writeSlot,
 } from './tables.ts';
-import { copyBuilder, lengthOf, textOf } from './string-builders.ts';
+import { copyBuilder, lengthOf, textOf } from './builder-text.ts';
 import { loadStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 
 /** Put a string on the output, one character per call. */
@@ -966,4 +969,76 @@ function disposeList(low: WasmLowering, b: Builder, id: string, p: I, head: stri
         b.emit(ins('br', [], 'disposeLoop'));
     });
     blockLoop(b, 'disposeEnd', 'disposeLoop', body);
+}
+
+const probes = new WeakMap<WasmLowering, Map<string, string>>();
+
+/** Find an equal key or the first empty slot in a table with positive capacity. */
+export function probeSlot(low: WasmLowering, table: I, key: I, hash: I, keyLayout: string): I {
+    let names = probes.get(low);
+    if (!names) probes.set(low, (names = new Map()));
+    let name = names.get(keyLayout);
+    if (!name) {
+        name = 'probe_slot_' + names.size;
+        names.set(keyLayout, name);
+        const fn = func(name, 3);
+        fn.params[2]!.type = 'i64';
+        low.module.functions.push(fn);
+        const b = new Builder(fn);
+        const slots = b.save(load(get('p0'))),
+            mask = b.save(maskOf(capacityOf(get('p0')))),
+            index = b.local();
+        b.emit(set(index, home(get('p2'), mask)));
+        const body = b.into(() => {
+            const slot = b.save(slotAt(slots, get(index))),
+                key = b.save(slotKey(slot));
+            b.emit(iff(op('i32.eqz', key), [ret(slot)]));
+            b.emit(
+                iff(op('i64.eq', slotHash(slot), get('p2')), [
+                    iff(call(equality(low, keyLayout), key, get('p1')), [ret(slot)]),
+                ]),
+            );
+            b.emit(set(index, next(get(index), mask)));
+            b.emit(ins('br', [], 'probe'));
+        });
+        blockLoop(b, 'probeEnd', 'probe', body);
+        b.trap(5);
+    }
+    return call(name, table, key, hash);
+}
+
+/** Find a live slot or return zero. Equality reuses the stored hash to probe. */
+export function findSlot(
+    low: WasmLowering,
+    b: Builder,
+    table: I,
+    key: I,
+    hash: () => I,
+    keyLayout: string,
+): I {
+    const found = b.local();
+    b.emit(set(found, i32(0)));
+    b.emit(
+        iff(
+            countOf(table),
+            b.into(() => {
+                const slot = b.save(probeSlot(low, table, key, hash(), keyLayout));
+                b.emit(iff(slotKey(slot), [set(found, slot)]));
+            }),
+        ),
+    );
+    return get(found);
+}
+
+export const disposeItem = (low: WasmLowering, value: I, id: string): I =>
+    drop(call('drop_value', value, tableIndex(low, disposer(low, id))));
+
+export function disposeEntries(low: WasmLowering, b: Builder, id: string, table: I): void {
+    const [key, value] = children(low, id);
+    eachSlot(b, table, (slot) => {
+        b.emit(disposeItem(low, slotKey(slot), key!));
+        if (value) b.emit(disposeItem(low, slotValue(slot), value));
+        b.emit(emptySlot(slot));
+    });
+    b.emit(writeCount(table, i32(0)));
 }

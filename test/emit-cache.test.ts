@@ -254,12 +254,16 @@ describe('over every example', () => {
         const shared = new ItemCache();
         let examples = 0;
         let wasm = 0;
+        const uncacheable: string[] = [];
         for (const example of checkedExamples(shared)) {
             if (!example.checked) continue;
             examples++;
             const program = lowerCheckedProgram(example.checked);
             const optimized = prepareProgram(program, undefined, shared.units);
             const { emitted } = shared;
+            const cacheable = optimizedProgramKey(optimized, false, shared.units) !== undefined;
+            if (!cacheable) uncacheable.push(example.id);
+            const bypassed = emitted.stats.bypassed;
             for (const options of [tsOptions, hotOptions]) {
                 const wanted = outcome(() => lowerOptimizedTs(optimized, options).code);
                 const run = () =>
@@ -275,6 +279,7 @@ describe('over every example', () => {
                 expect(run()).toEqual(wanted);
                 expect(outcome(() => lowerOptimizedTs(optimized, options).code)).toEqual(wanted);
             }
+            if (cacheable) expect(emitted.stats.bypassed).toBe(bypassed);
             const wanted = outcome(() => emitOptimizedWasm(program, optimized));
             const cached = () =>
                 outcome(() =>
@@ -308,7 +313,9 @@ describe('over every example', () => {
         expect(wasm).toBeGreaterThan(20);
         const { stats } = shared.emitted;
         expect(stats.hits).toBeGreaterThan(examples);
-        expect(stats.bypassed).toBe(0);
+        // Top-level expressions are not keyed, and this one has more of them than
+        // `MAX_UNKEYED_UNITS`.
+        expect(uncacheable).toEqual(['examples/language/number-text.lm']);
     }, 900_000);
 
     it('keeps C and Go source, and gives the same concrete program', () => {
