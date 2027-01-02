@@ -46,7 +46,7 @@ explain the non-obvious cells.
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Maps, sets & `Hashable` keys | Yes | No | Yes | Yes | Yes | Yes |
-| Ordering (`compare`, `Ordering`, `derive ord`)³⁰ | Yes | Unverified | Unverified | Unverified | Unverified | Unverified |
+| Ordering (`compare`, `Ordering`, `derive ord`)³⁰ | Yes | Unverified | Yes | Yes | Yes | Yes |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
 | Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
 | `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
@@ -173,10 +173,11 @@ explain the non-obvious cells.
     the browser builds, and the JavaScript flavour of `lowerTs`) and direct Wasm. Linear/JS has no `Map` or
     `Set`, so it refuses them with a diagnostic, as it refuses any program that uses one (its keyed loop over
     a vector works). Lean refuses table loops too. See [`for` loops](language-guide.md#keys-maps-and-sets).
-30. `test/ordering.test.ts` passes on the reference target, and on C built without the sanitizer. On
-    `ts` the integer-extremes program needs exact integers, and on direct Wasm comparing two lists of
-    300,000 elements runs out of memory. The other cells are not yet evidence. Allocation per
-    comparison is not measured on any backend. See the [ordering plan](done/ordering-and-comparators.md).
+30. `test/ordering.test.ts` passes on the reference target, `ts` (the integer extremes with exact
+    integers), C (built without the sanitizer; the sanitized build has not run), Go and direct Wasm.
+    It does not run on Linear/JS. On direct Wasm a comparison allocates, about 80 bytes per element
+    of two `List(Int)`, and nothing is freed during a run. Allocation is not measured on the other
+    backends. See the [ordering plan](done/ordering-and-comparators.md).
 31. Float display (string interpolation and assertion messages) is ECMAScript `Number::toString` text on every
     target. C, Go and direct Wasm compile one Laminar definition; the reference evaluator and generic TypeScript use
     JavaScript `String`. Both are checked against the same vectors, including NaN, infinities, `-0`, subnormals and

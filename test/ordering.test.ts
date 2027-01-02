@@ -48,9 +48,11 @@ fn apply2(f, x, y) {
 }
 `;
 
-const samples: { name: string; source: string; expected: unknown }[] = [
+const samples: { name: string; source: string; expected: unknown; ints?: 'exact' }[] = [
     {
         name: 'Int, U8, U32 and U64 are numeric, at the extremes too',
+        // The 64-bit extremes are outside the `ts` target's default `Int` range.
+        ints: 'exact',
         source: `{
     (sign(Int.compare(1, 2)), sign(Int.compare(2, 2)), sign(Int.compare(3, 2)),
      sign(Int.compare(-9223372036854775808, 9223372036854775807)),
@@ -569,6 +571,10 @@ fn f() {
     });
 });
 
+// Direct Wasm frees nothing before a run ends, so the six lists of the sample below need far more
+// than the default arena of 16 MiB: about 320 MiB to build them, and 70 MiB more to compare them.
+const deepWasmPages = 8192;
+
 // A compiled backend with a small stack shows whether `List.compare` is tail recursive. The
 // reference evaluator is too slow at building a list this long, so it is left out.
 const deepSource = `(sign(List.compare(build(300000, []), build(300000, []))),
@@ -579,15 +585,19 @@ describe('Ordering and compare members', () => {
     for (const backend of backends.filter((name) => name !== 'reference'))
         it(
             `List.compare of 300000 elements in constant stack on ${backend}`,
-            () => expectRun(backend, head + deepSource, { expected: normalize([0, 1, -1]) }),
+            () =>
+                expectRun(backend, head + deepSource, {
+                    expected: normalize([0, 1, -1]),
+                    maxMemoryPages: deepWasmPages,
+                }),
             300_000,
         );
 
-    for (const { name, source, expected } of samples)
+    for (const { name, source, expected, ints } of samples)
         for (const backend of backends)
             it(
                 `${name} on ${backend}`,
-                () => expectRun(backend, head + source, { expected: normalize(expected) }),
+                () => expectRun(backend, head + source, { expected: normalize(expected), ints }),
                 120_000,
             );
 });

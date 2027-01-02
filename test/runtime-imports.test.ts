@@ -26,9 +26,9 @@ import { referenceRun } from './backend/reference-run.ts';
 import { runTestHost } from './platforms/test-host.ts';
 import { Solver, fn, plain, reads, con } from '../src/frontend/types.ts';
 
-/** Only the full compiler includes the bundled number library, which some probes go through. */
+/** Only the full compiler includes the bundled libraries, which some probes go through. */
 const typed = (source: string) =>
-    source.includes('Int.parse') ? checkSource(source) : typedProgram(source);
+    /Int\.parse|String\.compare/.test(source) ? checkSource(source) : typedProgram(source);
 
 const compile = (source: string, target = cTestTarget('test')) => {
     const p = typed(checkedEntry(source));
@@ -128,6 +128,7 @@ const probes: Record<string, string> = {
     stringBuilderAppend: '{ let mut b = StringBuilder.empty()\n StringBuilder.append(~b, 1) }',
     stringBuilderTake: '{ let mut b = StringBuilder.empty()\n StringBuilder.take(~b) }',
     stringBuilderByteCount: '{ let b = StringBuilder.empty()\n StringBuilder.byteCount(~b) }',
+    // only the bundled ordering library names it
     stringCompare: 'String.compare("a", "b")',
     getInput: 'getInput("")',
     print: 'print("x")',
@@ -219,6 +220,9 @@ for (const entry of runtimeImports) {
                     { unit: p.units.at(-1)!.id, arguments: [] },
                 ]);
             };
+            // A probe through a library shows nothing unless the library's code reaches the native.
+            if (entry.name === 'stringCompare')
+                expect(JSON.stringify(concrete(source).code)).toContain('native/stringCompare');
             if (entry.backends.includes('wasm')) {
                 const p = program(source);
                 const wasm = compileConcreteProgram(

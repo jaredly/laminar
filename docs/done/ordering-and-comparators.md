@@ -3,10 +3,13 @@
 Status: complete, 2026-12-31, for the
 [ordering and comparators task](tasks/ordering-and-comparators.md).
 
-**Partly verified (2027-01-01, at the merge into main):** `test/ordering.test.ts` was run. It fails on
-`ts` for the integer extremes (they need exact integers) and on direct Wasm for two lists of 300,000
-elements (out of memory). C was run without the sanitizer, which the merging machine lacks. No
-allocation result was measured.
+**Verified (2027-01-01):** `test/ordering.test.ts` passes on the reference target, `ts`, direct
+Wasm, Go, and C built at `-O0` and `-O2` without the sanitizer, which the Windows machine that ran
+it lacks. The sanitized C build has not run. The integer extremes use exact integers on `ts`. The
+two lists of 300,000 elements run on the compiled targets only, and on direct Wasm they need a
+larger arena than the default 16 MiB: Wasm frees nothing during a run, and building the lists alone
+takes about 320 MiB. Comparing them takes about 70 MiB more, roughly 80 bytes per element compared.
+Allocation per comparison was not measured on the other backends.
 
 ## Goal
 
