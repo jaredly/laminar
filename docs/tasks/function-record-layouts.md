@@ -67,3 +67,8 @@ program. The caching task covers that.
   with the formatter and the `on` program above.
 - The concrete IR verifier checks the new rules, and the runtime-spec tests pass on C, Go and Wasm.
 - Code size, compile time and the function call benchmarks are compared before and after.
+
+## Plan
+
+Tuple lenses are decided: calls through a function value always pass them whole. See the
+[implementation plan](../plans/function-record-layouts.md).
