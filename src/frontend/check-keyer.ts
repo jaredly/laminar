@@ -5,7 +5,7 @@
 import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { importScheme } from '../core/ir-scheme.ts';
-import { encodeValue } from '../cache/item-codec.ts';
+import { textOfValue } from '../cache/item-codec.ts';
 import { optionsFingerprint, unitSalt } from '../item-cache.ts';
 import type { GroupMemo } from '../cache-types.ts';
 import type { ModuleUnit } from '../module-graph.ts';
@@ -70,7 +70,7 @@ export class CheckKeyer {
         if (!this.#groupMemo) return;
         const hashed = (value: unknown): string => {
             try {
-                return stableHash(encodeValue(value));
+                return stableHash(textOfValue(value));
             } catch {
                 return stableHash(`unhashable ${this.#unhashable++}`);
             }

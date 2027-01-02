@@ -12,6 +12,7 @@ import {
     encodeValue,
     ITEM_CODEC_VERSION,
     ItemCodecError,
+    textOfValue,
     type CheckedItem,
 } from '../src/cache/item-codec.ts';
 import { isElaboration } from '../src/frontend/elaborated.ts';
@@ -41,6 +42,25 @@ const roundTrip = (value: unknown) => {
     const decoded = decodeValue(encodeValue(value));
     expect(decoded).toBeDefined();
     return decoded!.value;
+};
+
+/** The objects in `value` by identity, and how many places hold one that another holds too. */
+const objectsIn = (value: unknown): { objects: number; repeats: number } => {
+    const met = new Set<object>();
+    let repeats = 0;
+    const visit = (node: unknown): void => {
+        if (typeof node !== 'object' || node === null) return;
+        if (met.has(node)) {
+            repeats++;
+            return;
+        }
+        met.add(node);
+        if (node instanceof Map) for (const pair of node) pair.forEach(visit);
+        else if (node instanceof Set) node.forEach(visit);
+        else Object.values(node).forEach(visit);
+    };
+    visit(value);
+    return { objects: met.size, repeats };
 };
 
 describe('value codec', () => {
@@ -84,9 +104,75 @@ describe('value codec', () => {
         expect(() => encodeValue(new Point())).toThrow(ItemCodecError);
         expect(() => encodeValue(new Date())).toThrow(ItemCodecError);
         expect(() => encodeValue(cycle)).toThrow('cycle');
-        // A shared subtree is not a cycle.
-        const shared = { n: 1 };
-        expect(same(roundTrip([shared, shared]), [shared, shared])).toBe(true);
+    });
+
+    it('says where what it refuses is', () => {
+        const at = (value: unknown) => () => encodeValue(value);
+        const bad = () => 1;
+        expect(at({ a: [1, { f: bad }] })).toThrow('Cannot encode a function at $.a[1].f');
+        expect(at(new Map([['k', new Set([bad])]]))).toThrow('function at $.get(k).item');
+        expect(at([new Map([[new Date(), 1]])])).toThrow('Cannot encode Date at $[0].key');
+        expect(at(bad)).toThrow('Cannot encode a function at $');
+        const cycle: unknown[] = [1];
+        cycle.push({ back: cycle });
+        expect(at({ cycle })).toThrow('Cannot encode a cycle at $.cycle[1].back');
+    });
+
+    it('gives back one object for one object, wherever it is', () => {
+        const inner = { name: 'inner' };
+        const outer = { first: inner, second: inner };
+        const list = [outer, inner];
+        const value = {
+            direct: [inner, outer, outer],
+            lists: [list, list],
+            map: new Map<unknown, unknown>([
+                ['a', outer],
+                [inner, list],
+            ]),
+            set: new Set<unknown>([outer, inner, list]),
+            equal: { name: 'inner' },
+        };
+        const back = roundTrip(value) as typeof value;
+        expect(same(back, value)).toBe(true);
+        expect(objectsIn(back)).toEqual(objectsIn(value));
+        const [one, two, three] = back.direct as [typeof inner, typeof outer, typeof outer];
+        expect(three).toBe(two);
+        expect(two.first).toBe(one);
+        expect(two.second).toBe(one);
+        expect(back.lists[0]).toBe(back.lists[1]!);
+        expect(back.lists[0]![0]).toBe(two);
+        expect(back.map.get('a')).toBe(two);
+        expect(back.map.get(one)).toBe(back.lists[0]);
+        expect(back.set.has(two) && back.set.has(one) && back.set.has(back.lists[0])).toBe(true);
+        // Equal, but it was another object, and still is.
+        expect(back.equal).not.toBe(one);
+    });
+
+    it('refuses a cycle through shared objects', () => {
+        const shared: { back?: unknown } = {};
+        const value = [shared, shared, new Map([['k', shared]])];
+        shared.back = new Set([value]);
+        expect(() => encodeValue(value)).toThrow('cycle');
+    });
+
+    it('refuses a table entry that refers to itself or to a later one', () => {
+        const entry = (table: unknown[]) =>
+            JSON.stringify([ITEM_CODEC_VERSION, 'value', [], table, '\u007f0']);
+        expect(decodeValue(entry([[0, 1]]))).toEqual({ value: [1] });
+        expect(() => decodeValue(entry([[0, '\u007f0']]))).toThrow(ItemCodecError);
+        expect(() => decodeValue(entry([[0, '\u007f1'], [0]]))).toThrow(ItemCodecError);
+    });
+
+    it('gives equal values one text to hash, however they share', () => {
+        const part = { name: 'x', items: [1] };
+        const copy = { name: 'x', items: [1] };
+        expect(encodeValue([part, part])).not.toBe(encodeValue([part, copy]));
+        expect(textOfValue([part, part])).toBe(textOfValue([part, copy]));
+        expect(textOfValue([part, part])).not.toBe(textOfValue([part]));
+        const cycle: unknown[] = [];
+        cycle.push(cycle);
+        expect(() => textOfValue(cycle)).toThrow(ItemCodecError);
+        expect(() => textOfValue([() => 1])).toThrow(ItemCodecError);
     });
 
     it('reads another version or kind as a miss and garbage as an error', () => {
@@ -122,6 +208,13 @@ describe('item codec', () => {
         expect(same(back, first)).toBe(true);
         expect(Object.isFrozen(back)).toBe(true);
         expect(Object.isFrozen(back.source)).toBe(true);
+    });
+
+    it('keeps the sharing of a checked definition', () => {
+        const definition = someChecked().elaborations.find((d) => objectsIn(d).repeats > 100)!;
+        const back = decodeDefinition(encodeDefinition(definition))!;
+        expect(same(back, definition)).toBe(true);
+        expect(objectsIn(back)).toEqual(objectsIn(definition));
     });
 
     it('decodes the definitions of an item one at a time, and only on request', () => {

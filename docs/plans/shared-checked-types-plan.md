@@ -325,7 +325,7 @@ the Phase 1 baseline:
 - The places of `records` need a shared unit type and a union's empty row a shared record, so `fieldsOnly` takes
   the unit to use and `unionRow` is apart from `semanticUnion`.
 
-## Phase 6: keep sharing in the item codec (complex)
+## Phase 6: keep sharing in the item codec (complex) — done
 
 The codec writes an object again each time it is met, so a cache entry would expand every shared type, and
 decoding would give back separate copies.
@@ -350,6 +350,39 @@ Done when:
 - `bun run bench:check` shows cold and warm runs no slower than before.
 
 If encoding gets slower by more than the smaller output saves, keep only what Phase 5 needs and say so here.
+
+Result: encoding takes about half as long as before and decoding about two thirds, so all of it is kept, for any
+object. The output hashes are unchanged: plain, with `LAMINAR_VERIFY_IR=1`, and `--canonical`. Medians of 2 runs
+of `bench:codec` and 3 of `bench:check` (each itself a median of 5 checks) of Phase 5 and this, alternating, on
+the machine of the Phase 1 baseline:
+
+| | before | after |
+| --- | ---: | ---: |
+| `bench:codec`, all 114 examples | 168.47 MB | 110.02 MB |
+| `form`: size, and gzipped | 13.33 MB, 1.20 MB | 9.20 MB, 1.16 MB |
+| `form`: encode, decode | 319 ms, 122 ms | 187 ms, 76 ms |
+| `laminar:schema`: size, and gzipped | 6.75 MB, 0.64 MB | 4.60 MB, 0.62 MB |
+| `laminar:schema`: encode, decode | 225 ms, 61 ms | 95 ms, 41 ms |
+| `src/frontend/bundled-snapshot.ts` | 4,918,334 bytes | 3,557,432 bytes |
+| The same, gzipped | 454,514 bytes | 443,596 bytes |
+| Precompiled playground cache, and gzipped | 72.50 MiB, 5.64 MiB | 49.10 MiB, 5.41 MiB |
+| `bench:check` asteroids, cold and warm | 1.67 s, 0.86 s | 1.57 s, 0.85 s |
+| `bench:check` empty, cold and warm | 0.60 s, 0.43 s | 0.56 s, 0.41 s |
+
+- The snapshot was 4,918,334 bytes when this phase started, not the 3,059,264 above: libraries were added to it
+  after the plan was written.
+- The long strings that the codec already wrote once and the shared objects are in one table. Entries are decoded
+  in order rather than on first use: each is used at least twice, and an entry that refers to itself or to
+  a later one is then an error instead of endless recursion.
+- **The text of a value now tells which parts are one object, so it must not be hashed to identify the value.**
+  `CheckKeyer.publishSupplied` did that, which this plan did not mention. It uses `textOfValue`, which writes
+  equal values the same however they share.
+- Under verification `finish` copied what it made with `structuredClone`, which separated the parts that the
+  elaboration shares with its own `source`. The encoded text then depended on `LAMINAR_VERIFY_IR`, and
+  `test/bundled-snapshot.test.ts` failed. The copy now leaves the source's objects as they are; they are frozen
+  already.
+- The definitions of an item are encoded one by one, so sharing is kept within each and within the header, and
+  not between them.
 
 ## Phase 7: measure and decide what is next (simple)
 

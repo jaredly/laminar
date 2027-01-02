@@ -88,4 +88,27 @@ describe('rebaseValue', () => {
         );
         expect(result).toEqual({ id: 'za/b', list: ['za', 'c'], loc: 101 });
     });
+
+    it('moves an object held in several places once, and keeps it one object', () => {
+        const spot = { loc: 4 };
+        const still = { name: 'x' };
+        const pair = { spot, still };
+        const value = {
+            list: [spot, pair, pair],
+            map: new Map([['k', spot]]),
+            set: new Set<unknown>([pair, still]),
+        };
+        let moves = 0;
+        const result = rebaseValue(value, (n) => (moves++, n + 100));
+        const [first, second, third] = result.list as [typeof spot, typeof pair, typeof pair];
+        expect(first).toEqual({ loc: 104 });
+        expect(second).toBe(third);
+        expect(second.spot).toBe(first);
+        expect(second.still).toBe(still);
+        expect(result.map.get('k')).toBe(first);
+        expect(result.set.has(second) && result.set.has(still)).toBe(true);
+        expect(result.set.size).toBe(2);
+        expect(moves).toBe(1);
+        expect(spot.loc).toBe(4);
+    });
 });

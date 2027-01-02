@@ -12,10 +12,12 @@
 // it (`["end"]`), so such a property costs nothing and survives the round trip (a strict
 // `Bun.deepEquals` tells `{end: undefined}` from `{}`).
 //
-// Strings repeat a great deal (a definition names its source file, URL-encoded, at every
-// reference), so a second table lists each long string once and a node names it by index:
-// `REF` followed by the index. A short string is written where it is, unless it starts with
-// `REF` itself, which would read as a reference.
+// What repeats is written once, in a second table, and a node names it by index: `REF` followed by
+// the index. Two things go there. A long string (a definition names its source file, URL-encoded,
+// at every reference); a short one is written where it is, unless it starts with `REF` itself,
+// which would read as a reference. And an object or array that is met more than once by identity,
+// as the types of a definition are (`src/core/type-table.ts`): it reads back as one object, so what
+// was shared stays shared. An entry comes after those it refers to.
 import type { AnalysisDefinition } from '../frontend/elaborated.ts';
 import { freezeChecked } from '../frontend/elaborated.ts';
 import type { GroupDelta } from '../frontend/check.ts';
@@ -26,7 +28,7 @@ import type { GroupDelta } from '../frontend/check.ts';
  * into each entry, so one that is found by other means reads as a miss. Change it whenever the
  * encoding, `CheckedItem` or the shape of any checked definition changes.
  */
-export const ITEM_CODEC_VERSION = 9;
+export const ITEM_CODEC_VERSION = 10;
 
 /** A value the codec cannot reproduce, or text that is not an entry this codec wrote. */
 export class ItemCodecError extends Error {
@@ -47,27 +49,87 @@ const UNDEFINED = 4;
 const NUMBER = 5;
 const BIGINT = 6;
 
-/** What a node that is a reference into the string table starts with. */
+/** What a node that is a reference into the table of what repeats starts with. */
 const REF = '\u007f';
 /** Strings at least this long go in the table; a reference to a shorter one saves little. */
 const TABLED_LENGTH = 8;
 
 type ShapeKey = string | [string];
 
+/** Where a walk of a value is, to say so in an error. */
+type Step = string | number;
+
+/**
+ * The objects that are met more than once in `value`, by identity. This is also where a value
+ * the codec cannot reproduce is refused, so what it accepts can be written without a check.
+ */
+function sharedObjects(value: unknown): ReadonlySet<object> {
+    const shared = new Set<object>();
+    /** The objects met so far, and whether each is still being walked. */
+    const met = new Map<object, boolean>();
+    const trail: Step[] = [];
+    const refuse = (what: string): never => {
+        const path = trail.map((step) => (typeof step === 'number' ? `[${step}]` : `.${step}`));
+        throw new ItemCodecError(`Cannot encode ${what} at $${path.join('')}`);
+    };
+    const visit = (child: unknown, step: Step): void => {
+        if (typeof child === 'object' ? child === null : !unwritable(child)) return;
+        trail.push(step);
+        walk(child);
+        trail.pop();
+    };
+    const walk = (node: unknown): void => {
+        if (typeof node !== 'object' || node === null) {
+            if (unwritable(node)) refuse(`a ${typeof node}`);
+            return;
+        }
+        const open = met.get(node);
+        if (open) refuse('a cycle');
+        if (open === false) {
+            shared.add(node);
+            return;
+        }
+        met.set(node, true);
+        if (Array.isArray(node)) {
+            for (let i = 0; i < node.length; i++) visit(node[i], i);
+        } else if (node instanceof Map) {
+            for (const [key, entry] of node) {
+                visit(key, 'key');
+                visit(entry, typeof key === 'string' ? `get(${key})` : 'get');
+            }
+        } else if (node instanceof Set) {
+            for (const item of node) visit(item, 'item');
+        } else {
+            const prototype = Object.getPrototypeOf(node);
+            if (prototype !== Object.prototype && prototype !== null)
+                refuse(prototype?.constructor?.name ?? 'an object');
+            for (const key of Object.keys(node)) visit((node as Record<string, unknown>)[key], key);
+        }
+        met.set(node, false);
+    };
+    walk(value);
+    return shared;
+}
+
+const unwritable = (value: unknown): boolean =>
+    typeof value === 'function' || typeof value === 'symbol';
+
 class Encoder {
     private shapes = new Map<string, number>();
     readonly shapeKeys: ShapeKey[][] = [];
-    /** The node that stands for each tabled string. */
-    private references = new Map<string, string>();
-    readonly strings: string[] = [];
-    private active = new Set<object>();
+    /** The node that stands for each string and object in the table. */
+    private references = new Map<string | object, string>();
+    readonly table: Node[] = [];
 
-    node(value: unknown, path: () => string): Node {
+    /** `shared` are the objects to write in the table. */
+    constructor(private readonly shared: ReadonlySet<object>) {}
+
+    node(value: unknown): Node {
         switch (typeof value) {
             case 'string':
                 return value.length < TABLED_LENGTH && value[0] !== REF
                     ? value
-                    : this.reference(value);
+                    : (this.references.get(value) ?? this.refer(value, value));
             case 'boolean':
                 return value;
             case 'number':
@@ -79,64 +141,51 @@ class Encoder {
             case 'undefined':
                 return [UNDEFINED];
             case 'object':
-                return value === null ? null : this.composite(value, path);
+                if (value === null) return null;
+                return this.shared.has(value)
+                    ? (this.references.get(value) ?? this.refer(value, this.composite(value)))
+                    : this.composite(value);
             default:
-                throw new ItemCodecError(`Cannot encode a ${typeof value} at ${path()}`);
+                // `sharedObjects` has refused it.
+                throw new ItemCodecError(`Cannot encode a ${typeof value}`);
         }
     }
 
-    private reference(value: string): string {
-        let node = this.references.get(value);
-        if (node === undefined) {
-            node = REF + this.strings.length;
-            this.references.set(value, node);
-            this.strings.push(value);
-        }
+    /** Write `entry` in the table, and give the node that stands for it and so for `value`. */
+    private refer(value: string | object, entry: Node): string {
+        const node = REF + this.table.length;
+        this.references.set(value, node);
+        this.table.push(entry);
         return node;
     }
 
-    private composite(value: object, path: () => string): Node {
-        if (this.active.has(value)) throw new ItemCodecError(`Cannot encode a cycle at ${path()}`);
-        this.active.add(value);
-        try {
-            if (Array.isArray(value)) {
-                const out: Node[] = [ARRAY];
-                for (let i = 0; i < value.length; i++)
-                    out.push(this.node(value[i], () => `${path()}[${i}]`));
-                return out;
-            }
-            if (value instanceof Map) {
-                const out: Node[] = [MAP];
-                for (const [key, entry] of value) {
-                    out.push(this.node(key, () => `${path()}.key`));
-                    out.push(this.node(entry, () => `${path()}.get(${String(key)})`));
-                }
-                return out;
-            }
-            if (value instanceof Set) {
-                const out: Node[] = [SET];
-                for (const item of value) out.push(this.node(item, () => `${path()}.item`));
-                return out;
-            }
-            const prototype = Object.getPrototypeOf(value);
-            if (prototype !== Object.prototype && prototype !== null)
-                throw new ItemCodecError(
-                    `Cannot encode ${prototype?.constructor?.name ?? 'an object'} at ${path()}`,
-                );
-            const keys: ShapeKey[] = [];
-            const values: Node[] = [];
-            for (const key of Object.keys(value)) {
-                const entry = (value as Record<string, unknown>)[key];
-                if (entry === undefined) keys.push([key]);
-                else {
-                    keys.push(key);
-                    values.push(this.node(entry, () => `${path()}.${key}`));
-                }
-            }
-            return [OBJECT, this.shape(keys), ...values];
-        } finally {
-            this.active.delete(value);
+    private composite(value: object): Node {
+        if (Array.isArray(value)) {
+            const out: Node[] = [ARRAY];
+            for (let i = 0; i < value.length; i++) out.push(this.node(value[i]));
+            return out;
         }
+        if (value instanceof Map) {
+            const out: Node[] = [MAP];
+            for (const [key, entry] of value) out.push(this.node(key), this.node(entry));
+            return out;
+        }
+        if (value instanceof Set) {
+            const out: Node[] = [SET];
+            for (const item of value) out.push(this.node(item));
+            return out;
+        }
+        const keys: ShapeKey[] = [];
+        const values: Node[] = [];
+        for (const key of Object.keys(value)) {
+            const entry = (value as Record<string, unknown>)[key];
+            if (entry === undefined) keys.push([key]);
+            else {
+                keys.push(key);
+                values.push(this.node(entry));
+            }
+        }
+        return [OBJECT, this.shape(keys), ...values];
     }
 
     private shape(keys: ShapeKey[]): number {
@@ -156,32 +205,53 @@ type Envelope = [
     version: number,
     kind: string,
     shapes: ShapeKey[][],
-    strings: string[],
+    /** What repeats: a string stands for itself, anything else is the node of an object. */
+    table: Node[],
     root: Node,
 ];
 
+const write = (value: unknown, kind: string, shared: ReadonlySet<object>): string => {
+    const encoder = new Encoder(shared);
+    const root = encoder.node(value);
+    const envelope: Envelope = [ITEM_CODEC_VERSION, kind, encoder.shapeKeys, encoder.table, root];
+    return JSON.stringify(envelope);
+};
+
 /** Encode any value built from plain objects, arrays, Maps, Sets and primitives. */
 export function encodeValue(value: unknown, kind = 'value'): string {
-    const encoder = new Encoder();
-    const root = encoder.node(value, () => '$');
-    const envelope: Envelope = [ITEM_CODEC_VERSION, kind, encoder.shapeKeys, encoder.strings, root];
-    return JSON.stringify(envelope);
+    return write(value, kind, sharedObjects(value));
+}
+
+/**
+ * A text to hash `value` by. Unlike what `encodeValue` gives, it does not tell which parts of the
+ * value are one object: two equal values have the same text.
+ */
+export function textOfValue(value: unknown): string {
+    sharedObjects(value);
+    return write(value, 'value', new Set());
 }
 
 class Decoder {
+    /** What each entry of the table stands for. */
+    private readonly known: unknown[] = [];
+
     constructor(
         private readonly shapes: ShapeKey[][],
-        private readonly strings: string[],
-    ) {}
+        table: Node[],
+    ) {
+        // In order, since an entry refers only to those before it.
+        for (const entry of table)
+            this.known.push(typeof entry === 'string' ? entry : this.node(entry));
+    }
 
-    private string(node: string): string {
-        const found = this.strings[Number(node.slice(1))];
-        if (found === undefined) throw new ItemCodecError('Unknown string reference');
+    private reference(node: string): unknown {
+        const found = this.known[Number(node.slice(1))];
+        if (found === undefined) throw new ItemCodecError('Unknown reference');
         return found;
     }
 
     node(node: Node): unknown {
-        if (typeof node === 'string') return node[0] === REF ? this.string(node) : node;
+        if (typeof node === 'string') return node[0] === REF ? this.reference(node) : node;
         if (typeof node !== 'object' || node === null) return node;
         switch (node[0]) {
             case ARRAY: {

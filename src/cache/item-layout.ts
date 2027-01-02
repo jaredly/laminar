@@ -95,7 +95,8 @@ export function layoutRebase(
 
 /**
  * `value` with every position moved. What holds no position, or holds only positions that stay
- * where they are, is shared with `value` rather than copied.
+ * where they are, is shared with `value` rather than copied. An object that `value` holds in
+ * several places is moved once, and the result is one object in all of them.
  */
 export function rebaseValue<T>(
     value: T,
@@ -103,47 +104,51 @@ export function rebaseValue<T>(
     /** What each string becomes, where the stored value names things by an id that is now another. */
     rename?: (text: string) => string,
 ): T {
-    return move(value, rebase, rename) as T;
-}
-
-function move(value: unknown, rebase: Rebase, rename?: (text: string) => string): unknown {
-    if (typeof value === 'string') return rename ? rename(value) : value;
-    if (!value || typeof value !== 'object') return value;
-    if (Array.isArray(value)) {
-        let copy: unknown[] | undefined;
-        for (let i = 0; i < value.length; i++) {
-            const child = move(value[i], rebase, rename);
-            if (child !== value[i]) (copy ??= value.slice())[i] = child;
+    /** What each object met so far became. */
+    const moved = new Map<object, unknown>();
+    const move = (value: unknown): unknown => {
+        if (typeof value === 'string') return rename ? rename(value) : value;
+        if (!value || typeof value !== 'object') return value;
+        let result = moved.get(value);
+        if (result === undefined) moved.set(value, (result = moveParts(value)));
+        return result;
+    };
+    const moveParts = (value: object): unknown => {
+        if (Array.isArray(value)) {
+            let copy: unknown[] | undefined;
+            for (let i = 0; i < value.length; i++) {
+                const child = move(value[i]);
+                if (child !== value[i]) (copy ??= value.slice())[i] = child;
+            }
+            return copy ?? value;
+        }
+        if (value instanceof Map) {
+            let copy: Map<unknown, unknown> | undefined;
+            for (const [key, entry] of value) {
+                const child = move(entry);
+                if (child !== entry) (copy ??= new Map(value)).set(key, child);
+            }
+            return copy ?? value;
+        }
+        if (value instanceof Set) {
+            let copy: Set<unknown> | undefined;
+            for (const entry of value) {
+                const child = move(entry);
+                if (child === entry) continue;
+                copy ??= new Set(value);
+                copy.delete(entry);
+                copy.add(child);
+            }
+            return copy ?? value;
+        }
+        let copy: Record<string, unknown> | undefined;
+        for (const key of Object.keys(value)) {
+            const entry = (value as Record<string, unknown>)[key];
+            const child =
+                POSITION_KEYS.has(key) && typeof entry === 'number' ? rebase(entry) : move(entry);
+            if (child !== entry) (copy ??= { ...value })[key] = child;
         }
         return copy ?? value;
-    }
-    if (value instanceof Map) {
-        let copy: Map<unknown, unknown> | undefined;
-        for (const [key, entry] of value) {
-            const child = move(entry, rebase, rename);
-            if (child !== entry) (copy ??= new Map(value)).set(key, child);
-        }
-        return copy ?? value;
-    }
-    if (value instanceof Set) {
-        let copy: Set<unknown> | undefined;
-        for (const entry of value) {
-            const child = move(entry, rebase, rename);
-            if (child === entry) continue;
-            copy ??= new Set(value);
-            copy.delete(entry);
-            copy.add(child);
-        }
-        return copy ?? value;
-    }
-    let copy: Record<string, unknown> | undefined;
-    for (const key of Object.keys(value)) {
-        const entry = (value as Record<string, unknown>)[key];
-        const child =
-            POSITION_KEYS.has(key) && typeof entry === 'number'
-                ? rebase(entry)
-                : move(entry, rebase, rename);
-        if (child !== entry) (copy ??= { ...value })[key] = child;
-    }
-    return copy ?? value;
+    };
+    return move(value) as T;
 }

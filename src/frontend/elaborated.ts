@@ -387,6 +387,18 @@ function cloneTree<T>(value: T, seen = new Map<object, object>()): T {
     return made as T;
 }
 
+/** For `cloneTree`: every object of `trees` as it is, so that a copy goes on sharing them. */
+function keeping(...trees: unknown[]): Map<object, object> {
+    const kept = new Map<object, object>();
+    const visit = (value: unknown): void => {
+        if (!value || typeof value !== 'object' || kept.has(value)) return;
+        kept.set(value, value);
+        Object.values(value).forEach(visit);
+    };
+    trees.forEach(visit);
+    return kept;
+}
+
 /** Private, so that nothing is frozen in a normal run: everything else uses `freezeChecked`. */
 function freezeTree<T>(value: T): T {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -1062,7 +1074,9 @@ export class ElaborationBuilder {
         };
         bodyTerms.effects.seal(this.context.id, (ids) => solver.effects.generalize(ids));
         signatureTerms.effects.seal(this.context.id, schemeEffects(scheme.effects));
-        const detached = verifyIR ? structuredClone(made) : made;
+        // What is frozen must not be the checker's own. What `made` holds of the source, which is
+        // frozen already, is not copied, so that it shares the same objects in every run.
+        const detached = verifyIR ? cloneTree(made, keeping(source, declaration)) : made;
         // Keep the indexed source objects used by the legacy occurrence-type map.
         detached.source = source;
         detached.declaration = declaration;
