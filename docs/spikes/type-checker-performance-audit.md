@@ -192,6 +192,8 @@ copy each time.
 Finishing, lowering, scheme imports and input cloning are about a third of a pass, which is the main pool this
 draws from. I have not measured how much of it this would recover.
 
+Plan: [Share equal types, and build the elaborated tree once](../plans/shared-checked-types-plan.md).
+
 ### 6. Import schemes when first used (complex)
 
 Each group copies every visible scheme into a new solver. The architecture review covers this as its item 10.
