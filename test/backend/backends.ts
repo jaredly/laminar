@@ -154,6 +154,10 @@ export type Expectation = {
     file?: ExpectedFile;
     /** For the `ts` backend: the trap code the program must stop with instead of a result. */
     trap?: string;
+    /** For the `ts` backend: `exact` gives `Int` its 64-bit range, as the other backends do. */
+    ints?: 'exact';
+    /** For the `wasm` backend: the arena limit, for a program that needs more than the default. */
+    maxMemoryPages?: number;
 };
 
 async function expectFile(file: ExpectedFile | undefined, name: string): Promise<void> {
@@ -246,7 +250,9 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         return;
     }
     if (name === 'ts') {
-        const compiled = compileTs(checkSource(source, { serviceBindings: bindings }));
+        const compiled = compileTs(checkSource(source, { serviceBindings: bindings }), {
+            ...(e.ints && { ints: e.ints }),
+        });
         const build = buildTs([{ name: 'ts_run', source: compiled.code, stdin: e.stdin }]);
         try {
             for (const run of build.runs) {
@@ -286,7 +292,10 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
     if (name === 'wasm') {
         const lines = (e.stdin ?? '').split('\n');
         let next = 0;
-        const { bytes } = compileWasmSource(source, { serviceBindings: bindings });
+        const { bytes } = compileWasmSource(source, {
+            serviceBindings: bindings,
+            maxMemoryPages: e.maxMemoryPages,
+        });
         const run = runWasm(bytes, { stdin: () => lines[next++] ?? '' });
         const actual = JSON.stringify(canonical(run.results));
         const wanted = JSON.stringify(canonical([expected]));
