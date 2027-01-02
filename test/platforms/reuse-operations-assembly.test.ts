@@ -24,15 +24,15 @@ const helperPath = 'consumer/host/ts/laminar_generated/operations/left.ts';
 const hostPath = 'left/custom/server/api/ops.ts';
 const hostText = (name: string, error: boolean) => `
 import { LaminarThrow, LifecycleError } from '../laminar_generated/program.js';
-import { LmLogLineArg0__is, type LmLogLineArg0 } from '../laminar_generated/bindings.js';
+import { LogLevelLog__is, type LogLevelLog } from '../laminar_generated/bindings.js';
 
 // Accessing a runtime export at initialization must not depend on the program finishing first.
 export const checkedError = LaminarThrow;
 export const lifecycleError = LifecycleError;
 export const name = ${JSON.stringify(name)};
 declare const process: { stdout: { write(text: string): void } };
-export function logLine(level: LmLogLineArg0): null {
-    process.stdout.write(name + ':' + (LmLogLineArg0__is.Loud(level) ? level.items[0] : JSON.stringify(level)) + '\\n');
+export function logLine(level: LogLevelLog): null {
+    process.stdout.write(name + ':' + (LogLevelLog__is.Loud(level) ? level.items[0] : JSON.stringify(level)) + '\\n');
     ${error ? "throw new checkedError({ tag: 'Disconnected' });" : 'return null;'}
 }
 `;

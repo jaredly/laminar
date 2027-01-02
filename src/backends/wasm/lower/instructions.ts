@@ -20,6 +20,7 @@ import {
     unit,
     unsupported,
     variantLayout,
+    physicalFields,
 } from './module.ts';
 import { bindLowered, endpoint } from './patterns.ts';
 import {
@@ -297,7 +298,11 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         }
         case 'lens-tuple':
             f.lensTuples.set(i.out.id, i.items);
-            return valueFromPointer(f.low, i.out, lensTuple(f, i.items));
+            return valueFromPointer(
+                f.low,
+                i.out,
+                lensTuple(f, i.items, endpoint(f.low, i.out.layout)),
+            );
         case 'lens-construct':
             return valueFromPointer(f.low, i.out, lowerLensConstruct(f, i));
         case 'swap': {
@@ -411,11 +416,11 @@ function lowerMove(f: FunctionState, i: Of<'move'>): I {
     return result;
 }
 
-function lensTuple(f: FunctionState, items: string[]): I {
-    return f.b.lens(
-        1,
-        f.b.words(items.map((v) => pointerWord(f, value(f, v), 'lens tuple item'))),
-        items.length,
+/** A lens on several places at once; `record` is the layout of the value that holds them all. */
+function lensTuple(f: FunctionState, items: string[], record: string): I {
+    return f.b.tupleLens(
+        items.map((v) => pointerWord(f, value(f, v), 'lens tuple item')),
+        physicalFields(f.low, record),
     );
 }
 
@@ -423,7 +428,7 @@ function lowerLensConstruct(f: FunctionState, i: Of<'lens-construct'>): I {
     const payload =
         i.items.length === 1
             ? pointerWord(f, value(f, i.items[0]), 'constructor lens payload')
-            : lensTuple(f, i.items);
+            : lensTuple(f, i.items, variantLayout(f.low, endpoint(f.low, i.out.layout), i.name));
     return f.b.lens(3, payload, tag(f.low, i.name));
 }
 

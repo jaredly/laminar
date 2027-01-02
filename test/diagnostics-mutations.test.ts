@@ -10,7 +10,7 @@ import { grammar } from '../src/frontend/laminar-parser.ts';
 import { syntaxDiagnostic } from '../src/frontend/syntax-errors.ts';
 import { locate, type Diagnostic } from '../src/diagnostics.ts';
 
-const examples = join(import.meta.dir, '../examples');
+const examples = join(import.meta.dir, '../examples/language');
 
 /** The tokens of a source file, leaving comments out. */
 function tokens(source: string) {

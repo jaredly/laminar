@@ -111,13 +111,19 @@ export type WasmLayout = {
 /**
  * The physical wasm32 layout of one concrete layout.
  *
- * A record stores each fixed scalar field inline at natural alignment. Reference fields (strings,
+ * A record stores each fixed scalar field inline at natural alignment, unless `words` says that
+ * it is read or written without its layout (see `word-records.ts`). Reference fields (strings,
  * vectors, records, unions, closures, units, code table indices and pointers) remain four-byte
  * references. Record bodies are rounded to eight bytes. Union boxes keep [tag, payload reference];
  * string headers keep [pointer, count]; vector headers keep [data, length, capacity]; lens
  * descriptors keep their six words. Scalar values themselves are eight-byte boxes.
  */
-export function wasmLayout(layout: ConcreteLayout, lookup: LayoutLookup): WasmLayout {
+export function wasmLayout(
+    layout: ConcreteLayout,
+    lookup: LayoutLookup,
+    /** Keep every field a reference, for a record that `word-records.ts` names. */
+    words = false,
+): WasmLayout {
     const lens = layout.origin.kind === 'lens';
     if (lens) {
         const offsets = Object.values(lensDescriptor.fields);
@@ -135,7 +141,8 @@ export function wasmLayout(layout: ConcreteLayout, lookup: LayoutLookup): WasmLa
         for (const field of layout.fields) {
             const child =
                 'layout' in field && field.layout !== undefined ? lookup(field.layout) : undefined;
-            const scalar = field.kind === 'value' && child ? scalarAccessOf(child) : undefined;
+            const scalar =
+                !words && field.kind === 'value' && child ? scalarAccessOf(child) : undefined;
             if (scalar) {
                 offset = alignTo(offset, scalar.align);
                 fields.push(inlineField(scalar, offset));
@@ -222,6 +229,13 @@ export const fieldAccessCode = (field: FieldAccess): number => {
 /** Context word of a projection lens: field byte offset and access code. */
 export const projectionContext = (field: FieldAccess): number =>
     (field.offset << 3) | fieldAccessCode(field);
+
+/**
+ * Context word of a slot projection (kind 6) that steps into a union case. The runtime picks the
+ * address: the payload of a union box, or else part `n` of the parts that a tuple or constructor
+ * lens reads, which are already the payload. Its access code is one that no field has.
+ */
+export const unionStepContext = 7;
 
 /** Context word of a kind-zero lens: typed inline access code (zero for a word reference). */
 export const cellContext = (field: FieldAccess): number => fieldAccessCode(field);

@@ -2324,6 +2324,40 @@ function writesInLoopCode(
 }
 
 /**
+ * A direct parameter is held as a raw value or address, which a call that is not direct cannot
+ * take. Adds to `boxed` every lens parameter passed on to such a call (one whose other arguments
+ * ruled it out, say), and returns whether any is new.
+ */
+export function boxParamsOfBoxedCalls(low: WasmLowering, boxed: Set<string>): boolean {
+    const before = boxed.size;
+    for (const code of low.program.code) {
+        const forms = low.directPlans.get(code.id)?.params;
+        if (!forms?.some((form, n) => code.parameters[n]!.lensPlace && form.kind !== 'boxed'))
+            continue;
+        const data = collect(low, code);
+        const { directCalls } = analyzeDirectAccess(low, code, 'direct');
+        for (const call of data.calls) {
+            if (call.op !== 'invoke' || directCalls.has(call.out.id)) continue;
+            for (const arg of call.args) {
+                const argLayout = data.valueLayouts.get(arg);
+                if (!argLayout || layout(low, argLayout).origin.kind !== 'lens') continue;
+                const root = data.valueRoots.get(arg);
+                if (!root) continue;
+                const n = code.parameters.findIndex((p) => p.lensPlace === root.place);
+                const form = forms[n];
+                if (!form || form.kind === 'boxed') continue;
+                // The address of scalar storage serves as a lens over it as it is.
+                if (form.kind === 'scalar-storage' && root.path?.length === 0) continue;
+                if (!boxed.has(`${code.id}/${n}`))
+                    console.error('BOXED', code.id, n, form.kind, root.path?.length, call.out.id);
+                boxed.add(`${code.id}/${n}`);
+            }
+        }
+    }
+    return boxed.size > before;
+}
+
+/**
  * Selects the element storage plans for the whole program. A candidate plan must be usable by
  * every index over a vector of that element layout; if any code needs a generic element lens or
  * a deferred use, the plan for that element layout is declined and the whole program keeps the

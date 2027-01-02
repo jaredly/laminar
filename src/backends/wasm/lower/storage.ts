@@ -71,7 +71,11 @@ function plainRecordPlan(
     bodyId: string,
 ): StoragePlan | undefined {
     const body = layout(low, bodyId);
-    const physical = wasmLayout(body, (child) => low.layouts.get(child));
+    const physical = wasmLayout(
+        body,
+        (child) => low.layouts.get(child),
+        low.wordRecords.has(bodyId),
+    );
     if (!physical.fields.length || physical.fields.some((field) => field.access !== 'inline'))
         return undefined;
     const fields = physical.fields as readonly StorageField[];

@@ -74,7 +74,7 @@ To use the browser playground, run `bun run web` and open the address it prints.
 ## Where to go next
 
 - [Language guide](docs/language-guide.md): learn the language.
-- [Examples](examples/Readme.md): small programs, games, web servers and browser apps.
+- [Examples](examples/README.md): small programs, games, web servers and browser apps.
 - [Command-line reference](docs/cli.md): commands, targets and options.
 - [Hot reload and the REPL](docs/hot-reload.md): edit a program while it runs.
 - [Editor support](docs/language-server.md): a language server, with extensions for [VS Code](editors/vscode/README.md), [Zed](editors/zed/README.md) and [Vim](editors/vim/README.md).

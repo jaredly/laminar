@@ -1,10 +1,9 @@
 import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import { tableBox } from '../layout.ts';
 import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { add, drop, load, op, ret, store, trap } from '../runtime.ts';
+import { add, drop, load, op, store, trap } from '../runtime.ts';
 import { Builder, blockLoop, each } from './builder.ts';
-import { children, tableIndex, type WasmLowering } from './module.ts';
-import { disposer, equality } from './values.ts';
+import type { WasmLowering } from './module.ts';
 
 // Header holds the backing buffer, capacity and count. Each slot holds two boxed
 // pointers and the cached hash. Zero is not a boxed key (even unit has a static box).
@@ -56,70 +55,11 @@ export function newSlots(b: Builder, capacity: I): I {
     return get(buffer);
 }
 
-const maskOf = (capacity: I) => op('i32.sub', capacity, i32(1));
-const home = (hash: I, mask: I) => op('i32.and', op('i32.wrap_i64', hash), mask);
-const next = (index: I, mask: I) => op('i32.and', add(index, i32(1)), mask);
+export const maskOf = (capacity: I) => op('i32.sub', capacity, i32(1));
+export const home = (hash: I, mask: I) => op('i32.and', op('i32.wrap_i64', hash), mask);
+export const next = (index: I, mask: I) => op('i32.and', add(index, i32(1)), mask);
 const distance = (from: I, to: I, mask: I) => op('i32.and', op('i32.sub', to, from), mask);
 const moveSlot = (to: I, from: I) => ins('memory.copy', [to, from, i32(slotBytes)]);
-
-const probes = new WeakMap<WasmLowering, Map<string, string>>();
-
-/** Find an equal key or the first empty slot in a table with positive capacity. */
-export function probeSlot(low: WasmLowering, table: I, key: I, hash: I, keyLayout: string): I {
-    let names = probes.get(low);
-    if (!names) probes.set(low, (names = new Map()));
-    let name = names.get(keyLayout);
-    if (!name) {
-        name = 'probe_slot_' + names.size;
-        names.set(keyLayout, name);
-        const fn = func(name, 3);
-        fn.params[2]!.type = 'i64';
-        low.module.functions.push(fn);
-        const b = new Builder(fn);
-        const slots = b.save(load(get('p0'))),
-            mask = b.save(maskOf(capacityOf(get('p0')))),
-            index = b.local();
-        b.emit(set(index, home(get('p2'), mask)));
-        const body = b.into(() => {
-            const slot = b.save(slotAt(slots, get(index))),
-                key = b.save(slotKey(slot));
-            b.emit(iff(op('i32.eqz', key), [ret(slot)]));
-            b.emit(
-                iff(op('i64.eq', slotHash(slot), get('p2')), [
-                    iff(call(equality(low, keyLayout), key, get('p1')), [ret(slot)]),
-                ]),
-            );
-            b.emit(set(index, next(get(index), mask)));
-            b.emit(ins('br', [], 'probe'));
-        });
-        blockLoop(b, 'probeEnd', 'probe', body);
-        b.trap(5);
-    }
-    return call(name, table, key, hash);
-}
-
-/** Find a live slot or return zero. Equality reuses the stored hash to probe. */
-export function findSlot(
-    low: WasmLowering,
-    b: Builder,
-    table: I,
-    key: I,
-    hash: () => I,
-    keyLayout: string,
-): I {
-    const found = b.local();
-    b.emit(set(found, i32(0)));
-    b.emit(
-        iff(
-            countOf(table),
-            b.into(() => {
-                const slot = b.save(probeSlot(low, table, key, hash(), keyLayout));
-                b.emit(iff(slotKey(slot), [set(found, slot)]));
-            }),
-        ),
-    );
-    return get(found);
-}
 
 /** Allocate the initial buffer or double it, reusing the slot's boxed values. */
 export function growTable(low: WasmLowering, table: I): I {
@@ -207,17 +147,4 @@ export function removeSlot(low: WasmLowering, table: I, slot: I): I {
         b.emit(i32(0));
     }
     return drop(call(name, table, slot));
-}
-
-export const disposeItem = (low: WasmLowering, value: I, id: string): I =>
-    drop(call('drop_value', value, tableIndex(low, disposer(low, id))));
-
-export function disposeEntries(low: WasmLowering, b: Builder, id: string, table: I): void {
-    const [key, value] = children(low, id);
-    eachSlot(b, table, (slot) => {
-        b.emit(disposeItem(low, slotKey(slot), key!));
-        if (value) b.emit(disposeItem(low, slotValue(slot), value));
-        b.emit(emptySlot(slot));
-    });
-    b.emit(writeCount(table, i32(0)));
 }

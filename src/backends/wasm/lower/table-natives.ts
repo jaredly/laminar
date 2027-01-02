@@ -15,13 +15,9 @@ import { endpoint } from './patterns.ts';
 import {
     capacityOf,
     countOf,
-    disposeEntries,
-    disposeItem,
     eachSlot,
     emptyTable,
-    findSlot,
     growTable,
-    probeSlot,
     removeSlot,
     slotKey,
     slotValue,
@@ -29,7 +25,7 @@ import {
     writeSlot,
     writeValue,
 } from './tables.ts';
-import { clone } from './values.ts';
+import { clone, disposeEntries, disposeItem, findSlot, probeSlot } from './values.ts';
 import type { NativeCall } from './natives.ts';
 
 function receiver({ low, b, a, argLayouts }: NativeCall) {

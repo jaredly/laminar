@@ -28,15 +28,16 @@ export function cTypes(header: string): CTypes {
         if (!match) throw Error(`No list of ${element}`);
         return match[1]!;
     };
-    const tree = alias('lm_app_tree_arg0');
+    // A union with a declared name is emitted under it; the others have aliases by position.
+    const tree = 'lm_u_LookupTree';
     const node = alias('lm_app_view_arg0');
     return {
         tree,
         trees: list(tree),
-        chain: alias('lm_app_chain_arg0'),
-        a: alias('lm_app_mutual_arg0'),
-        b: alias('lm_app_side_arg0'),
-        msg: alias('lm_app_msg_arg0'),
+        chain: 'lm_u_LookupChain',
+        a: 'lm_u_LookupA',
+        b: 'lm_u_LookupB',
+        msg: 'lm_u_LookupMsg',
         node,
         nodes: list(node),
         failing: alias('lm_app_failing_result'),
