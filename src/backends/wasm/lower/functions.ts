@@ -1,3 +1,4 @@
+import { loopSource } from '@/src/backend/lowering-frame.ts';
 import {
     concreteBlocks,
     type ConcreteBlock,
@@ -611,7 +612,7 @@ function countValueUses(block: ConcreteBlock, id: string): number {
         }
         if (i.op === 'borrow' || i.op === 'trap') return;
         if (i.op === 'scope' || i.op === 'loop') {
-            if (i.op === 'loop' && i.each?.list === id) count++;
+            if (i.op === 'loop' && i.each && loopSource(i.each) === id) count++;
             walk(i.body);
             return;
         }

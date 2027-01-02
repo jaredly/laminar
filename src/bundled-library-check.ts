@@ -1,6 +1,7 @@
 // Checks the bundled libraries with the ordinary front end and writes the result as the module
 // `src/frontend/bundled-snapshot.ts`. Only the generator and its test use this: a compiler reads
-// the snapshot (`src/bundled-members.ts`). Nothing here may import the snapshot, so that it can be
+// the snapshot (`src/bundled-members.ts`), and uses `checkLibrary` only for the definitions of
+// structural shapes, which are generated on demand. Nothing here may import the snapshot, so that it can be
 // regenerated from an empty or stale one.
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { canonicalElaboration } from './frontend/canonical-elaboration.ts';
@@ -29,7 +30,7 @@ type CheckedLibrary = {
     readonly imports: readonly IRScheme[];
 };
 
-function checkLibrary(library: BundledLibrarySource): CheckedLibrary {
+export function checkLibrary(library: BundledLibrarySource): CheckedLibrary {
     const source: SourceUnit = {
         id: library.id,
         path: library.path,

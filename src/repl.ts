@@ -68,7 +68,12 @@ export function describeReplPrelude(): ReplPrelude {
             type: printSchemeSpans(scheme).type,
         })),
         ...[...preludeConstructors()]
-            .filter(([key]) => typeOf(key) === 'Option' || typeOf(key) === 'Result')
+            .filter(
+                ([key]) =>
+                    typeOf(key) === 'Option' ||
+                    typeOf(key) === 'Result' ||
+                    typeOf(key) === 'Ordering',
+            )
             .map(([key, scheme]) => ({
                 name: typeOf(key) === 'Option' ? tagOf(key) : key.replace('/', '.'),
                 type: printSchemeSpans(scheme).type,

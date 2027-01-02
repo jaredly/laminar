@@ -31,7 +31,11 @@ import {
     type PlatformPackages,
 } from './packages.ts';
 import { selectReusedOperations } from './bindings.ts';
-import { resolveRuntimeServices, type CompilerServiceBindings } from './check.ts';
+import {
+    checkWithServices,
+    resolveRuntimeServices,
+    type CompilerServiceBindings,
+} from './check.ts';
 
 /** What validating a platform package needs: explicit sources and injected package loading. */
 export type PlatformPackageValidationInput = {
@@ -254,45 +258,6 @@ function serviceBindingsFor(
     ).compilerBindings;
 }
 
-/**
- * Rebind runtime slots to the schemes their checked declarations publish. A package module
- * analysis only includes the target module's transitive imports, so declarations of slots the
- * module does not reach are simply absent rather than an error.
- */
-function settleServiceBindings(
-    checked: CheckedProgram | EditorProgram,
-    split: SplitOptions,
-    bindings: CompilerServiceBindings,
-): SplitOptions {
-    const values = [...checked.analyses.values()].flatMap((analysis) =>
-        [...analysis.interface.values]
-            .filter(([name]) => name.startsWith('@'))
-            .map(([, value]) => value),
-    );
-    const settled = new Map(
-        [...bindings].flatMap(([name, binding]) => {
-            const value = values.find((candidate) => candidate.definition === binding.definition);
-            if (!value) return [];
-            return [
-                [
-                    name,
-                    {
-                        definition: binding.definition,
-                        scheme: value.scheme,
-                        service: (binding as { service?: string }).service,
-                        validated: true as const,
-                    },
-                ] as const,
-            ];
-        }),
-    );
-    const { serviceBindings: _previous, ...authority } = split.authority;
-    return {
-        ...split,
-        authority: settled.size ? { ...authority, serviceBindings: settled } : authority,
-    };
-}
-
 /** Check one module of a platform package, applying only package selection authority. */
 export function analyzePlatformPackage(input: PlatformPackageModuleInput): PlatformPackageAnalysis {
     const resolved = validatePlatformPackage(input);
@@ -302,12 +267,15 @@ export function analyzePlatformPackage(input: PlatformPackageModuleInput): Platf
     primeListedModules(parts, resolved, input.contract);
     const name = moduleNameOf(input.module);
     const target = parts.loadModule({ owner: resolved.packages.selected, name }, input.contract);
-    let split = packageSplit(input, parts, resolved, bindings);
-    let checked = analyzeProgram(target, split);
-    if (bindings?.size) {
-        split = settleServiceBindings(checked, split, bindings);
-        checked = analyzeProgram(target, split);
-    }
+    // A package module's analysis only includes its transitive imports, so an operation that it
+    // does not reach is simply not bound.
+    const { checked, split } = checkWithServices(
+        target,
+        packageSplit(input, parts, resolved, bindings),
+        bindings,
+        (split) => analyzeProgram(target, split),
+        () => {},
+    );
     return {
         checked,
         split,

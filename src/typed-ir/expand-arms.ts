@@ -12,6 +12,7 @@ import {
     sameStep,
     type IRStep,
     armPatterns,
+    eachElements,
     focusPatternView,
     nestedBlocks,
     patternBinders,
@@ -24,6 +25,8 @@ import {
     type IRFunction,
     type IRPattern,
     type IRUnit,
+    type IRValue,
+    type LoopEach,
     type SlotRef,
     type TypedProgram,
     type UnwindStep,
@@ -217,7 +220,8 @@ function definitions(unit: IRUnit, blocks: IRBlock[], arm?: Arm) {
             else if (i.op === 'borrow') loans.add(i.loan);
             else if (i.op === 'aslens') places.add(i.backing);
             else if (i.op === 'try') values.add(i.caught.id);
-            else if (i.op === 'loop' && i.each) values.add(i.each.element.id);
+            else if (i.op === 'loop' && i.each)
+                eachElements(i.each).forEach((e) => values.add(e.id));
             else if (i.op === 'case' || i.op === 'case-focus') i.cases.forEach(opened);
             else if (i.op === 'closure' && !functions.has(i.function)) {
                 functions.add(i.function);
@@ -359,6 +363,20 @@ class Copy {
             ...(arm.restored ? { restored: arm.restored.map(this.cleanup) } : {}),
         };
     }
+    private each(each: LoopEach): LoopEach {
+        const part = (v: IRValue): IRValue => ({ ...v, id: this.value(v.id) });
+        if (each.kind === 'list')
+            return { kind: 'list', list: this.value(each.list), element: part(each.element) };
+        const { key, value, take } = each;
+        return {
+            kind: 'table',
+            table: this.value(each.table),
+            ...(key ? { key: part(key) } : {}),
+            ...(value ? { value: part(value) } : {}),
+            take,
+        };
+    }
+
     private instruction(i: Instruction): Instruction {
         const next = { ...i };
         if ('out' in next) next.out = { ...next.out, id: this.value(next.out.id) };
@@ -409,13 +427,7 @@ class Copy {
                 next.handler = this.block(next.handler);
                 break;
             case 'loop':
-                if (next.each) {
-                    const { list, element } = next.each;
-                    next.each = {
-                        list: this.value(list),
-                        element: { ...element, id: this.value(element.id) },
-                    };
-                }
+                if (next.each) next.each = this.each(next.each);
                 break;
             case 'closure':
                 next.function = this.names.functions.get(next.function) ?? next.function;

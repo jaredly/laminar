@@ -128,6 +128,17 @@ type ConcreteOutput = {
             : never
         : never;
 };
+/** `LoopEach`, with the layout of what a pass is given. */
+export type ConcreteEach =
+    | { kind: 'list'; list: string; element: ConcreteElement }
+    | {
+          kind: 'table';
+          table: string;
+          key?: ConcreteElement;
+          value?: ConcreteElement;
+          take: boolean;
+      };
+export type ConcreteElement = IRValue & { layout: string };
 export type ConcreteInstruction =
     | Extract<Instruction, { op: 'bind' | 'borrow' }>
     | (Extract<Instruction, { op: 'trap' }> & {
@@ -165,8 +176,8 @@ export type ConcreteInstruction =
           origin: string;
           /** One pass. It gives a `Bool`, and `true` begins another. */
           body: ConcreteBlock;
-          /** Each pass is given `element`, one thin lens on the next element: see the typed loop. */
-          each?: { list: string; element: IRValue & { layout: string } };
+          /** What each pass is given: see the typed loop. */
+          each?: ConcreteEach;
       } & ConcreteOutput)
     | ({
           op: 'try';

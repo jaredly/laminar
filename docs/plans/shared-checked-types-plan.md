@@ -1,0 +1,221 @@
+# Share equal types, and build the elaborated tree once
+
+Implements item 5 of the [type checker performance audit](../spikes/type-checker-performance-audit.md#5-share-equal-types-and-build-the-tree-once-complex).
+It also covers the checker's part of item 11 of the
+[architecture review](../spikes/performance-architecture-review.md).
+
+**Base this work on a branch that has items 1 and 2 of the audit** (`0f02dc65`, on
+`typechecker-perf-audit` when this was written). It builds on the changes to `finish`, `mapType` and
+`freezeChecked` made there.
+
+## Goal
+
+A checked definition holds each of its types once, in its final form. Passes after `finish` stop copying,
+renaming, freezing and encoding the same type over and over. What the checker accepts and reports does not
+change.
+
+## What was measured
+
+At `0f02dc65`, Bun 1.5.0, Windows 10, one adapter, no item cache, in process. Times are medians of 5 or 7
+runs, after warm-up.
+
+| | asteroids | tea-ui `form` |
+| --- | ---: | ---: |
+| Whole check | 1,077 ms | 1,698 ms |
+| `ElaborationBuilder.finish` | 61 ms | 177 ms |
+| `lowerTypedUnit`, all definitions | 73 ms | 180 ms |
+| `canonicalElaboration`, all definitions (runs only with an item cache) | 70 ms | 183 ms |
+| `freezeTree` on an unfrozen copy of the final units | 65 ms | 146 ms |
+| Type objects in the elaborations | 41,753 | 137,435 |
+| Distinct types, counted per definition | 3,880 | 9,080 |
+| Distinct types, counted over the program | 2,643 | 6,042 |
+| The same, ignoring effects | 1,152 | 2,367 |
+
+The `lowerTypedUnit` row mostly excludes freezing types, because the runs after the first found them already
+frozen. A real check pays for that once.
+
+What this says:
+
+- **Every type object in an elaboration is a fresh copy.** Each distinct type appears 11 to 15 times within
+  its own definition.
+- **The gain is limited.** `finish` and lowering are 12% of an uncached check of asteroids and 21% of `form`.
+  A check that fills a cache also pays for canonicalization and encoding. The audit's "about a third of a
+  pass" also counts scheme imports and input cloning, which this plan leaves alone. Expect a useful
+  improvement, not a second halving.
+- **Lowering scans lists to find things by id.** `lowerTypedUnit` uses `e.nodes.find`, `e.uses.find` and
+  `e.bindings.find` for each node. That is 20,138 searches over 875,921 elements for asteroids, and 51,885
+  over 3,992,269 for `form`. The cost is quadratic in the size of a definition.
+
+## Design decisions
+
+- **Share within one definition, not across the program.** A table that lives for one `finish` call reaches
+  most of the sharing (3,880 objects against 2,643 for asteroids). It needs no global state, holds no memory
+  in the editor, and keeps a definition self-contained, which is how the item cache stores it. Variable and
+  effect ids contain the definition's name, so many types could not be shared across definitions anyway.
+- **Sharing is never part of the meaning.** `a === b` proves that two types are equal; `a !== b` proves
+  nothing. Code still compares with `structuralEqual` or `typeKey`; `structuralEqual` already returns early
+  for the same object. This departs from the audit, which wanted `===` to be equality. That needs one
+  program-wide table, and a type built anywhere outside it would silently compare as different. Dozens of
+  files build type objects by hand.
+- **Effects stay on the types.** They more than double the distinct types, but the boundary, runtime
+  services, editor and IR verifier read them there. Moving them to a side table would be a larger change
+  with its own risks.
+- **Solver types (`Ty`) are not shared.** Each arrow has its own effect variable, and function types with an
+  open kind are changed in place (`stateKind`), so a shared one would be wrong.
+- **No "contains unsolved variables" mark on `Ty`.** The audit suggested one. I measured what it could save in
+  `resolve`: 13,620 of 29,299 outermost calls for asteroids get a type without variables, but those types
+  average under two nodes (24,544 nodes in all; 64,457 for `form`). That is at most a few milliseconds, for a
+  field that every place that builds a `Ty` would have to maintain. I did not measure `free` separately.
+- **The elaboration stays a separate structure from typed IR.** The audit says to write "directly in the form
+  lowering reads". I take that as: final ids, final types, and no pass that rewrites the tree afterwards. It
+  does not mean merging `finish` with lowering. The elaboration is what the item cache stores and the editor
+  reads, and lowering needs imports that are not known when a group finishes.
+- **No compatibility with old cache entries or snapshots.** Bump the versions and regenerate.
+
+## Phase 1: benchmark and output comparison (simple)
+
+- Add `scripts/bench-checked-types.ts` and a `bench:checked-types` script. For asteroids
+  (`wasm-direct-browser`) and tea-ui `form` (`ts`), print every row of the table above. Wrap
+  `ElaborationBuilder.prototype.finish` to time it and to collect the elaborations, as
+  `scripts/count-elaborations.ts` does. Refuse to run with `LAMINAR_VERIFY_IR=1`.
+- Count both type objects (by identity) and distinct types (by JSON, per definition). Later phases are judged
+  by how close the first gets to the second.
+- Add `scripts/hash-checked-output.ts`: for every `.lm` and `.fl` file in `examples/` and `test/`, hash the
+  elaborations, the lowered program and the diagnostics, and write one line per file, so that two versions can
+  be compared with a diff. Files that fail to check are hashed by their diagnostics. Give it a `--canonical`
+  flag that applies `canonicalElaboration` first, which Phase 3 needs. Split the files among a few processes.
+- Record the baseline in this document.
+
+Done when two runs on the same source give the same hashes.
+
+## Phase 2: look things up by id in lowering (simple)
+
+- At the top of `lowerTypedUnit` (`src/typed-ir/lower-typed.ts`), build maps for nodes, bindings, uses,
+  instantiations, functions and branches by the id they are searched by, and use them in place of each
+  `.find` on a list of `e`, including `type`, `binding`, `declaration`, `instance`, `typeById`,
+  `bindingById`, `instanceById` and `declared`. `declaration` also matches `alternatives`, so index those too.
+- `find` returns the first match, so the first entry for an id must win. Keep the error for a missing id.
+- `borrows.find` in `at` and `loanOf` gets the same treatment.
+- Do the same for the two searches of `elaboration.nodes` in `src/frontend/check.ts`.
+- Leave `src/frontend/verify-elaboration.ts` alone: it only runs under verification.
+
+Done when the output hashes are unchanged and the benchmark shows the change in lowering time.
+
+## Phase 3: number ids once, in `finish` (complex)
+
+Today the builder numbers bindings, places and variables as the checker meets them. When there is an item
+cache, `canonicalElaboration` then walks the finished elaboration twice, renumbering and copying all of it, so
+that the result does not depend on the environment. Produce that form directly, always. This comes before
+sharing because the renaming pass would undo sharing.
+
+- In `finish`, emit global bindings first, sorted by name, then the others in order. Give each `b`, `p`, `t`
+  and `r` id its final number when it is first written to the result. The builder's ids become internal.
+- Every place that writes such an id must go through the same function: bindings, uses, loans and their
+  owners, captures, temporary lenses, lens moves, loop places, place states, scopes, functions, `shared`,
+  `held`, evidence and type variables. Node ids, loan ids, quantified variables (`q`) and effect ids (`e`) keep
+  the names they have now.
+- The numbers may differ from today's canonical ones, since `finish` meets things in another order. What
+  matters is that they depend only on the definition.
+- `Inferencer.publish` (`src/frontend/infer.ts`) finds binding records by the builder's id. Have `finish`
+  return what it needs for that.
+- Remove the calls to `canonicalElaboration` in `src/frontend/unit-check.ts` and
+  `src/bundled-library-check.ts`, and `markCanonical` in `src/bundled-members.ts`. Move the function itself
+  to `test/support/`, where the tests and `hash-checked-output.ts` use it as the reference.
+- Bump `ITEM_CODEC_VERSION` and `LOWERING_VERSION`, run `bun run bundled-members`, and check in the result.
+
+Done when:
+
+- `hash-checked-output.ts --canonical` gives the same hashes as before the phase;
+- `test/canonical-elaboration.test.ts` passes on the output of `finish` itself: a definition checked alone,
+  and after unrelated definitions, gives the same elaboration;
+- cached and uncached checks give identical elaborations (`test/cache-equivalence.ts`).
+
+**Main risk:** an id written without going through the function. It would still look valid. The `--canonical`
+comparison catches it if the id then refers to nothing or to something else, so run it over the whole corpus.
+
+## Phase 4: share types in `finish` (complex)
+
+- Add `src/core/type-table.ts`: a table that, given a tag and already shared parts, returns the one object for
+  that type. Give each shared type a small number inside the table and build keys from the numbers of its
+  parts, so that a key does not grow with the depth of the type. Keep the numbers out of the type objects,
+  which are serialized and compared. `SemanticFlow` positions are shared in the same way.
+- Key on everything the object holds, including what `typeKey` ignores: `capture`, `released`, `mode`,
+  `lensMode`, `replaceable`, `replaceability` and the effect variable. The key is **not** `typeKey`.
+- Build through the table in `type`, `convert`, `flow` and `position` of `finish`. Keep the normalization
+  in `semanticRecord`, `semanticUnion` and `semanticNeeds`: normalize first, then share.
+- Also remember the result for each solver type object already converted in this call. The solver does not
+  change during `finish`, so this is safe, and it skips the walk as well as the allocation.
+- **Effects are filled in after the types are built** (`effectSealer.seal` assigns `owner.effects`). Key each
+  arrow and lens on its effect variable, so that two positions share an object only if they have the same
+  variable, and seal before freezing. Use separate tables for the body and the published signature, since
+  the same variable is named differently in each.
+- After sealing, freeze every type in the tables, in all runs. `freezeTree` stops at a frozen object, so
+  freezing a lowered unit then skips its types. Nothing else becomes frozen in normal runs.
+- `unresolved` is collected by walking every node's type. Visit each shared type once, keeping the order in
+  which variables are first met.
+
+Two arrows whose different variables turn out to hold the same effects stay separate objects. If the
+benchmark shows more than about 1.5 times as many objects as distinct types, first collect the variables and
+call `generalize`, then build the types with their final effects. Do not start there: it needs another walk
+over every type.
+
+Done when the output hashes are unchanged (sharing is invisible in JSON), the object count is within about
+1.5 times the distinct count, and tests pass with `LAMINAR_VERIFY_IR=1`, where a write to a shared type
+throws.
+
+**Main risk:** code that changes a type it was given. Tests already freeze elaborations and lowered units are
+always frozen, so this should be rare, but a normal run would now throw where it used to succeed.
+
+## Phase 5: keep sharing in the item codec (complex)
+
+The codec writes an object again each time it is met, so a cache entry would expand every shared type, and
+decoding would give back separate copies.
+
+- In `src/cache/item-codec.ts`, add a table of shared objects to the envelope. An object or array met more
+  than once by identity is written there once, after the shared objects it contains, and referred to by index.
+  Decode each on first use and return the same object afterwards. This needs a first pass that counts
+  identities; keep the existing refusal of cycles.
+- Do this for any object, not only types. The codec then reproduces what it was given, and needs no knowledge
+  of types.
+- `rebaseValue` (`src/cache/item-layout.ts`) moves positions in restored items by copying what changed. Have
+  it remember the result for each object, so that sharing survives.
+- Freeze decoded types as Phase 4 does, so that a restored definition lowers as cheaply as a fresh one.
+- Bump `ITEM_CODEC_VERSION` and run `bun run bundled-members`.
+
+Done when:
+
+- a round trip keeps sharing, with tests for shared objects inside shared objects, in a `Map` and a `Set`, and
+  for a cycle still being refused;
+- `bun run bench:codec` and the size of `src/frontend/bundled-snapshot.ts` (3,059,264 bytes now) are
+  recorded before and after;
+- `bun run bench:check` shows cold and warm runs no slower than before.
+
+If encoding gets slower by more than the smaller output saves, keep only what Phase 4 needs and say so here.
+
+## Phase 6: measure and decide what is next (simple)
+
+- Run `bench:checked-types`, `bench:check` and `bench:check-scaling` against the base, alternating the versions.
+  Record the tables here, including anything that did not improve.
+- Update item 5 in the audit, and the checker part of item 11 in the architecture review, with the results.
+- Describe the two rules in [architecture.md](../architecture.md): types in an elaboration are shared and
+  frozen, and identity proves equality but not inequality.
+
+## Testing
+
+Run these for each phase from 2 to 5, in parallel where they do not depend on each other:
+
+- `bun run typecheck` and `bun run format:check`;
+- `elaborated`, `canonical-elaboration`, `typed-ir`, `print-typed`, `mutual-recursion`, `item-codec`,
+  `item-cache`, `item-layout`, `item-tiers` and `bundled-snapshot` in `test/`;
+- `hash-checked-output.ts` against the previous phase.
+
+Some platform tests already fail on Windows. Compare with the base rather than expecting none.
+
+## Not in this plan
+
+- **One program-wide table**, with `typeKey` as a field read. That would help specialization and the concrete
+  layouts, not `check`. It is the rest of item 11 in the architecture review. Consider it with a profile of
+  `build`.
+- **Recording only changed places at branches** (item 3 of the audit). Sharing makes the repeated place states
+  cheaper (5,424 for asteroids, 16,494 for `form`) but does not reduce their number.
+- **Importing schemes on first use** (item 6), and **copying the input syntax** in `prepare`.

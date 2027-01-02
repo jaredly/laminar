@@ -78,7 +78,14 @@ import {
     platformEntryFile,
     selectPlatformAdapter,
 } from './platform/manifest.ts';
-import { preparePlatformProject } from './platform/prepare.ts';
+import {
+    attempt,
+    outcomeValue,
+    preparePlatformAdapters,
+    preparePlatformProject,
+    type Outcome,
+    type PlatformProjectInput,
+} from './platform/prepare.ts';
 import type { LoadPackage } from './platform/packages.ts';
 import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
@@ -386,8 +393,23 @@ type PreparedPlatformSource = {
     assemble: () => PreparedPlatformProject;
 };
 
+/** An application that selects an explicit platform, read and linked but not checked. */
+type SelectedPlatformSource = {
+    input: PlatformProjectInput;
+    /** The source, given what its `input` was checked and lowered to. */
+    finish: (prepared: ReturnType<typeof preparePlatformProject>) => PreparedPlatformSource;
+};
+
 /** Select, check and lower a platform application, without touching its assembly host files. */
 function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatformSource {
+    const source = selectPlatformSource(request);
+    return 'finish' in source ? source.finish(preparePlatformProject(source.input)) : source;
+}
+
+/** Read a platform application and select its adapter; the bundled platform is also checked. */
+function selectPlatformSource(
+    request: PlatformProjectRequest,
+): PreparedPlatformSource | SelectedPlatformSource {
     const input: unknown = request;
     if (input === null || typeof input !== 'object')
         throw new TypeError('prepareProject: request must be an object');
@@ -461,7 +483,7 @@ function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatfor
         requestedTarget.triple !== androidApp.triple
             ? androidTarget(requestedTarget.toolchain.version, { triple: androidApp.triple })
             : requestedTarget;
-    const prepared = preparePlatformProject({
+    const selected: PlatformProjectInput = {
         root,
         contract,
         config,
@@ -478,8 +500,8 @@ function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatfor
         linkedModules: configured.linkImports,
         linkStart,
         sourceOrigins,
-    });
-    return {
+    };
+    const finish = (prepared: ReturnType<typeof preparePlatformProject>) => ({
         prepared,
         root,
         linkStart,
@@ -514,7 +536,8 @@ function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatfor
                 androidApp,
             );
         },
-    };
+    });
+    return { input: selected, finish };
 }
 
 /**
@@ -534,7 +557,36 @@ function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatfor
  *   escapes when `file` cannot be resolved.
  */
 export function checkProject(request: PlatformProjectRequest): CheckedPlatformProject {
-    const source = preparePlatformSource(request);
+    return checkedProject(preparePlatformSource(request));
+}
+
+/**
+ * `checkProject` for several `targets` of one application. What the targets' adapters have in
+ * common, which is usually the whole program, is checked and lowered once. Each target has its own
+ * outcome, in order, and `error` is what `checkProject` would throw for it.
+ */
+export function checkProjectTargets(
+    request: Omit<PlatformProjectRequest, 'target'>,
+    targets: readonly string[],
+): Outcome<CheckedPlatformProject>[] {
+    const sources = targets.map((target) =>
+        attempt(() => selectPlatformSource({ ...request, target })),
+    );
+    const selected = sources.flatMap((source) =>
+        'value' in source && 'finish' in source.value ? [source.value] : [],
+    );
+    const projects = preparePlatformAdapters(selected.map(({ input }) => input));
+    return sources.map((source) =>
+        attempt(() => {
+            const found = outcomeValue(source);
+            if (!('finish' in found)) return checkedProject(found);
+            const project = outcomeValue(projects[selected.indexOf(found)]!);
+            return checkedProject(found.finish(project));
+        }),
+    );
+}
+
+function checkedProject(source: PreparedPlatformSource): CheckedPlatformProject {
     const { adapter } = source.prepared;
     return {
         ...source.prepared,

@@ -1,4 +1,4 @@
-import { names, type Lens, type Linear, type Pat, type Term } from '../../ast.ts';
+import { names, type ArmPat, type Lens, type Linear, type Pat, type Term } from '../../ast.ts';
 import { freshEffect } from '../../../effects.ts';
 import { structuralEqual } from '../../../structural-equal.ts';
 import { undecided, type Handler, type Pending } from '../../../unwind.ts';
@@ -16,7 +16,7 @@ import {
     tuple,
     type Ty,
 } from '../../types.ts';
-import { walkMode, walkers, type WalkMode } from '../../where-clauses.ts';
+import { walkMode, walkerName, type WalkMode } from '../../where-clauses.ts';
 import {
     resultOf,
     wholeFlag,
@@ -48,10 +48,14 @@ export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {
     const at: Spot = n.source.type === 'lens' ? n.source.lens : (n.source as Spot);
     const source = n.source.type === 'lens' ? borrowSource(ctx, n.source, mode, env) : undefined;
     const receiver = source ? source.type : ownSource(ctx, n.source as Linear, mode, env);
-    const walk = ctx.requireWalker(mode, receiver, source?.replaceable ?? REPLACEABLE, at);
+    const whole = source?.replaceable ?? REPLACEABLE;
+    const walk = ctx.requireWalker(mode, !!n.key, receiver, whole, at);
+    // The key and the element bind their names together, so one may not be in both.
+    const seen = new Map<string, Spot>();
+    const key = bindKey(ctx, n, walk, sub, seen);
     const element = source
-        ? lendElement(ctx, n, walk, source.whole, sub)
-        : ownElement(ctx, n, walk, sub);
+        ? lendElement(ctx, n, walk, source.whole, sub, key, seen)
+        : ownElement(ctx, n, walk, sub, key, seen);
 
     const roots = [...scope];
     const outside: Outside = {
@@ -228,6 +232,42 @@ function elementName(n: For, inner: Pat): string {
     return bound.length > 1 ? `(${bound.join(', ')})` : (bound[0] ?? 'the element');
 }
 
+/** Bind the key, if the header has one: a shared value, however the element is passed. */
+function bindKey(
+    ctx: InferVisitContext,
+    n: For,
+    walk: Walk,
+    sub: Env,
+    seen: Map<string, Spot>,
+): Binding[] {
+    if (!n.key) return [];
+    ctx.sharedPattern = true;
+    try {
+        ctx.pattern(n.key, walk.key!, sub, undefined, seen);
+    } finally {
+        ctx.sharedPattern = false;
+    }
+    ctx.nominal.closeMatch([n.key], n.loc);
+    return names(n.key).map((name) => sub.get(name)!);
+}
+
+/** Refuse a name of `pat` that the key has, where `pat` is matched apart from the header. */
+function distinctFromKey(ctx: InferVisitContext, pat: ArmPat, seen: Map<string, Spot>): void {
+    if (pat.type === 'id') {
+        if (seen.has(pat.text))
+            ctx.error(
+                'duplicate-pattern',
+                pat.loc,
+                `Duplicate pattern name ${pat.text}`,
+                ctx.labelled(seen.get(pat.text), 'it is first here'),
+            );
+    } else
+        for (const value of Object.values(pat))
+            for (const child of Array.isArray(value) ? value : [value])
+                if (child && typeof child === 'object' && 'type' in child)
+                    distinctFromKey(ctx, child as ArmPat, seen);
+}
+
 /** Bind the lens on an element, which is part of the borrowed source. */
 function lendElement(
     ctx: InferVisitContext,
@@ -235,6 +275,8 @@ function lendElement(
     walk: Walk,
     source: Binding,
     sub: Env,
+    key: readonly Binding[],
+    seen: Map<string, Spot>,
 ): Element {
     if (n.pat.type !== 'lens') throw new Error('A loop over a lens binds one');
     const { inner } = n.pat;
@@ -250,7 +292,11 @@ function lendElement(
     };
     ctx.effects.pending.push(end);
     ctx.record(n.pat, plain(walk.element));
-    ctx.pattern(inner, walk.element, sub, focus);
+    const [arm] = n.body.type === 'case' ? n.body.cases : [];
+    // A pattern with constructors is matched in the body, where it would hide the key.
+    if (n.key && arm?.focus && inner.type === 'id' && inner.text.startsWith('$'))
+        distinctFromKey(ctx, arm.pat, seen);
+    ctx.pattern(inner, walk.element, sub, focus, seen);
     ctx.nominal.closeMatch([n.pat], n.loc);
     return {
         end: () => {
@@ -264,8 +310,11 @@ function lendElement(
             }
             ctx.builder.scopes.push({
                 node: ctx.builder.node(n),
-                bindings: names(inner).map((bound) => sub.get(bound)!.id!),
-                exit: ctx.trapped ? [] : [ctx.ownership.state(focus.root)],
+                bindings: [
+                    ...key.map((b) => b.id!),
+                    ...names(inner).map((bound) => sub.get(bound)!.id!),
+                ],
+                exit: ctx.trapped ? [] : [focus, ...key].map((b) => ctx.ownership.state(b.root)),
             });
             release();
         },
@@ -273,15 +322,22 @@ function lendElement(
 }
 
 /** Bind an element that the loop shares or gives away. */
-function ownElement(ctx: InferVisitContext, n: For, walk: Walk, sub: Env): Element {
+function ownElement(
+    ctx: InferVisitContext,
+    n: For,
+    walk: Walk,
+    sub: Env,
+    key: readonly Binding[],
+    seen: Map<string, Spot>,
+): Element {
     ctx.sharedPattern = walk.mode === 'shared';
     try {
-        ctx.pattern(n.pat, walk.element, sub);
+        ctx.pattern(n.pat, walk.element, sub, undefined, seen);
     } finally {
         ctx.sharedPattern = false;
     }
     ctx.nominal.closeMatch([n.pat], n.loc);
-    const bound = names(n.pat).map((name) => sub.get(name)!);
+    const bound = [...key, ...names(n.pat).map((name) => sub.get(name)!)];
     return {
         end: () =>
             void ctx.builder.scopes.push({
@@ -621,7 +677,7 @@ function giveBody(ctx: InferVisitContext, walk: Walk, body: Pass, { writable, pl
             ctx.solver.unify(wanted, given, loc);
         } catch (e) {
             if (!(e instanceof TypeDiagnostic)) throw e;
-            const member = callee ? `\`${callee.name}\`` : `\`${walkers[walk.mode]}\``;
+            const member = `\`${callee?.name ?? walkerName(walk.mode, !!walk.key)}\``;
             ctx.error(
                 'unsatisfied-method',
                 loc,

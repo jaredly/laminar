@@ -1,4 +1,4 @@
-import { nestedBlocks } from '../typed-ir/typed-ir.ts';
+import { eachElements, nestedBlocks } from '../typed-ir/typed-ir.ts';
 import type { Instruction, IRBlock, IRUnit, TypedProgram, ValueId } from '../typed-ir/typed-ir.ts';
 
 /** Deterministic dependencies reject ids that some other instruction already defines. */
@@ -8,7 +8,7 @@ function usedIds(roots: readonly IRBlock[]): Set<ValueId> {
         for (const i of b.instructions) {
             if ('out' in i) ids.add(i.out.id);
             if (i.op === 'try') ids.add(i.caught.id);
-            if (i.op === 'loop' && i.each) ids.add(i.each.element.id);
+            if (i.op === 'loop' && i.each) eachElements(i.each).forEach((e) => ids.add(e.id));
             nestedBlocks(i).forEach(walk);
         }
     };

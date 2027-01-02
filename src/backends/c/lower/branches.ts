@@ -1,12 +1,14 @@
 import { alwaysAgain, loopStorage } from '@/src/backend/imperative/loop-storage.ts';
 import { forgetGone } from '@/src/backend/lens-joins.ts';
-import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
+import type { ConcreteBlock, ConcreteEach } from '@/src/concrete-ir/concrete-ir.ts';
+import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Cell, Data, Leaf } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
 import { leave } from './errors.ts';
 import { joinPaths, type Path } from './joins.ts';
 import { unsupported } from './layouts.ts';
+import { tableFields } from './maps.ts';
 import { settle, through } from './projections.ts';
 import {
     cell,
@@ -61,7 +63,8 @@ export function lowerLoop(
     const { cc } = low.code;
     const entering = lensMaps.snapshot();
     const pass: Statement[] = [];
-    const next = i.each && listWalk(f, i.each, body);
+    const next =
+        i.each && (i.each.kind === 'list' ? listWalk(f, i.each, body) : tableWalk(f, i.each, body));
     const finish = loopStorage(storage, low.layouts.layout, (data, layout) => ({
         expression: declare(f, layout, read(low, data, layout), body, fresh(f), { pure: true }),
         layout,
@@ -98,7 +101,7 @@ export function lowerLoop(
  */
 function listWalk(
     f: FunctionState,
-    { list, element }: NonNullable<Of<'loop'>['each']>,
+    { list, element }: ConcreteEach & { kind: 'list' },
     body: Statement[],
 ): (pass: Statement[]) => Statement {
     const { low, storage } = f;
@@ -121,26 +124,87 @@ function listWalk(
             ],
         });
         const box = cell(f, fresh(f), `${type(held.layout)} *`, variantField(rest, id, more), pass);
-        const place = field(star(box), 0);
-        const lent: Leaf = {
-            expression: place,
-            layout: item.layout,
-            address: cc`&${place}`,
-            lvalue: place,
-            heap: true,
-        };
-        const view = storage.own(lent);
-        const readOnly = f.reading.lenses.has(element.id);
-        // A write reaches the element where it happens.
-        if (!readOnly && !Array.isArray(view)) f.inPlaceCells.add(view.cell);
-        f.lenses.set(element.id, {
-            view,
-            readOnly,
-            finish: (output) => {
-                if (!readOnly) storage.put(view, settle(f, lent, storage.get(view), output));
-            },
-        });
+        lend(f, element.id, field(star(box), 0), item.layout);
         return cc`${rest} = ${field(star(box), 1)};`;
+    };
+}
+
+/** Make the lens `id` be on `place`, of layout `held`, which is in storage that the source owns. */
+function lend(f: FunctionState, id: string, place: Expr, held: string): void {
+    const { storage } = f;
+    const lent: Leaf = {
+        expression: place,
+        layout: held,
+        address: f.low.code.cc`&${place}`,
+        lvalue: place,
+        heap: true,
+    };
+    const view = storage.own(lent);
+    const readOnly = f.reading.lenses.has(id);
+    // A write reaches the element where it happens.
+    if (!readOnly && !Array.isArray(view)) f.inPlaceCells.add(view.cell);
+    f.lenses.set(id, {
+        view,
+        readOnly,
+        finish: (output) => {
+            if (!readOnly) storage.put(view, settle(f, lent, storage.get(view), output));
+        },
+    });
+}
+
+/**
+ * A walk over the occupied slots of the table that `table` is a lens on, as `listWalk`. The slot
+ * array is found once: the loop's loan lets nothing grow, shrink or replace it. A move loop, whose
+ * table is its own, and so holds the only reference to its slots, moves out of each slot in turn.
+ */
+function tableWalk(
+    f: FunctionState,
+    { table, key, value: held, take }: ConcreteEach & { kind: 'table' },
+    body: Statement[],
+): (pass: Statement[]) => Statement {
+    const { low, storage } = f;
+    const { endpoint } = low.layouts;
+    const { type } = low.names;
+    const { cc, dot } = low.code;
+    const lens = f.lenses.get(table)!;
+    const id = endpoint(f.outputLayouts.get(table)!, 'read');
+    const [keyLayout, valueLayout] = tableFields(low, id);
+    const whole = () => read(low, storage.get(lens.view), id);
+    const slots = cell(f, fresh(f), `struct ${type(id)}_slot *`, dot(whole(), 'slots'), body);
+    const capacity = cell(f, fresh(f), 'size_t', dot(whole(), 'capacity'), body);
+    const at = cell(f, fresh(f), 'size_t', '0', body);
+    lens.finish(body);
+    const slot = cc`${slots}[${at}]`;
+    const parts = [
+        [key, 'key', keyLayout],
+        [held, 'value', valueLayout],
+    ] as const;
+    return (pass) => {
+        pass.push(
+            {
+                head: cc`while (${at} < ${capacity} && !${slot}.occupied)`,
+                body: [cc`${at}++;`],
+            },
+            { kind: 'if', arms: [{ condition: cc`${at} == ${capacity}`, body: ['break;'] }] },
+        );
+        for (const [given, member, layout] of parts) {
+            if (!given) continue;
+            const place = cc`${slot}.${member}`;
+            if (!take) lend(f, given.id, place, layout!);
+            else {
+                if (given.layout !== layout) unsupported('A table that holds another layout');
+                f.values.set(given.id, declare(f, layout!, place, pass, fresh(f), { pure: true }));
+            }
+        }
+        if (take) {
+            // The slot is empty from here, and what drops the table passes over it.
+            pass.push(cc`${slot}.occupied = false;`);
+            const before = storage.get(lens.view);
+            const left = cell(f, fresh(f), type(id), whole(), pass);
+            pass.push(cc`${left}.length--;`);
+            storage.put(lens.view, settle(f, before, { expression: left, layout: id }, pass));
+        }
+        return cc`${at}++;`;
     };
 }
 

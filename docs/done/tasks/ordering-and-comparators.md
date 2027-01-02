@@ -1,6 +1,6 @@
 # Ordering and comparators
 
-Status: open.
+Status: done. Implemented by the [ordering and comparators plan](../ordering-and-comparators.md), in five phases.
 
 ## Problem
 
@@ -77,4 +77,4 @@ sorting and ordered collections can be implemented once as generic Laminar libra
 
 ## Plan
 
-See the [ordering and comparators plan](../../plans/ordering-and-comparators.md).
+- [Ordering and comparators plan](../ordering-and-comparators.md).

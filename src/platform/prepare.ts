@@ -179,13 +179,10 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
     };
 }
 
-function checkPlatformProject(input: PlatformCheckInput) {
-    const {
-        split: initial,
-        contractAliases,
-        compilerBindings,
-        ...context
-    } = resolvePlatformCheck(input);
+type ResolvedPlatformCheck = ReturnType<typeof resolvePlatformCheck>;
+
+function checkPlatformProject(input: PlatformCheckInput, resolved = resolvePlatformCheck(input)) {
+    const { split: initial, contractAliases, compilerBindings, ...context } = resolved;
     const { platform } = context.resolved;
     let result;
     try {
@@ -223,17 +220,104 @@ export function analyzePlatformProjectForEditor(input: PlatformCheckInput) {
     return input.sourceOrigins ? { ...program, sourceOrigins: input.sourceOrigins } : program;
 }
 
+/** Check a platform project, lower it and bind it to the adapter of its profile. */
 export function preparePlatformProject(input: PlatformProjectInput) {
-    const {
-        checked,
-        split,
-        resolved,
-        declared,
-        adapter,
-        resolvedServices,
-        slots,
-        reuseSelections,
-    } = analyzePlatformProject(input);
+    const project = analyzePlatformProject(input);
+    return bindPlatformProject(input, project, project.split, () =>
+        lowerCheckedProgram(project.checked),
+    );
+}
+
+export type PlatformProject = ReturnType<typeof preparePlatformProject>;
+
+/** What `run` gives, or what it throws. */
+export type Outcome<T> = { value: T } | { error: unknown };
+export function attempt<T>(run: () => T): Outcome<T> {
+    try {
+        return { value: run() };
+    } catch (error) {
+        return { error };
+    }
+}
+export function outcomeValue<T>(outcome: Outcome<T>): T {
+    if ('error' in outcome) throw outcome.error;
+    return outcome.value;
+}
+
+/**
+ * What an adapter decides about the check of its application, where `inputs` are otherwise the
+ * same project: the entries linked into the root, and the runtime services that are bound.
+ */
+function adapterCheckKey(input: PlatformCheckInput, check: ResolvedPlatformCheck): string {
+    return structureKey({
+        root: input.root,
+        linkStart: input.linkStart,
+        generatedStart: input.generatedStart,
+        services: [...check.compilerBindings].map(([name, { definition, service }]) => ({
+            name,
+            definition,
+            service,
+            effects: check.resolvedServices.get(definition)?.effects,
+        })),
+    });
+}
+
+/**
+ * `preparePlatformProject` for several adapters of one application, whose `inputs` differ only in
+ * what follows from the adapter: `root` with its link, `profile`, `target`, `bindings` and
+ * `assembly`. The program is checked and lowered once for all the adapters that give the check the
+ * same input. The outcomes are in the order of `inputs`; an error in the program is each one's.
+ */
+export function preparePlatformAdapters(
+    inputs: readonly PlatformProjectInput[],
+): Outcome<PlatformProject>[] {
+    const resolved = inputs.map((input) => ({
+        input,
+        check: attempt(() => resolvePlatformCheck(input)),
+    }));
+    const programs = new Map<string, ReturnType<typeof checkAdapterProgram>>();
+    return resolved.map(({ input, check }) =>
+        attempt(() => {
+            const adapter = outcomeValue(check);
+            const key = adapterCheckKey(input, adapter);
+            let program = programs.get(key);
+            if (!program) programs.set(key, (program = checkAdapterProgram(input, adapter)));
+            const { checked, split } = outcomeValue(program.project);
+            const { lowered } = program;
+            return bindPlatformProject(input, { ...adapter, checked }, split, lowered);
+        }),
+    );
+}
+
+/** The check of a project, and its lowering for the adapters that get as far as needing it. */
+function checkAdapterProgram(input: PlatformCheckInput, resolved: ResolvedPlatformCheck) {
+    const project = attempt(() => checkPlatformProject(input, resolved));
+    let program: Outcome<ReturnType<typeof lowerCheckedProgram>> | undefined;
+    const lowered = () =>
+        outcomeValue(
+            (program ??= attempt(() => lowerCheckedProgram(outcomeValue(project).checked))),
+        );
+    return { project, lowered };
+}
+
+/** Validate a checked program against one adapter, and derive what its boundary is made from. */
+function bindPlatformProject(
+    input: PlatformProjectInput,
+    project: Pick<
+        ReturnType<typeof checkPlatformProject>,
+        | 'checked'
+        | 'resolved'
+        | 'declared'
+        | 'adapter'
+        | 'resolvedServices'
+        | 'slots'
+        | 'reuseSelections'
+    >,
+    split: SplitOptions,
+    lower: () => ReturnType<typeof lowerCheckedProgram>,
+) {
+    const { checked, resolved, declared, adapter, resolvedServices, slots, reuseSelections } =
+        project;
     const { platform, packages, entryNames } = resolved;
     const { operations, hostedNames } = hostedOperations(checked, packages);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
@@ -254,7 +338,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     );
     // The lowered units are frozen and share no checker-owned mutable state, so they are not cloned.
     // Only the containers that preparing it rewrites (`units`, `imports`) are copied.
-    const lowered = lowerCheckedProgram(checked);
+    const lowered = lower();
     const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };
     program.runtimeAuthority = runtimeAuthority;
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));

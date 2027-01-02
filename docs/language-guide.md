@@ -162,9 +162,14 @@ To build text a piece at a time, or to convert it to and from bytes, see
 ### Operators
 
 Arithmetic uses `+`, `-`, `*`, `/`, `%`, and unary `-`. Operands must have a common compatible
-numeric type. Equality uses `==` and `!=`; ordering uses `<`, `<=`, `>`, `>=`. Equality requires
-comparable contents, and functions are not comparable. `&&` and `||` short-circuit. Use `not`
-for boolean negation, or `Bool.not(value)`.
+numeric type. Equality uses `==` and `!=`; ordering uses `<`, `<=`, `>`, `>=`, which accept only
+numbers and `Char` (`Float` keeps IEEE behavior, so `NaN` is unordered). Equality requires
+comparable contents, and functions are not comparable. For a total order on other types, use
+`compare`, described under [ordering](#ordering). `compare` and `==` are separate: `compare` can
+return `Equal` for values that `==` reports unequal, such as two NaNs, and `==` reports `-0.0`
+equal to `0.0` while `compare` orders them. `&&` and `||` short-circuit. Use `not` for boolean
+negation, or
+`Bool.not(value)`.
 
 The implemented binary precedence, from lowest to highest, is:
 
@@ -837,7 +842,8 @@ sumAndDouble([:1, 2, 3:])
 
 `x` can be any pattern that always matches, as in `for (key, value) in entries` or `for _ in 0..3`.
 
-`Vector` and `List` take all four headers, and a [range](#ranges) the two without `~`. A lens loop also
+`Vector`, `List` and a [map](#keys-maps-and-sets) take all four headers, and a [range](#ranges) or a
+[set](#keys-maps-and-sets) the two without `~`. A lens loop also
 takes a slice of `mut` storage. Its bounds are checked once, before the loop:
 `for mut ~x in ~Vector.slice(~xs, 0, count)`. A loop over one of these is a real loop on every compiled
 target. It makes no function, and uses no stack for each element. A lens loop over a vector cannot throw
@@ -860,6 +866,53 @@ The body follows these rules:
 
 There is no `break`. A loop that stops early, follows a chain, or walks two sources in step is a
 recursive function.
+
+### Keys, maps and sets
+
+A header may bind a key before the element, as in `for i, x in xs` for the index of a vector or list,
+or `for name, score in scores` for the key of a map. The key is always a shared value, written as a
+bare pattern. Over a `~` source the element takes its lens, as in `for name, ~score in ~scores`; the
+plain `for name, score in ~scores` is a syntax error.
+
+```laminar
+fn weighted(xs: Vector(Int)): Int {
+    let mut sum = 0
+    for i, ~x in ~xs { sum = sum + i * x }
+    sum
+}
+{
+    let mut scores = Map.fromList([("Ada", 7), ("Lin", 8)])
+    let mut total = 0
+    for ~score in ~scores { total = total + score }
+    for name, mut ~score in ~scores { score = score + String.byteCount(dup(~name)) }
+    let mut seen = Set.empty()
+    for name, ~score in ~scores { Set.insert(~seen, dup(~name)) }
+    (weighted([:10, 20, 30:]), total, Map.getOr(~scores, "Ada", 0), Set.size(~seen))
+}
+```
+
+`Map` and `Set` are built-in sources, so their loops read the table in place and build no list:
+
+| Source | Element | Key |
+| --- | --- | --- |
+| `Vector(a)`, a slice, `List(a)` | `a` | the index, from 0 |
+| `Map(k, v)` | `v` | `k` |
+| `Set(k)` | `k` | none |
+| `Range` | the number | none |
+
+- `for x in m` and `for k, x in m` visit the values of a map; the key is the one `for k, x` binds.
+- Over a `Map`, every header is allowed, and a `mut ~x` writes the stored value in place. The key is
+  never written, so the table keeps each entry in its slot.
+- A `Set` has no write loop. Its elements are its keys, so `for mut ~x in ~s` is rejected and suggests
+  `for ~x in ~s`. A `Range` and a `Set` have no key: `for k, x` over either is rejected.
+- While a loop over a `Map` or `Set` runs, its source is borrowed, so the body cannot insert, remove or
+  clear it.
+- A `Map` or `Set` loop visits the table's slots in ascending order. That is the order of `Map.keys`,
+  `Map.entries` and `Set.toList`. It is not insertion order, and it can change after an insertion, a
+  removal or growth, so it should not drive program logic.
+
+A keyed `for` is a statement, so where a comma already separates things it needs braces around it: in a
+`let`, in an argument list, or as a `match` arm body. Write `let y = { for k, ~x in ~m { ... } }`.
 
 ### Ranges
 
@@ -964,6 +1017,11 @@ A loop has the errors, needs and effects of its body and of the walker, so `step
   (`--target js`) takes stack for each element, and some walks overflow at about 8,000.
 - A walker with a signature writes `mut ()` as its result and as that of `visit`.
 
+A header with a key has a walker that takes the key too: `walkKeyedShared`, `walkKeyedOwned`,
+`walkKeyed` and `walkKeyedMut`, each with the key ahead of the element in `visit`, as
+`visit(k, ~x, ~env, ~view)`. A type writes the ones it supports, with whatever its key is. They are not
+derived from the plain four, and the plain four are not derived from them.
+
 ### Loops in generic functions
 
 A function without a signature may loop over a parameter of unknown type. It then takes any type with the
@@ -999,6 +1057,8 @@ Such a function does not take everything that a loop can name:
   the walker.
 - `for mut x` does not take a `Vector` or `List` of linear elements.
 - `for mut ~x` does not take a slice.
+- A written clause for a lens loop names the element type. `(mut ~Int, mut ~env, ~view)` fits, and
+  `(mut ~a, mut ~env, ~view)` with a type variable does not.
 
 ## Lists and vectors
 
@@ -1454,11 +1514,70 @@ also supplies `Comparable(k)`, `Copyable(k)` and `Droppable(k)` evidence.
 The table hashes keys deterministically, probes forward through collisions, and shifts
 remaining entries back on deletion. The returned lists use table-slot order. That
 order can change after insertion, removal or growth and should not drive program logic.
-Convert collections to lists to iterate over them. Collections cannot be interpolated,
+Iterate over a map or set with a [`for` loop](#keys-maps-and-sets), which builds no list; the
+`keys`, `values`, `entries` and `toList` members are for when a list is wanted. Collections cannot be interpolated,
 transferred across a host boundary, or described with `derive schema`.
 
 See the [collection example](../examples/language/map-set.lm) for Set algebra and a function
 that moves a linear value into and out of a map.
+
+### Ordering
+
+A type is ordered when it has a `compare` member of type `(a, a) => Ordering`. `Ordering` is the
+prelude type `[Less, Equal, Greater]`; the name is reserved, so a program cannot declare its own.
+`compare` shares both of its arguments. Generic code asks for it with a
+[`where` clause](#where-clauses), and calls it as a method:
+
+```laminar
+type Version = {major: Int, minor: Int}
+impl Version {
+    derive ord
+    fn make(major, minor) { Version.({major: major, minor: minor}) }
+}
+
+Ordering.of(Version.make(1, 9), Version.make(2, 0))
+```
+
+`Ordering.of(x, y)` compares any two values of an ordered type, including tuples and records, which
+have no name to qualify a `compare` call. `Ordering.reverse` turns `Less` into `Greater` and back,
+and leaves `Equal`. The comparators are ordinary function
+values: `Int.compare`, `String.compare` and a user's `compare` member can be passed wherever a
+`(a, a) => Ordering` is expected. [The ordering example](../examples/ordering.lm) writes an
+insertion sort and a binary search this way.
+
+Built-in orders:
+
+- `Int`, `U8`, `U32` and `U64` are ordered numerically, and `Char` by Unicode scalar value.
+- `Bool` has `false` less than `true`.
+- `String` is ordered by Unicode scalar value, which is the same as UTF-8 byte order. There is no
+  locale and no normalization. The `<` operator does not order strings, and a JavaScript `<`
+  compares UTF-16 code units, so `"\u{1F600}"` is greater than `"\u{FF21}"` under `compare`.
+- `Float` is ordered `-Inf` < ... < `-0.0` < `0.0` < ... < `Inf` < `NaN`. All NaNs are `Equal` to
+  each other, whatever their sign bit. This is not IEEE `totalOrder`, whose NaN order depends on
+  the sign and payload, which differ between CPUs.
+- `()` is always `Equal`. A tuple is ordered by position.
+- A closed record is ordered by its field names in code point order, then by field values. A closed
+  union is ordered by its tag names in code point order, then by the payload of the case.
+- `Option` has `None` less than `Some`, and `Result` has `Ok` less than `Err`. Two values of the same
+  case compare by their payloads.
+- `List` is ordered lexicographically, and a proper prefix is less than the longer list.
+
+Tuples, closed records and closed unions need no declaration: their components' orders are used.
+Functions, `Vector`, `Map`, `Set`, `Chan`, `Range`, open records and open unions have no order. A
+generic function that needs one of them reports `unsatisfied-method` and names the component.
+
+A nominal type is not ordered unless it asks for it. Write `derive ord` in its own `impl` to compare
+its cases and record fields in the order they are declared, or write a `compare` member by hand.
+Unlike equality, an order is not inherited from the backing, including for a transparent type, so
+an opaque type does not reveal its backing's order by accident. A type cannot have both `derive ord`
+and a `compare` member, and cannot derive `ord` twice. Resource types cannot derive an order. The
+`unsatisfied-method` error for a nominal type without `compare` suggests `derive ord`.
+
+Equality and order are separate. The operators `==`, `<`, `<=`, `>` and `>=` keep their own
+rules, described under [operators](#values-and-operators), so `compare` returning `Equal` can
+disagree with `==`: two NaNs compare `Equal` but are not `==`, and `-0.0` and `0.0` are `==` but
+compare `Less`. A user `compare` that ignores some of a value's fields can also return `Equal` for
+values that are not `==`.
 
 ### String builders and UTF-8 bytes
 

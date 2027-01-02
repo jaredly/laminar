@@ -7,7 +7,7 @@ import {
     type IRPattern,
 } from '@/src/typed-ir/typed-ir.ts';
 import { fieldAccessCode } from '../layout.ts';
-import { global, globalSet, listStepName, op } from '../runtime.ts';
+import { add, global, globalSet, listStepName, load, op } from '../runtime.ts';
 import { call, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import {
     isWasmScalarKind,
@@ -22,6 +22,15 @@ import {
 } from './module.ts';
 import { onePattern } from '@/src/typed-ir/expand-arms.ts';
 import { passIsDiscarded, rewindArena } from './arena.ts';
+import {
+    capacityOf,
+    countOf,
+    emptySlot,
+    slotAt,
+    slotKey,
+    slotValue,
+    writeCount,
+} from './tables.ts';
 import { bind, bindLowered, condition, endpoint, focus, focusLayout } from './patterns.ts';
 import {
     boxedValue,
@@ -223,50 +232,109 @@ export function lowerCase(
         : valueFromPointer(low, i.out, get(joined));
 }
 
+type Loop = Extract<ConcreteInstruction, { op: 'loop' }>;
+type Each = NonNullable<Loop['each']>;
+
+/** Starts a pass: branches to `end` after the last element, and otherwise gives the pass its own. */
+type Walk = (end: string) => void;
+
+/** Make `id` a lens value of the pass, on an element where the source holds it. */
+function lend(f: FunctionState, id: string, held: string, lens: I): void {
+    f.types.set(id, held);
+    f.lensValues.add(id);
+    f.values.set(id, lensValue(lens));
+}
+
+/** A walk along the list that `list` is a lens on, by way of a cursor that `list_step` moves on. */
+function listWalk(f: FunctionState, { list, element }: Each & { kind: 'list' }): Walk {
+    const { b, low } = f;
+    const cursor = b.save(b.words([lensOf(value(f, list), 'list lens').pointer, i32(0)]));
+    return (end) => {
+        const listLayout = endpoint(low, f.types.get(list)!);
+        const pair = physicalFields(low, listPairLayout(low, listLayout));
+        const head = pair[0],
+            tail = pair[1];
+        if (!head || !tail) unsupported('List cons pair has no head and tail fields');
+        const lens = b.save(
+            call(
+                listStepName,
+                cursor,
+                i32(tag(low, 'cons')),
+                i32(head.offset),
+                i32(fieldAccessCode(head)),
+                i32(tail.offset),
+            ),
+        );
+        b.emit(ins('br_if', [op('i32.eqz', lens)], end));
+        lend(f, element.id, element.layout, lens);
+    };
+}
+
+/**
+ * A walk over the occupied slots of the table that `table` is a lens on. The slot array is found
+ * once: the loop's loan lets nothing grow, shrink or replace it. A slot holds a word for the box of
+ * the key and one for the box of the value, and a lens is on that word, so that a write changes
+ * what the slot holds. A move loop, whose table is its own, moves both out and empties the slot
+ * before the pass, so that a throw leaves a table that drops what is left.
+ */
+function tableWalk(
+    f: FunctionState,
+    { table, key, value: held, take }: Each & { kind: 'table' },
+): Walk {
+    const { b, low } = f;
+    const source = b.save(call('lens_get', lensOf(value(f, table), 'table lens').pointer));
+    const slots = b.save(load(source)),
+        capacity = b.save(capacityOf(source)),
+        at = b.local();
+    b.emit(set(at, i32(0)));
+    return (end) => {
+        const slot = b.local(),
+            label = `slots${b.fn.locals.length}`;
+        const next = b.into(() => {
+            b.emit(ins('br_if', [op('i32.ge_u', get(at), capacity)], end));
+            b.emit(set(slot, slotAt(slots, get(at))));
+            b.emit(set(at, add(get(at), i32(1))));
+            b.emit(ins('br_if', [op('i32.eqz', slotKey(get(slot)))], label));
+        });
+        b.emit({ op: 'loop', immediate: label, args: [], then: next });
+        // The key is the first word of a slot, and the value the second.
+        const parts = [
+            [key, get(slot), slotKey(get(slot))],
+            [held, add(get(slot), i32(4)), slotValue(get(slot))],
+        ] as const;
+        for (const [given, address, box] of parts) {
+            if (!given) continue;
+            if (!take) lend(f, given.id, given.layout, b.save(b.lens(0, address)));
+            else {
+                f.types.set(given.id, given.layout);
+                f.values.set(given.id, saveValue(f, valueFromPointer(low, given, box)));
+            }
+        }
+        if (take) {
+            b.emit(emptySlot(get(slot)));
+            b.emit(writeCount(source, op('i32.sub', countOf(source), i32(1))));
+        }
+    };
+}
+
 /**
  * A `loop`, whose body runs once and then again for as long as it gives `true`. All passes share the
  * locals of the function. What a pass leaves for the next is in the cells of the places around the
  * loop, or in the locals of scalar ones, so nothing is handed on at the jump. A throw leaves from
  * inside, as from any block.
  */
-export function lowerLoop(
-    f: FunctionState,
-    i: Extract<ConcreteInstruction, { op: 'loop' }>,
-    lowerBlock: LowerBlock,
-): LoweredValue {
-    const { b, low } = f;
+export function lowerLoop(f: FunctionState, i: Loop, lowerBlock: LowerBlock): LoweredValue {
+    const { b } = f;
     const label = `for${b.fn.locals.length}`,
         end = `${label}end`;
-    const cursor =
-        i.each && b.save(b.words([lensOf(value(f, i.each.list), 'list lens').pointer, i32(0)]));
+    const walk = i.each && (i.each.kind === 'list' ? listWalk(f, i.each) : tableWalk(f, i.each));
     const outside = f.places;
     const pass = b.into(() =>
         f.withArms([i.body], (body) => {
             // Each loop has its own mark, since one may be in a pass of another.
             const mark = passIsDiscarded(f, i) ? b.local() : undefined;
             if (mark !== undefined) b.emit(set(mark, global('heap')));
-            if (i.each) {
-                const { id, layout } = i.each.element;
-                const listLayout = endpoint(low, f.types.get(i.each.list)!);
-                const pair = physicalFields(low, listPairLayout(low, listLayout));
-                const head = pair[0],
-                    tail = pair[1];
-                if (!head || !tail) unsupported('List cons pair has no head and tail fields');
-                const element = b.save(
-                    call(
-                        listStepName,
-                        cursor!,
-                        i32(tag(low, 'cons')),
-                        i32(head.offset),
-                        i32(fieldAccessCode(head)),
-                        i32(tail.offset),
-                    ),
-                );
-                b.emit(ins('br_if', [op('i32.eqz', element)], end));
-                f.types.set(id, layout);
-                f.lensValues.add(id);
-                f.values.set(id, lensValue(element));
-            }
+            walk?.(end);
             const got = lowerBlock(f, body);
             for (const [place, lens] of outside)
                 if (f.places.get(place) !== lens) unsupported(`A pass moves the place ${place}`);
@@ -277,7 +345,7 @@ export function lowerLoop(
         }),
     );
     const loop: I = { op: 'loop', immediate: label, args: [], then: pass };
-    b.emit(i.each ? { op: 'block', immediate: end, args: [], then: [loop] } : loop);
+    b.emit(walk ? { op: 'block', immediate: end, args: [], then: [loop] } : loop);
     return unitValue();
 }
 

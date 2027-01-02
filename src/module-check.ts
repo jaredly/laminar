@@ -34,17 +34,21 @@ import {
 import {
     declarationIdentity,
     decodeDeclarationIdentity,
+    decodeDefinitionIdentity,
     unitIdentity,
 } from './frontend/identity.ts';
 import {
     bundledMemberInterface,
     bundledMembers,
+    shapeLibrary,
+    structuralCompare,
     type BundledLibraryMembers,
 } from './bundled-members.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram, lowerTypedUnit } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
+import { walkerModuleId } from './frontend/walker-library.ts';
 import { resolveMethodEvidence, type Relower } from './specialize/method-evidence.ts';
 import { settleSends } from './specialize/held-sends.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
@@ -166,9 +170,28 @@ export function analyzeEditorProgram(root: SourceUnit, split: SplitOptions): Edi
     };
 }
 
-function checkGraph(root: SourceUnit, split: SplitOptions, editor: boolean): ProgramState {
+/**
+ * Checks the modules `sourceIds` names and what those import, and not the rest of the program of
+ * `root`. A module with an error in it has no analysis; nothing is reported.
+ */
+export function analyzeModules(
+    root: SourceUnit,
+    split: SplitOptions,
+    sourceIds: ReadonlySet<string>,
+): Pick<CheckedProgram, 'graph' | 'analyses'> {
+    return checkGraph(root, split, false, sourceIds);
+}
+
+/** Checks the program of `root`, or only the modules `only` names and what those import. */
+function checkGraph(
+    root: SourceUnit,
+    split: SplitOptions,
+    editor: boolean,
+    only?: ReadonlySet<string>,
+): ProgramState {
     const program = startProgram(root, split, editor);
-    for (const unit of program.graph.order) {
+    const { order } = program.graph;
+    for (const unit of only ? withImports(order, only) : order) {
         const supplied = split.graph.moduleInterfaces?.get(unit.source.id);
         if (supplied) addSupplied(program, unit, supplied);
         else if (program.graph.unavailable.has(unit.source.id)) continue;
@@ -176,6 +199,18 @@ function checkGraph(root: SourceUnit, split: SplitOptions, editor: boolean): Pro
     }
     addBundledMembers(program);
     return program;
+}
+
+/** The units of `order` that `sourceIds` names, and those they import, in the same order. */
+function withImports(order: readonly ModuleUnit[], sourceIds: ReadonlySet<string>): ModuleUnit[] {
+    const wanted = new Set<ModuleUnit>();
+    const want = (unit: ModuleUnit): void => {
+        if (wanted.has(unit)) return;
+        wanted.add(unit);
+        for (const { target } of unit.imports) want(target);
+    };
+    for (const unit of order) if (sourceIds.has(unit.source.id)) want(unit);
+    return order.filter((unit) => wanted.has(unit));
 }
 
 /**
@@ -189,10 +224,19 @@ function addBundledMembers(program: ProgramState): void {
         prefix: `${unitIdentity(library.moduleId)}/definition/`,
     }));
     const used = new Set<BundledLibraryMembers>();
+    const referred = new Set<string>();
+    /** The libraries of the structural shapes that are used, by their module ids. */
+    const shapes = new Map<string, BundledLibraryMembers>();
     const note = (definition: string | undefined): void => {
         if (definition === undefined) return;
         for (const { library, prefix } of libraries)
-            if (definition.startsWith(prefix)) used.add(library);
+            if (definition.startsWith(prefix)) {
+                used.add(library);
+                referred.add(definition);
+            }
+        const source = decodeDefinitionIdentity(definition)?.sourceId;
+        const shape = source === undefined ? undefined : shapeLibrary(source);
+        if (shape) shapes.set(shape.moduleId, shape);
     };
     const evidence = (entries: readonly MethodEvidence<SemanticType>[] | undefined): void => {
         if (!entries) return;
@@ -217,8 +261,12 @@ function addBundledMembers(program: ProgramState): void {
             for (const elaboration of test.elaborations) usesBundled(elaboration);
         }
     }
-    if (!used.size) return;
-    const included = bundled.libraries.filter((library) => used.has(library));
+    if (!used.size && !shapes.size) return;
+    // By id, so that the order of the program does not depend on the order of first use.
+    const included = [
+        ...bundled.libraries.filter((library) => used.has(library)),
+        ...[...shapes.keys()].sort().map((id) => shapes.get(id)!),
+    ];
     // A cache lowers and optimizes only the definitions it has a key for, and without one a
     // program that uses many of these has no key for its emitted artifact either.
     const memo = program.split.groupMemo;
@@ -228,7 +276,15 @@ function addBundledMembers(program: ProgramState): void {
                 memo.identify(definition, `bundled:${memo.version}:${library.moduleId}:${at}`),
             );
     for (const library of included) program.graph.sources.add(library.source);
-    program.elaborations.unshift(...included.flatMap((library) => library.elaborations));
+    // No walker calls another, so only those referred to are needed. The rest would have every
+    // backend lower them, and some cannot yet walk a table.
+    program.elaborations.unshift(
+        ...included.flatMap((library) =>
+            library.moduleId === walkerModuleId
+                ? library.elaborations.filter((e) => isElaboration(e) && referred.has(e.id))
+                : library.elaborations,
+        ),
+    );
     for (const library of included) mergeImports(program.imports, library.imports, 'IR');
 }
 
@@ -381,6 +437,7 @@ function analyzeFile(
     return analyzeUnit(unit.source, {
         sources: program.graph.sources,
         parse,
+        structuralCompare,
         ...check,
         ...authority,
         ...(program.editor && { editor: true, typeErrors: 'strict' as const }),
@@ -598,8 +655,8 @@ function relowering(program: TypedProgram, elaborations: readonly AnalysisDefini
         const loops = isElaboration(elaboration) ? (elaboration.loops ?? []) : [];
         const named = new Map(
             loops.flatMap(({ node, evidence }) => {
-                const name = evidence && builtIns(evidence);
-                return name ? [[node, name] as const] : [];
+                const type = evidence && builtIns(evidence);
+                return type ? [[node, type] as const] : [];
             }),
         );
         return named.size ? lowerTypedUnit(elaboration, program.imports, named) : unit;

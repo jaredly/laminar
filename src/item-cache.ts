@@ -305,9 +305,9 @@ const remembered = (value: object, render: () => string): string => {
 
 /**
  * Every option that can change what a unit checks to, other than the unit and what it imports.
- * Without these a hit can be wrong: `preparePlatformProject` checks twice, first with
- * provisional and then with validated service bindings, and those change the platform modules'
- * elaborations (found with `demo-net`, a platform with `runtime.slots`). The integer policy
+ * Without these a hit can be wrong: `checkWithServices` checks the modules that declare
+ * runtime services twice, first with provisional and then with validated bindings, and those change
+ * their elaborations (found with `demo-net`, a platform with `runtime.slots`). The integer policy
  * determines how literals are read. `typeErrors` is left out: a group is kept only if it checked
  * without anything that deferring alone accepts (`Checker.leniencies`), so that both modes, the
  * playground's inspection and its editor among them, read the same items.

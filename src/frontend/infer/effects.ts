@@ -185,9 +185,10 @@ export class EffectAndThrowChecker {
             ...root.empty,
             ...[...(root.pending?.values() ?? [])].map((e) => e.path),
         ];
-        const before = [...this.ends.places.keys()].map(
-            (root) => [root, unfilled(root).map((p) => [...p])] as const,
-        );
+        const before: [Root, Root['empty']][] = [];
+        for (const root of this.ends.places.keys())
+            if (root.empty.length || root.pending?.size)
+                before.push([root, unfilled(root).map((p) => [...p])]);
         run();
         end.restores = before.flatMap(([root, empty]) =>
             empty

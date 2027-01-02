@@ -3194,6 +3194,7 @@ import {
     partition,
     ifExpr,
     forExpr,
+    forKey,
     forLens,
     infixOf,
     negate,
@@ -3852,6 +3853,81 @@ grammar.add('Linear', [
             forLens({ pat, mut: true }, lens, body, node.loc),
     ),
     // Linear:49
+    option(
+        list(
+            ',',
+            list(' ', lit('for'), b('key', 'Pat')),
+            list(' ', b('pat', 'Pat'), lit('in'), rest('parts', 'IfPart', true)),
+        ),
+        ({ key, pat, parts, node }: { key: Pat; pat: Pat; parts: IfPart[]; node: Node }): Linear =>
+            forExpr({ key: forKey(key), pat }, parts, node.loc),
+    ),
+    // Linear:50
+    option(
+        list(
+            ',',
+            list(' ', lit('for'), b('key', 'Pat')),
+            list(' ', lit('mut'), b('pat', 'Pat'), lit('in'), rest('parts', 'IfPart', true)),
+        ),
+        ({ key, pat, parts, node }: { key: Pat; pat: Pat; parts: IfPart[]; node: Node }): Linear =>
+            forExpr({ key: forKey(key), pat, mut: true }, parts, node.loc),
+    ),
+    // Linear:51
+    option(
+        list(
+            ',',
+            list(' ', lit('for'), b('key', 'Pat')),
+            list(
+                ' ',
+                b('pat', 'Pat'),
+                lit('in'),
+                list('', lit('~'), rest('lens', 'Lens', false)),
+                b('body', 'BraceBlock'),
+            ),
+        ),
+        ({
+            key,
+            pat,
+            lens,
+            body,
+            node,
+        }: {
+            key: Pat;
+            pat: Pat;
+            lens: Lens;
+            body: Linear;
+            node: Node;
+        }): Linear => forLens({ key: forKey(key), pat }, lens, body, node.loc),
+    ),
+    // Linear:52
+    option(
+        list(
+            ',',
+            list(' ', lit('for'), b('key', 'Pat')),
+            list(
+                ' ',
+                lit('mut'),
+                b('pat', 'Pat'),
+                lit('in'),
+                list('', lit('~'), rest('lens', 'Lens', false)),
+                b('body', 'BraceBlock'),
+            ),
+        ),
+        ({
+            key,
+            pat,
+            lens,
+            body,
+            node,
+        }: {
+            key: Pat;
+            pat: Pat;
+            lens: Lens;
+            body: Linear;
+            node: Node;
+        }): Linear => forLens({ key: forKey(key), pat, mut: true }, lens, body, node.loc),
+    ),
+    // Linear:53
     option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
 ]);
 

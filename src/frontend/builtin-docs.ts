@@ -1,9 +1,9 @@
 // Shared descriptions for the builtins that source programs can name. Signatures come from the
 // existing scheme tables, so there is one typing authority and one place for prose.
 import { builtinSourceBindings } from './builtin-modules.ts';
-import { headers } from './infer/walkers.ts';
+import { header } from './infer/walkers.ts';
 import { walkerMemberSpellings } from './walker-library.ts';
-import { walkers } from './where-clauses.ts';
+import { keyedWalkers, walkers, type WalkMode } from './where-clauses.ts';
 import { bundledMembers } from '../bundled-members.ts';
 import { builtinTypes, preludeTypes } from './builtins.ts';
 import {
@@ -78,6 +78,8 @@ const descriptions: Readonly<Record<string, string>> = {
         'Joins a list of strings with a separator between neighbours, in one buffered pass.',
     stringStripPrefix:
         'The rest of a string after a prefix it starts with, in `Some`; `None` otherwise; an empty prefix gives the whole string.',
+    stringCompare:
+        'Compares two strings by Unicode scalar value: -1, 0 or 1. A proper prefix is less.',
     'Char.isAsciiAlpha': 'Whether a `Char` is an ASCII letter: `A`-`Z` or `a`-`z`.',
     'Char.isAsciiDigit': 'Whether a `Char` is an ASCII digit: `0`-`9`.',
     'Char.isAsciiAlnum': 'Whether a `Char` is an ASCII letter or digit.',
@@ -167,13 +169,15 @@ const descriptions: Readonly<Record<string, string>> = {
     ...Object.fromEntries(
         walkerMemberSpellings.map((name) => {
             const [owner, member] = name.split('.');
-            const mode = (['shared', 'owned', 'read', 'write'] as const).find(
-                (mode) => walkers[mode] === member,
-            )!;
-            const source = `\`${headers[mode]}\` loop over a \`${owner}\``;
+            const modes: readonly WalkMode[] = ['shared', 'owned', 'read', 'write'];
+            const keyed = Object.values(keyedWalkers).includes(member as never);
+            const mode = modes.find((mode) => (keyed ? keyedWalkers : walkers)[mode] === member)!;
+            const source = `\`${header(mode, keyed)}\` loop over a \`${owner}\``;
             return [
                 name,
-                `Calls \`visit\` on each element in order, as a ${source} runs its body.`,
+                keyed
+                    ? `Calls \`visit\` on each key and element in order, as a ${source} runs its body.`
+                    : `Calls \`visit\` on each element in order, as a ${source} runs its body.`,
             ];
         }),
     ),
@@ -209,6 +213,7 @@ const typeDescriptions: Readonly<Record<string, string>> = {
     List: 'Singly linked list, with `nil` and `cons` cases.',
     Option: 'Either `Some(value)` or `None`.',
     Result: 'Either `Ok(value)` or `Err(error)`.',
+    Ordering: 'The result of a comparison: `Less`, `Equal` or `Greater`.',
     Range: 'Each `Int` from `start` up to, not including, `end`, written `start..end`.',
 };
 

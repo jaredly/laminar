@@ -752,6 +752,15 @@ const importDefinitions: readonly RuntimeImport[] = [
             'The number of UTF-8 bytes in the focused builder, which is restored unchanged, without visiting them',
     },
     {
+        name: 'stringCompare',
+        signature: () => fn([reads(string), reads(string)], plain(int)),
+        arguments: ['owned', 'owned'],
+        result: 'owned',
+        backends: all,
+        semantics:
+            'Compares two strings by Unicode scalar value: -1, 0 or 1 as the first is less than, equal to or greater than the second; a proper prefix is less',
+    },
+    {
         name: 'getInput',
         signature: () => fn([reads(string)], plain(string)),
         arguments: ['owned'],
@@ -1052,6 +1061,7 @@ const tsImports = new Set([
     'stringBuilderAppend',
     'stringBuilderTake',
     'stringBuilderByteCount',
+    'stringCompare',
     'print',
     'getInput',
 ]);
@@ -1121,6 +1131,7 @@ const wasmImports = new Set([
     'stringBuilderAppend',
     'stringBuilderTake',
     'stringBuilderByteCount',
+    'stringCompare',
     '[::]',
     '[:push:]',
     'array',

@@ -753,7 +753,40 @@ export function runtime(module: WasmModule): void {
         },
         i32(1),
     ];
+    // -1, 0 or 1 as the `p0` bytes of length `p1` are less than, equal to or greater than the
+    // `p2` bytes of length `p3`. Unsigned byte order is code point order for UTF-8.
+    const compare = func('string_compare', 4);
+    compare.locals = ['i', 'a', 'b'].map((name) => ({ name, type: 'i32' }));
+    compare.body = [
+        set('i', i32(0)),
+        {
+            op: 'block',
+            immediate: 'compareDone',
+            args: [],
+            then: [
+                {
+                    op: 'loop',
+                    immediate: 'compareAgain',
+                    args: [],
+                    then: [
+                        ins('br_if', [op('i32.ge_u', get('i'), get('p1'))], 'compareDone'),
+                        ins('br_if', [op('i32.ge_u', get('i'), get('p3'))], 'compareDone'),
+                        set('a', ins('i32.load8_u', [add(get('p0'), get('i'))])),
+                        set('b', ins('i32.load8_u', [add(get('p2'), get('i'))])),
+                        iff(op('i32.lt_u', get('a'), get('b')), [ret(i32(-1))]),
+                        iff(op('i32.gt_u', get('a'), get('b')), [ret(i32(1))]),
+                        set('i', add(get('i'), i32(1))),
+                        ins('br', [], 'compareAgain'),
+                    ],
+                },
+            ],
+        },
+        iff(op('i32.lt_u', get('p1'), get('p3')), [ret(i32(-1))]),
+        iff(op('i32.gt_u', get('p1'), get('p3')), [ret(i32(1))]),
+        i32(0),
+    ];
     // The first index at or after `p4` where the `p3` bytes at `p2` occur in the `p1` bytes
+    // at `p0`, or -1.
     // at `p0`, or -1.
     const find = func('string_find', 5);
     find.locals = ['i', 'j', 'limit', 'same', 'result'].map((name) => ({ name, type: 'i32' }));
@@ -844,6 +877,7 @@ export function runtime(module: WasmModule): void {
         writeWord,
         slice,
         hasPrefix,
+        compare,
         find,
         invalidUtf8,
         union,

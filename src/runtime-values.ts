@@ -51,6 +51,20 @@ export const stringByteCount = (text: string): number => {
     return count;
 };
 
+/** Code point order, which is not `<` on JavaScript strings: that compares UTF-16 units. */
+export const stringCompare = (left: string, right: string): number => {
+    let i = 0,
+        j = 0;
+    while (i < left.length && j < right.length) {
+        const a = left.codePointAt(i)!,
+            b = right.codePointAt(j)!;
+        if (a !== b) return a < b ? -1 : 1;
+        i += a > 0xffff ? 2 : 1;
+        j += b > 0xffff ? 2 : 1;
+    }
+    return i < left.length ? 1 : j < right.length ? -1 : 0;
+};
+
 /** Split on literal non-overlapping separator matches; an empty separator gives scalars. */
 export const stringSplit = (text: string, separator: string): string[] =>
     separator === '' ? [...text] : text.split(separator);

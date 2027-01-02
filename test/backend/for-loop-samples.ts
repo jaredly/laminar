@@ -145,9 +145,203 @@ fn f(to: Int, stop: Int) { let mut n = 0
     },
 ];
 
+const book = `type Book = [Empty, Entry(String, Int, Book)]
+impl Book {
+    fn walkKeyedShared(b: Book, mut ~env, ~view, visit) {
+        match b {
+            Book.Empty -> ()
+            Book.Entry(name, score, rest) -> {
+                visit(name, score, ~env, ~view)
+                walkKeyedShared(rest, ~env, ~view, visit)
+            }
+        }
+    }
+    fn walkKeyedOwned(mut b: Book, mut ~env, ~view, visit) {
+        match b {
+            mut Book.Empty -> ()
+            mut Book.Entry(name, score, rest) -> {
+                let kept = name
+                visit(kept, score, ~env, ~view)
+                walkKeyedOwned(rest, ~env, ~view, visit)
+            }
+        }
+    }
+    fn walkKeyed(~b: ~Book, mut ~env, ~view, visit) {
+        match ~b {
+            Book.Empty -> ()
+            Book.Entry(name, score, rest) -> {
+                visit(dup(~name), ~score, ~env, ~view)
+                walkKeyed(~rest, ~env, ~view, visit)
+            }
+        }
+    }
+    fn walkKeyedMut(mut ~b: mut ~Book, mut ~env, ~view, visit) {
+        match ~b {
+            Book.Empty -> ()
+            Book.Entry(name, score, rest) -> {
+                visit(dup(~name), ~score, ~env, ~view)
+                walkKeyedMut(~rest, ~env, ~view, visit)
+            }
+        }
+    }
+}
+fn scores() Book.Entry("ann", 1, Book.Entry("bo", 2, Book.Empty))
+`;
+
+/** Loops over a type with keys of its own, which call its keyed walkers. */
+export const keyedWalkerSamples = [
+    {
+        name: 'keyed loops in every mode over a type with keys of its own',
+        source: `${book}{
+    let mut out = ""
+    for name, score in scores() { out = "\${dup(~out)}\${name}=\${score} " }
+    for name, mut score in scores() { score = score + 10
+        out = "\${dup(~out)}\${name}=\${score} " }
+    let mut b = scores()
+    for name, mut ~score in ~b { score = dup(~score) * 100 + String.byteCount(name) }
+    for name, ~score in ~b { out = "\${dup(~out)}\${name}=\${dup(~score)} " }
+    out
+}`,
+        expected: 'ann=1 bo=2 ann=11 bo=12 ann=103 bo=202 ',
+    },
+    {
+        name: 'keyed loops in a function with no signature, over a type with keys of its own',
+        source: `${book}fn show(c) { let mut out = ""
+  for name, score in c { out = "\${dup(~out)}\${name}\${score}" }
+  out }
+fn again(c) { show(c) }
+again(scores())`,
+        expected: 'ann1bo2',
+    },
+    {
+        name: 'a key that is a tuple, beside one that is ignored',
+        source: `type Row = [Row(Int, Int)]
+impl Row { fn walkKeyedShared(r: Row, mut ~env, ~view, visit) { match r {
+    Row.Row(a, b) -> { visit((a, b), a + b, ~env, ~view)
+      visit((b, a), a - b, ~env, ~view) } } } }
+{ let mut n = 0
+  for (i, j), x in Row.Row(2, 3) { n = dup(~n) * 1000 + i * 100 + j * 10 + x }
+  for _, x in Row.Row(2, 3) { n = dup(~n) + x }
+  n }`,
+        expected: 235319 + 4,
+    },
+];
+
+/** `for k, x` over the built-in sources that have an index, which is from 0. */
+export const keyedLoopSamples = [
+    {
+        name: 'keyed shared loops over a vector and a list',
+        source: `fn show(v: Vector(String), l: List(String)) { let mut out = ""
+  for i, x in v { out = "\${dup(~out)}\${i}\${x} " }
+  for i, x in l { out = "\${dup(~out)}\${i}\${x} " }
+  for i, _ in l { out = "\${dup(~out)}\${i}" }
+  for _, x in v { out = "\${dup(~out)}\${x}" }
+  out }
+show([:"a", "b":], ["c", "d"])`,
+        expected: '0a 1b 0c 1d 01ab',
+    },
+    {
+        name: 'keyed move loops, whose index is the one before the vector is reversed',
+        source: `fn show(mut v: Vector(String), mut l: List(String)) { let mut out = ""
+  for i, mut x in v { x = "\${dup(~x)}!"
+    out = "\${dup(~out)}\${i}\${x} " }
+  for i, mut x in l { out = "\${dup(~out)}\${i}\${x} " }
+  out }
+show([:"a", "b", "c":], ["d", "e"])`,
+        expected: '0a! 1b! 2c! 0d 1e ',
+    },
+    {
+        name: 'keyed lens loops, which read and write a vector, a list and a slice',
+        source: `{ let mut v = [:1, 2, 3, 4:]
+  let mut l = [5, 6]
+  for i, mut ~x in ~v { x = dup(~x) * 10 + i }
+  for i, mut ~x in ~l { x = dup(~x) * 10 + i }
+  for i, mut ~x in ~Vector.slice(1, 3, ~v) { x = dup(~x) + i * 100 }
+  let mut out = ""
+  for i, ~x in ~v { out = "\${dup(~out)}\${i}:\${dup(~x)} " }
+  for i, ~x in ~l { out = "\${dup(~out)}\${i}:\${dup(~x)} " }
+  for i, ~x in ~Vector.slice(2, 4, ~v) { out = "\${dup(~out)}\${i}:\${dup(~x)} " }
+  out }`,
+        expected: '0:10 1:21 2:132 3:43 0:50 1:61 0:132 1:43 ',
+    },
+    {
+        name: 'keyed loops whose elements are taken apart, and whose index a pass keeps',
+        source: `{ let mut v = [:(1, 2), (3, 4):]
+  let mut l = [(5, 6)]
+  let mut at = []
+  for i, mut ~(a, b) in ~v { a = dup(~a) + i
+    at := [i, ...dup(~at)] }
+  for i, (a, b) in l { at := [i + a + b, ...dup(~at)] }
+  let mut n = 0
+  for i, ~(a, b) in ~v { n = dup(~n) * 100 + dup(~a) * 10 + dup(~b) + i }
+  (n, at) }`,
+        expected: [1245, [11, 1, 0]],
+    },
+    {
+        name: 'a throw part way through a keyed list move loop, and an empty one',
+        source: `fn f(mut l: List(String)) { for i, mut x in l { if i == 1 { throw Stop("\${i}\${x}") } else { () } }
+  "none" }
+fn g(l: List(String)) { try { f(dup(~l)) } catch { Stop(s) -> s } }
+(g([]), g(["a", "b", "c"]))`,
+        expected: ['none', '1b'],
+    },
+];
+
+/**
+ * Generic functions with keyed loops (docs/done/map-set-iteration.md, phase 3), given a vector, a
+ * list and a user type. The functions have no signature, or a written clause for a keyed walker.
+ */
+export const keyedGenericSamples = [
+    {
+        name: 'an unsigned keyed function given a vector, a list and a user type with keys of its own',
+        source: `fn show(c) { let mut out = ""
+  for i, x in c { out = "\${dup(~out)}\${i}\${x} " }
+  out }
+fn again(c) { show(c) }
+type Pair = [Pair(String, Int)]
+impl Pair { fn walkKeyedShared(p: Pair, mut ~env, ~view, visit) { match p {
+    Pair.Pair(k, v) -> visit(k, v, ~env, ~view) } } }
+{ let a = again([:"a", "b":])
+  let b = show(["z"])
+  let c = show(Pair.Pair("k", 7))
+  "\${a}|\${b}|\${c}" }`,
+        expected: '0a 1b |0z |k7 ',
+    },
+    {
+        name: 'a keyed write clause on a generic function, given a vector and a list',
+        source: `bump :: (mut ~c) => () where [c.walkKeyedMut : (mut ~c, mut ~env, ~view, (Int, mut ~Int, mut ~env, ~view) => mut ()) => mut ()]
+fn bump(mut ~c) { for i, mut ~x in ~c { x = dup(~x) + i } }
+fn show(c) { let mut out = ""
+  for i, x in c { out = "\${dup(~out)}\${i}:\${x} " }
+  out }
+{ let mut v = [:10, 20, 30:]
+  let mut l = [1, 2]
+  bump(~v)
+  bump(~l)
+  "\${show(v)}|\${show(l)}" }`,
+        expected: '0:10 1:21 2:32 |0:1 1:3 ',
+    },
+];
+
+/** A keyed walk of a vector of `n` elements by a function that is not given a signature. */
+export const keyedLongWalks = (n: number) => [
+    {
+        name: 'a keyed walk of a vector of a million, by an unsigned function',
+        source: `fn total(c) { let mut n = 0
+  for i, x in c { n = dup(~n) + x + i }
+  n }
+fn bump(mut ~c) { for i, mut ~x in ~c { x = dup(~x) + 1 } }
+{ let mut v = Vector.array(${n}, 2)
+  bump(~v)
+  total(v) }`,
+        expected: 3 * n + (n * (n - 1)) / 2,
+    },
+];
+
 /** Loops over user types, which call a walker and need nothing of a target but functions. */
 export const walkerSamples = [
     ...lastCallWalks(20),
+    ...keyedWalkerSamples,
     {
         name: 'the order of the calls that a walker makes, as those written by hand',
         source: `${tree}{
@@ -790,6 +984,7 @@ fn total(c, k: String) { let mut n = 0
 export const builtInLoopSamples = [
     ...ownedLoopSamples,
     ...chainWalks(20),
+    ...keyedLoopSamples,
     {
         name: 'a walker that keeps `visit` in a list, so it is not copied for the loop',
         source: `type Odd = {v: Int}

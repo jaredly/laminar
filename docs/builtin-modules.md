@@ -24,6 +24,8 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 | `U64` | `mulHigh` | none |
 | `Bool` | `not` | `not` (operator keyword) |
 | `List` | `map`, `filterMap`, `all`, `tryMap` | none (`List` collection members are new) |
+| `Int`, `U8`, `U32`, `U64`, `Char`, `Bool`, `Float`, `String`, `Option`, `Result`, `List` | `compare` | none (new) |
+| `Ordering` | `of`, `reverse` | none (new) |
 
 For example:
 
@@ -166,6 +168,13 @@ definitions (`src/frontend/char-library.ts`, stable module identity `laminar:cha
 `Char.code`, with the same loader-free checking, tooltips and reachability pruning as the `List`
 library. All are also method calls where the owner is the first argument (`text.charCount()`,
 `text.split(",")`, `text.stripPrefix("pre-")`, `ch.isAsciiAlpha()`).
+
+The `compare` members and `Ordering.of` and `Ordering.reverse` are bundled Laminar definitions
+(`src/frontend/order-library.ts`, stable module identity `laminar:order`), checked like the
+`List` library. `String.compare` runs over the native `stringCompare`, which orders by Unicode
+scalar value and is not the `<` operator. Tuples, closed records and closed unions get `compare`
+from the compiler, with no table entry. Nominal types need `derive ord` or a `compare` member of
+their own. See the [language guide](language-guide.md#ordering).
 
 ### String builders and UTF-8 bytes
 

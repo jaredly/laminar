@@ -1,6 +1,7 @@
 # Language feature × backend matrix
 
 Status as of **2027-01-01**, after [`for` loops](done/for-loops-plan.md),
+[map and set iteration](done/map-set-iteration.md),
 [game-2d on direct Wasm in the web editor](done/game-2d-wasm-playground.md) and
 [string builders](done/string-builder-and-bytes.md). This is a
 hand-maintained overview for comparing the backends at a glance. The detailed and authoritative
@@ -37,7 +38,7 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
-| String interpolation²⁹ & builtin members (`String.*` but UTF-8 conversion, `Vector.*` including resizing, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
+| String interpolation³¹ & builtin members (`String.*` but UTF-8 conversion, `Vector.*` including resizing, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `StringBuilder`, `String.toUtf8` & `String.fromUtf8` | Yes | No | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
 | Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -45,10 +46,15 @@ explain the non-obvious cells.
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Maps, sets & `Hashable` keys | Yes | No | Yes | Yes | Yes | Yes |
+| Ordering (`compare`, `Ordering`, `derive ord`)³⁰ | Yes | Unverified | Unverified | Unverified | Unverified | Unverified |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
 | Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
 | `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
-| `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Yes²⁶ |
+| `for` over a `Map` (values) or `Set` (keys), by slot walk | Yes²⁹ | No²⁹ | Yes²⁹ | Yes²⁹ | Yes²⁹ | Yes²⁹ |
+| Keyed `for k, x` over a vector, slice or list (index) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Keyed `for k, x` over a `Map` (key) | Yes | No²⁹ | Yes | Yes | Yes | Yes |
+| `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Yes |
+| Keyed walkers (`walkKeyedShared`, `walkKeyedOwned`, `walkKeyed`, `walkKeyedMut`) | Yes | Partial²⁹ | Yes | Yes²⁶ | Yes | Yes |
 | `impl` blocks, constants, receiver calls | Yes | Yes | Yes | Yes | Yes | Yes |
 | Compiler-supplied `Rng` module | Yes | Yes | Yes | Yes | Yes | Yes |
 | Source modules & imports | Yes | Yes³ | Yes | Yes | Yes | Yes³ |
@@ -162,7 +168,16 @@ explain the non-obvious cells.
 28. Each target's own math library computes `Float.sin` and `Float.cos`, so their last digits can
     differ. Every other member gives the same result on every backend, `Float.sqrt` included. See
     [builtin modules](builtin-modules.md).
-29. Float display (string interpolation and assertion messages) is ECMAScript `Number::toString` text on every
+29. Table loops (over a `Map` or `Set`, and keyed loops over one) walk the table's slots in ascending
+    order, which is not insertion order, on the reference evaluator, C, Go, TypeScript (both the Node and
+    the browser builds, and the JavaScript flavour of `lowerTs`) and direct Wasm. Linear/JS has no `Map` or
+    `Set`, so it refuses them with a diagnostic, as it refuses any program that uses one (its keyed loop over
+    a vector works). Lean refuses table loops too. See [`for` loops](language-guide.md#keys-maps-and-sets).
+30. `test/ordering.test.ts` passes on the reference target, and on C built without the sanitizer. On
+    `ts` the integer-extremes program needs exact integers, and on direct Wasm comparing two lists of
+    300,000 elements runs out of memory. The other cells are not yet evidence. Allocation per
+    comparison is not measured on any backend. See the [ordering plan](done/ordering-and-comparators.md).
+31. Float display (string interpolation and assertion messages) is ECMAScript `Number::toString` text on every
     target. C, Go and direct Wasm compile one Laminar definition; the reference evaluator and generic TypeScript use
     JavaScript `String`. Both are checked against the same vectors, including NaN, infinities, `-0`, subnormals and
     random bit patterns.

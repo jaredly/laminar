@@ -3,6 +3,7 @@ import { compileSource } from '../backend/checked-source.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { tableLoopSamples } from '../backend/table-loop-samples.ts';
 
 const source = `{
     let mut m = Map.empty()
@@ -122,3 +123,55 @@ go(
     },
     180_000,
 );
+
+// `for` loops over the slots of a table, the samples that the other targets run too.
+for (const sample of tableLoopSamples)
+    go(
+        `walks the slots: ${sample.name}`,
+        async () => {
+            await expectRun('go', sample.source, sample);
+        },
+        180_000,
+    );
+
+go(
+    'walks a table of many entries in every mode',
+    async () => {
+        const count = 100000;
+        const source = `fn build() { let mut m = Map.empty()
+    for i in 0..${count} { let _ = Map.insert(~m, i, "v")
+        () }
+    m }
+{
+    let mut m = build()
+    let mut n = 0
+    for k, v in dup(~m) { n = dup(~n) + String.byteCount(v) }
+    for ~v in ~m { n = dup(~n) + String.byteCount(dup(~v)) }
+    for mut ~v in ~m { v = "ww" }
+    for mut v in m { n = dup(~n) + String.byteCount(v) }
+    let mut seen = 0
+    let caught = try { for mut v in build() { seen = dup(~seen) + 1
+        if dup(~seen) == ${count - 10} { throw Stop } else { () } }
+        0 } catch { Stop -> 1 }
+    (n, caught, seen)
+}`;
+        await expectRun('go', source, {
+            expected: [4 * count, 1, count - 10],
+        });
+    },
+    180_000,
+);
+
+test('lowers a loop over a table to a walk over its slots in Go', () => {
+    const { code } = compileSource(
+        `{ let mut m = Map.empty()
+    let _ = Map.insert(~m, "a", "b")
+    for k, mut ~v in ~m { v = dup(~k) }
+    let mut n = 0
+    for mut v in m { n = dup(~n) + String.byteCount(v) }
+    n }`,
+        { target: goTarget('map-set-walk') },
+    );
+    expect(code).toContain('.occupied');
+    expect(code).toContain('.length--');
+});

@@ -1,7 +1,7 @@
 # Plan: keyed `for` loops, and loops over Map and Set
 
-Status: proposed, 2026-12-31. Task: [Map and Set iteration](../done/tasks/map-set-iteration.md). Builds on
-the [`for` loops plan](../done/for-loops-plan.md) and the [Map and Set plan](../done/map-and-set.md).
+Status: complete, 2026-12-31. Task: [Map and Set iteration](tasks/map-set-iteration.md). Builds on
+the [`for` loops plan](for-loops-plan.md) and the [Map and Set plan](map-and-set.md).
 
 ## Goal
 
@@ -94,7 +94,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and its named t
 give keyed loops over vectors, lists and user types, and need nothing from the rest. From phase 4,
 until a backend's phase lands, it rejects a table loop with a diagnostic that names the target.
 
-### Phase 1: Keyed syntax (simple)
+### Phase 1: Keyed syntax (simple) — done
 
 - Add `for k, x` to each header form in `frontend/laminar.cst`, with `key?: Pat` on the `for` node
   (`ast.ts`, `laminar-helpers.ts`, syntax errors, `laminar-editor.ts`, highlighting, tree-sitter
@@ -106,7 +106,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 - Tests: each header parses, with a tuple pattern as key and as element; `mut` or `~` on a key is
   rejected; formatting round-trips.
 
-### Phase 2: Keyed walkers: checking and built-in lowering (complex)
+### Phase 2: Keyed walkers: checking and built-in lowering (complex) — done
 
 - `where-clauses.ts`: the four names, chosen by mode and by whether there is a key. `walkerType`
   (`infer/walkers.ts`) takes a key. `infer/visit/for.ts` binds it as a shared value.
@@ -119,7 +119,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   vector, slice and list; a move loop's index is the original one, though the vector is reversed; a
   user tree with its own keys; `rejects` for a keyed `Range` loop, a written key and a missing clause.
 
-### Phase 3: Keyed walkers: library and generic functions (simple)
+### Phase 3: Keyed walkers: library and generic functions (simple) — done
 
 - `walker-library.ts`: the keyed members of `Vector` and `List`.
 - `specialize/walkers.ts` and `method-evidence.ts` should need no change for a `visit` with one more
@@ -127,7 +127,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 - Tests: an unsigned keyed function given a vector, a list and a user type; a written clause; a long
   walk on C and Go; member completion and tooltips.
 
-### Phase 4: Map and Set: checking (complex)
+### Phase 4: Map and Set: checking (complex) — done
 
 - `builtInSources`: `Map` (key `k`, element `v`, all modes) and `Set` (element `k`, no key, no write).
   Require `Hashable(k)`. Diagnostics for decisions 2 and 5.
@@ -137,7 +137,7 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   element), a write through a read loop, a write loop over a shared map, use of a consumed source, and
   a throw in a move loop over linear values.
 
-### Phase 5: Table loops in typed IR and the reference evaluator (complex)
+### Phase 5: Table loops in typed IR and the reference evaluator (complex) — done
 
 - `typed-ir.ts`: the `each` union. Update every reader: `expand-arms.ts`, `read-only.ts`,
   `print-typed.ts`, `verify-ir.ts`, `cancellation.ts` if it needs it.
@@ -151,7 +151,14 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   collision clusters, including one that wraps around the end; a throw part way in each mode; nested
   loops over two maps.
 
-### Phase 6: Map and Set walkers and generic functions (complex)
+As built: a move loop (`take`) is given every part of a slot, also a key that the header does not
+bind, which the IR then drops, so a backend moves out what it is given and drops nothing itself.
+`refuseTableLoops` (`typed-ir/place-semantics.ts`) is what the concrete and TypeScript backends
+refuse with, from `specializeOptimizedProgram` (C, Go, Wasm; phases 7, 8 and 10) and `lowerTs`
+(phase 9). The concrete IR lowering, its verifiers and representation inference also fail on a table
+`each` (phase 7). The linear, JavaScript and Lean rejection is in `lower-linear.ts` and is final.
+
+### Phase 6: Map and Set walkers and generic functions (complex) — done
 
 - `walker-library.ts`: the eight members of `Map(k, a)` and the three of `Set(a)`. They should infer
   `Hashable`; confirm that they do.
@@ -161,7 +168,13 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 - Tests: unsigned functions given a vector and a map, keyed and not; a user type that wraps a map and
   calls `Map.walkKeyedMut`; unused walkers are not lowered. Run with `LAMINAR_VERIFY_IR=1`.
 
-### Phase 7: Concrete IR and C (complex)
+As built: `Relower` is told the walker's receiver type, arguments and all, and the loop it lowers
+uses that for the table. A program now has only the walkers it refers to, and not the whole walker
+library: the TypeScript and linear backends read every definition, and would have refused any program
+with a walker of a vector for the table loops that came with it. The samples for generic functions
+and walkers are in `tableLoopSamples`, so phases 7 to 10 run them.
+
+### Phase 7: Concrete IR and C (complex) — done
 
 - Carry the table form of `each` through `specialize/`, `representations/` and `concrete-ir/`, with
   both verifiers, and `backend/imperative/lowering-frame.ts` (`indexOutputs`).
@@ -170,12 +183,26 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 - Tests: the samples with `--sanitize` and the leak counter, including throws from a move loop and
   linear values; a long walk at `-O0`.
 
-### Phase 8: Go (simple)
+As built: the concrete IR's `each` is `ConcreteEach`, the typed form with a layout on each part, and
+`listEach` (`backend/lowering-frame.ts`) is how a target that has refused table loops reads it. Only
+the Go, Wasm and TypeScript specializations refuse now; phases 8 and 10 let Go and Wasm through by
+narrowing that check in `specialize.ts`. C has no copy-on-write for a borrowed table, as it has none
+for `insert` or a vector write: writable storage is the only holder of what it holds (`dup` copies in
+depth, and a shared value cannot be the source of a `mut` loop). A move loop writes the shorter
+length back to its source. The samples that own memory are at the end of `tableLoopSamples`, for the
+targets that follow.
+
+### Phase 8: Go (simple) — done
 
 - The same slot walk in `backends/go/lower/branches.ts`. A take zeroes the slot.
 - Tests: the samples on Go.
 
-### Phase 9: TypeScript (simple)
+As built: `tableWalk` mirrors the C walk over a slice (`len(slots)`), and `specialize.ts` now
+refuses only Wasm and TypeScript. A take declares each moved-out part, then `_ = part` marks it used,
+since the IR may drop a part it never reads and Go rejects an unused local. Slot fields are reached
+with `dot`, not by interpolating a name into `go`, which would rename them.
+
+### Phase 9: TypeScript (simple) — done
 
 - `backends/ts/lower/branches.ts` (`lowerLoop`): an index loop over the `OpenTable` slots, using the
   methods from phase 5, in ordinary and generator functions.
@@ -183,7 +210,15 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   does not reach their lowering.
 - Tests: the samples on `ts` and `ts-browser`, a loop with a wait in it, and the two rejections.
 
-### Phase 10: Direct Wasm (complex)
+As built: `tableWalk` in `backends/ts/lower/branches.ts` is the TypeScript form of `listWalk`. A pass
+skips empty slots, then binds the key and value. A lens loop gets `rt.tableSlot`, a lens that reads and
+writes the slot by its number (a key's write traps). A move loop calls `OpenTable.take`, which empties
+the slot and lowers the count, so a throw leaves a table that drops cleanly. `lowerTs` and `lowerLoop`
+no longer refuse; `refuseTableLoops` now runs only for Wasm. The `js` target on the CLI goes through
+the linear backend and is still refused (`lower-linear.ts`). `lowerTs` with `javascript` set, used by
+`compileTsJavaScript`, does walk the slots.
+
+### Phase 10: Direct Wasm (complex) — done
 
 - The slot walk in `backends/wasm/lower/branches.ts`, using `tables.ts`. Keys and values may be inline
   or boxed, and a lens has to reach the slot itself in both cases.
@@ -192,7 +227,15 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
 - Tests: the samples in `test/wasm/`, in the build that overwrites what it gives back, and bounded
   arena use for a long scalar read loop.
 
-### Phase 11: Documentation and use (simple)
+As built: `tableWalk` in `backends/wasm/lower/branches.ts` reads the table, slot array and capacity
+once. A slot holds a word for each box, so a lens loop puts a lens on that word and a move loop takes
+the box, empties the slot and lowers the count. Wasm copies a table in depth, as C does, so a borrow
+needs no copy. A write to a slot always stores a new box, which keeps its pass from being rewound.
+`refuseTableLoops` and `listEach` are gone. One sample, the user type that wraps a map and a set, is
+marked as failing on Wasm: a user walker that lends what `match ~b` focuses goes out of bounds when
+the body writes it and reads it again, with or without a table.
+
+### Phase 11: Documentation and use (simple) — done
 
 - Language guide (`for` loops, walkers and maps, with the tables above and the order caveat),
   cheatsheet, `builtin-docs.ts`, backend feature matrix.
@@ -200,6 +243,20 @@ until a backend's phase lands, it rejects a table loop with a diagnostic that na
   copy a list first.
 - Run `test/docs-links.test.ts` and the documentation examples test, mark this plan complete, move it
   to `docs/done/`, and close the task.
+
+As built: the guide has a `### Keys, maps and sets` section (keyed headers, the source table, the
+order caveat, the braces a keyed `for` needs), a keyed-walker paragraph and a generic-clause note. The
+cheatsheet's loop and map lines say the same. `builtin-docs.ts` needed no change: its walker
+descriptions already come from `keyedWalkers`. The feature matrix has table-loop and keyed rows, and
+footnotes 29 (where each backend stands) and 30 (the Wasm user-walker bug, marked `test.failing`).
+
+The Set algebra now uses loops: `union` inserts both sets' keys, and `intersection` and `difference`
+walk the first set. `selectAll` is gone, and `insertAll` is kept for `fromList`. The library is not
+filtered per definition. Linear/JS refuses every program that uses a `Map` or `Set`, for example
+`Set.isEmpty` and `Map.size`, before and after this change, so the loops add no refusal there. Lean
+refuses them too. `examples/map-set.lm` builds its registered set with a loop over the map, and prints
+the same result as before. The documentation examples test in `test/impl.test.ts` runs the new
+`### Keys, maps and sets` section and the `for` loops section.
 
 ## Not in this plan
 

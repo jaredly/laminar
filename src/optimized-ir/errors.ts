@@ -6,6 +6,7 @@ import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import {
     armPatterns,
+    eachElements,
     nestedBlocks,
     type Instruction,
     type IRBlock,
@@ -127,7 +128,7 @@ export function analyzeCheckedErrors(
                     if ('out' in i) types.set(i.out.id, i.out.type);
                     if (i.op === 'try') types.set(i.caught.id, i.caught.type);
                     if (i.op === 'loop' && i.each)
-                        types.set(i.each.element.id, i.each.element.type);
+                        eachElements(i.each).forEach((e) => types.set(e.id, e.type));
                     nestedBlocks(i).forEach(index);
                 }
             };

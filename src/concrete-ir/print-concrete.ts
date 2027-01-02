@@ -422,13 +422,25 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 case 'loop':
                     expression = words(
                         'loop',
-                        ...(i.each
+                        ...(i.each?.kind === 'list'
                             ? [
                                   typed(value(i.each.element.id), name(i.each.element.layout)),
                                   'in',
                                   value(i.each.list),
                               ]
-                            : []),
+                            : i.each
+                              ? [
+                                    ...(i.each.take ? ['take'] : []),
+                                    ...(['key', 'value'] as const).flatMap((part) => {
+                                        const given = i.each!.kind === 'table' && i.each![part];
+                                        return given
+                                            ? [part, typed(value(given.id), name(given.layout))]
+                                            : [];
+                                    }),
+                                    'of',
+                                    value(i.each.table),
+                                ]
+                              : []),
                         block(i.body),
                     );
                     break;
