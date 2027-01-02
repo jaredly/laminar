@@ -1,9 +1,10 @@
-import type { BindingRecord, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { nativeDefinition } from '../definition-names.ts';
 import { child, key } from '../keys.ts';
 import { stableHash } from '../stable-hash.ts';
 import { scalarCopyType } from '../typed-ir/place-semantics.ts';
 import {
+    type IRBinding,
     definedFunction,
     irPlain,
     nestedBlocks,
@@ -32,7 +33,7 @@ type Visit = {
     type: FunctionType;
     captured: readonly SemanticType[];
     /** What the source calls each of those, for the names that a backend gives. */
-    names: readonly (BindingRecord | undefined)[];
+    names: readonly (IRBinding | undefined)[];
 };
 
 const sharedPlain = (value: SemanticType): SemanticFlow => ({

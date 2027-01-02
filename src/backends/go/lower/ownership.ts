@@ -2,7 +2,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import { lastSelf } from '@/src/backend/last-self.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
-import { copyTable } from './maps.ts';
+import { tableFields } from './table-layouts.ts';
 import type { GoLowering } from './module.ts';
 
 /**
@@ -19,6 +19,8 @@ export function duplicate(low: GoLowering, expr: Expr, id: string): Expr {
     const shared = low.reference ? { shared: true as const } : {};
     const l = layout(id);
     if (l.kind === 'map' || l.kind === 'set') return copyTable(low, id, expr);
+    if (l.kind === 'string_builder')
+        return go`${type(id)}{text: append([]byte(nil), ${dot(expr, 'text')}...)}`;
     if (l.kind === 'vector')
         return go`${vectorHelper('dup', id, (name) => ({
             signature: goText`func ${name}(value ${type(id)}) ${type(id)}`,
@@ -127,4 +129,29 @@ function duplicateByLooping(low: GoLowering, id: string): Statement[] {
         'hole := &out',
         { head: 'for', body: [...arms, 'return out'] },
     ];
+}
+
+function copyTable(low: GoLowering, id: string, expr: Expr): Expr {
+    const [key, value] = tableFields(low, id);
+    const name = low.registry.vectorHelper('table_dup', id, (name) => ({
+        signature: goText`func ${name}(source ${low.names.type(id)}) ${low.names.type(id)}`,
+        body: [
+            'out := source',
+            { head: 'if len(source.slots) == 0', body: ['return out'] },
+            goText`out.slots = make([]${low.names.type(id)}Slot, len(source.slots))`,
+            {
+                head: 'for i := range source.slots',
+                body: [
+                    { head: 'if !source.slots[i].occupied', body: ['continue'] },
+                    'out.slots[i] = source.slots[i]',
+                    `out.slots[i].key = ${duplicate(low, 'source.slots[i].key', key)}`,
+                    ...(value
+                        ? [`out.slots[i].value = ${duplicate(low, 'source.slots[i].value', value)}`]
+                        : []),
+                ],
+            },
+            'return out',
+        ],
+    }));
+    return low.code.go`${name}(${expr})`;
 }

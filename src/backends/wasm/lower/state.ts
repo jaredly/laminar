@@ -4,7 +4,7 @@ import type {
     ConcreteLayout,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { positions, type Cleanup, type SlotRef, type UnwindStep } from '@/src/typed-ir/typed-ir.ts';
-import { loadField, projectionContext, storeField } from '../layout.ts';
+import { loadField, projectionContext, unionStepContext, storeField } from '../layout.ts';
 import { drop, load, store } from '../runtime.ts';
 import {
     call,
@@ -22,7 +22,6 @@ import type { DirectAccess } from './direct-place.ts';
 import { planRecordLayout, type StoragePlan } from './storage.ts';
 import {
     children,
-    headerField,
     layout,
     scalarKind,
     physicalField,
@@ -738,6 +737,8 @@ function replaceRecordFieldLayout(
         fields,
     };
     low.layouts.set(id, derived);
+    // A changed copy of a word record is read by the same code.
+    if (low.wordRecords.has(baseId)) low.wordRecords.add(id);
     return id;
 }
 
@@ -862,12 +863,20 @@ export function ref(f: FunctionState, slot: SlotRef): LensValue {
             lens = lensValue(f.b.lens(6, lens.pointer, n, 0, projectionContext(field)));
             current = next;
         } else if (l.kind === 'union') {
-            const field = headerField(f.low, id, 1);
+            // A one-case union splits into its payload, so a step past its only case names
+            // an item of a constructor that has several.
+            const only = l.fields.length === 1 ? l.fields[0] : undefined;
+            const payload = only && 'layout' in only ? only.layout : undefined;
             const variant = l.fields[n];
-            const next =
-                variant && 'layout' in variant && variant.layout ? variant.layout : undefined;
+            const next = variant
+                ? 'layout' in variant && variant.layout
+                    ? variant.layout
+                    : undefined
+                : payload && layout(f.low, payload).kind === 'record'
+                  ? children(f.low, payload)[n]
+                  : undefined;
             if (!next) unsupported(`Union case ${n} has no payload layout`);
-            lens = lensValue(f.b.lens(6, lens.pointer, n, 0, projectionContext(field)));
+            lens = lensValue(f.b.lens(6, lens.pointer, n, 0, unionStepContext));
             current = next;
         } else
             unsupported(

@@ -1,3 +1,4 @@
+import { fieldsOnly } from '../core/semantic.ts';
 /**
  * Writes dependencies out of a specialized program, where every row is known. A function that
  * needs anything takes a record of the entries it can read as a hidden first parameter; calls
@@ -193,7 +194,7 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
         };
         const entrySlot = (ambient: Ambient, name: string, origin: string): SlotRef => ({
             place: ambient.place ?? fail('needs-lowering', `Nothing provides ${name} here`, origin),
-            path: [name],
+            path: [{ field: name, of: fieldsOnly(recordOf(ambient.entries)) }],
         });
         /** Reads of `names` from the ambient record. */
         const reads = (

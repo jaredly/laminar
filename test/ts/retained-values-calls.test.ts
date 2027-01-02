@@ -95,7 +95,7 @@ fn replaceWhole(mut ~p) { p := Probe.Pt.{x: 100, y: 200}
  () }
 sliceUnwind :: (mut ~Vector(Int)) => ()
 fn sliceUnwind(mut ~v) {
-    try {let s = ~Vector.slice(1, 3, ~v)
+    try {let s = ~Vector.slice(~v, 1, 3)
  s[0] := 4
  throw Stop } ${CATCH_ALL}
 }

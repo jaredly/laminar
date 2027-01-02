@@ -12,6 +12,7 @@ import {
     type Instruction,
     type IRBlock,
     type SlotRef,
+    pathNames,
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
 
@@ -161,22 +162,23 @@ export function analyzeViews(body: TypedProgram): {
                       }
                     : {
                           root: { place: i.slot.place, path: [] },
-                          path: i.slot.path,
+                          path: pathNames(i.slot.path),
                           version: i.out.id,
                           owner: i.slot.place,
                           completion: [],
                           retained: [],
                       };
                 if (parent) {
-                    let suffix: readonly FocusPathStep[] | 'unknown' = i.slot.path;
+                    const path = pathNames(i.slot.path);
+                    let suffix: readonly FocusPathStep[] | 'unknown' = path;
                     if (parent.mapping) {
                         const field = parent.mapping.fields.find(
                             (f) =>
-                                f.view.length <= i.slot.path.length &&
-                                f.view.every((v, n) => v === i.slot.path[n]),
+                                f.view.length <= path.length &&
+                                f.view.every((v, n) => v === path[n]),
                         );
                         suffix = field
-                            ? [...field.source, ...i.slot.path.slice(field.view.length)]
+                            ? [...field.source, ...path.slice(field.view.length)]
                             : 'unknown';
                     }
                     ownership.path =

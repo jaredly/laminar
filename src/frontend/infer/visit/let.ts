@@ -131,6 +131,7 @@ export function letBody(
             node: ctx.builder.node(n),
             place: b.root.place!,
             path: [...b.path],
+            ...ctx.ownership.records(b.root.type, b.path),
             parent: b.permit?.id,
         });
         ctx.ownership.assertLocal(b.root);
@@ -330,6 +331,7 @@ function computedAlias(
         owners: view.targets.map((b) => ({
             place: b.root.place!,
             path: [...b.path],
+            ...ctx.ownership.records(b.root.type, b.path),
             permit: b.permit?.id,
         })),
     });

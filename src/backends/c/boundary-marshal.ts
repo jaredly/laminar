@@ -71,70 +71,17 @@ export function startMarshalling(low: CLowering, boundary: CBoundaryOptions): Bo
         'lm_arena_alloc',
         'lm_arena_reset',
         'lm_release_arena',
-        'lm_utf8_valid',
+        'lm_utf8_valid_length',
     ];
     for (const name of names) marshal.taken.add(name);
+    low.names.use('lm_utf8_valid_length');
     declarations.push(
-        'int lm_utf8_valid(const uint8_t *data, uint64_t length);',
         'void *lm_arena_alloc(lm_arena *arena, size_t length);',
         'void lm_arena_reset(lm_arena *arena);',
         'void lm_release_arena(void *context);',
         'int lm_boundary_code_ok(const char *code);',
     );
     marshal.functions.push(
-        {
-            signature: 'int lm_utf8_valid(const uint8_t *data, uint64_t length)',
-            body: [
-                'uint64_t i = 0;',
-                {
-                    head: 'while (i < length)',
-                    body: [
-                        'uint8_t c = data[i];',
-                        {
-                            head: 'if (c < 0x80)',
-                            body: ['i += 1;', 'continue;'],
-                        },
-                        'uint32_t code;',
-                        'uint64_t need;',
-                        {
-                            head: 'if ((c & 0xE0) == 0xC0)',
-                            body: ['code = c & 0x1Fu;', 'need = 1;'],
-                        },
-                        {
-                            head: 'else if ((c & 0xF0) == 0xE0)',
-                            body: ['code = c & 0x0Fu;', 'need = 2;'],
-                        },
-                        {
-                            head: 'else if ((c & 0xF8) == 0xF0)',
-                            body: ['code = c & 0x07u;', 'need = 3;'],
-                        },
-                        { head: 'else', body: ['return 0;'] },
-                        {
-                            head: 'if (i + need > length - 1)',
-                            body: ['return 0;'],
-                        },
-                        {
-                            head: 'for (uint64_t k = 1; k <= need; k++)',
-                            body: [
-                                'uint8_t next = data[i + k];',
-                                { head: 'if ((next & 0xC0) != 0x80)', body: ['return 0;'] },
-                                'code = (code << 6) | (next & 0x3Fu);',
-                            ],
-                        },
-                        {
-                            head: 'if ((need == 1 && code < 0x80) || (need == 2 && code < 0x800) || (need == 3 && code < 0x10000))',
-                            body: ['return 0;'],
-                        },
-                        {
-                            head: 'if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))',
-                            body: ['return 0;'],
-                        },
-                        'i += need + 1;',
-                    ],
-                },
-                'return 1;',
-            ],
-        },
         {
             signature: 'void *lm_arena_alloc(lm_arena *arena, size_t length)',
             body: [
@@ -207,7 +154,7 @@ function stringConversions(low: CLowering, marshal: BoundaryMarshal): Conversion
                     body: ['return LM_CONV_INVALID;'],
                 },
                 {
-                    head: `if (!${use('lm_utf8_valid')}(value.data, value.length))`,
+                    head: `if (${use('lm_utf8_valid_length')}(value.data, (size_t)value.length) != value.length)`,
                     body: ['return LM_CONV_INVALID;'],
                 },
                 `*out = ${use('string_new')}((const char *)value.data, (size_t)value.length);`,
@@ -222,7 +169,7 @@ function stringConversions(low: CLowering, marshal: BoundaryMarshal): Conversion
                 'size_t length = value ? value->length : 0;',
                 'const uint8_t *data = value ? value->bytes : NULL;',
                 {
-                    head: `if (!${use('lm_utf8_valid')}(data, (uint64_t)length))`,
+                    head: `if (${use('lm_utf8_valid_length')}(data, length) != length)`,
                     body: ['return LM_CONV_INVALID;'],
                 },
                 `unsigned char *copy = ${use('lm_arena_alloc')}(arena, length);`,

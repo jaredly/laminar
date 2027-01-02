@@ -1,6 +1,7 @@
 import {
     eachParameter,
     effectSealer,
+    fieldsOnly,
     needsProperty,
     schemeEffects,
     semanticNeeds,
@@ -30,6 +31,7 @@ import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
+import { verifyIR } from '../verification.ts';
 
 /** Compile-time member selection, or a forwarded clause of the enclosing definition. */
 export type MethodEvidence<T, V = string> = {
@@ -65,6 +67,7 @@ export type {
 } from '../core/semantic.ts';
 export {
     effectSealer,
+    fieldsOnly,
     needsProperty,
     OPENED,
     releasedProperty,
@@ -97,6 +100,12 @@ export type BindingRecord = {
     definition?: DefinitionId;
     place: PlaceId;
     path: Step[];
+    /**
+     * For each field name in `path`, in order, the record that it is a field of where the binding
+     * is declared: its names and row, with unit for the type of each field. A place can hold a
+     * record with other fields elsewhere, so this is what says where the field is.
+     */
+    records?: SemanticType[];
     kind: 'global' | 'local' | 'alias' | 'capture' | 'projection';
     borrow?: string;
     access: BindingAccess;
@@ -106,7 +115,25 @@ export type BindingRecord = {
  * A place that the body of a loop uses from outside it, whole or in part, at one type. `permit` is
  * the loan it is reached through where the loop is.
  */
-export type LoopPlace<T> = { place: PlaceId; path: Step[]; type: T; permit?: string };
+export type LoopPlace<T> = {
+    place: PlaceId;
+    path: Step[];
+    /** As `BindingRecord.records`. */
+    records?: T[];
+    type: T;
+    permit?: string;
+};
+/** A loan. The `records` of its paths are as `BindingRecord.records`. */
+export type ElaboratedLoan<T> = {
+    id: string;
+    node: NodeId;
+    place: PlaceId;
+    path: Step[];
+    records?: T[];
+    parent?: string;
+    /** Present for independent computed focuses; absent for direct aliases. */
+    owners?: { place: PlaceId; path: Step[]; records?: T[]; permit?: string }[];
+};
 /** What goes over the source of the `for` at `node`, and what its body uses from outside. */
 type ElaboratedLoop<T, V> = {
     node: NodeId;
@@ -175,15 +202,7 @@ export type Elaboration = {
      * a cleanup discharges it, since a cleanup is never cancelled.
      */
     cancellations?: { node: NodeId; presence: SemanticType }[];
-    borrows: {
-        id: string;
-        node: NodeId;
-        place: PlaceId;
-        path: Step[];
-        parent?: string;
-        /** Present for independent computed focuses; absent for direct aliases. */
-        owners?: { place: PlaceId; path: Step[]; permit?: string }[];
-    }[];
+    borrows: ElaboratedLoan<SemanticType>[];
     /**
      * Places of shared values that some lens is of: plain bindings, and the focuses of lenses
      * that stand only on such places. Nothing writes them or moves out of them, so their lenses
@@ -355,7 +374,16 @@ export function freezeTree<T>(value: T): T {
     return value;
 }
 
-/** Mutable construction is internal; finish emits a detached, frozen, serializable DTO. */
+/**
+ * Freezes a checker DTO only under `LAMINAR_VERIFY_IR`, so that a write to one fails in tests.
+ * Nothing may rely on the value being frozen: a normal run leaves it as it is.
+ */
+export const freezeChecked = <T>(value: T): T => (verifyIR ? freezeTree(value) : value);
+
+/**
+ * Mutable construction is internal; finish emits a detached, serializable DTO, which is frozen
+ * under verification.
+ */
 export class ElaborationBuilder {
     private ids = new WeakMap<object, NodeId>();
     private nodes: (ElaboratedNode & { type?: FlowTy })[] = [];
@@ -364,14 +392,15 @@ export class ElaborationBuilder {
     private nextBinding = 0;
     private nextBorrow = 0;
     /** `access` is asked for by `finish`, since a name's place can still change until then. */
-    readonly bindings: (Omit<BindingRecord, 'initialType' | 'access'> & {
+    readonly bindings: (Omit<BindingRecord, 'initialType' | 'access' | 'records'> & {
+        records?: Ty[];
         initialType: Ty;
         access: () => BindingAccess;
     })[] = [];
     readonly uses: Elaboration['uses'] = [];
     readonly methodCalls: { node: NodeId; callee: NodeId; lens?: true }[] = [];
     readonly loops: ElaboratedLoop<Ty, number>[] = [];
-    readonly borrows: Elaboration['borrows'] = [];
+    readonly borrows: ElaboratedLoan<Ty>[] = [];
     readonly temporaryLenses: {
         node: NodeId;
         initial: NodeId;
@@ -650,6 +679,11 @@ export class ElaborationBuilder {
             return made;
         };
         const state = (s: RawState): PlaceState => ({ ...s, type: type(s.type) });
+        /** `found` with its records converted. A row that was filled in brought field types. */
+        const recorded = <P extends { records?: Ty[] }>({ records, ...found }: P) => ({
+            ...found,
+            ...(records && { records: records.map((r) => fieldsOnly(type(r))) }),
+        });
         const quantified = scheme.quantified.map(variable);
         const generic = new Set(quantified);
         const unresolved = new Set<string>();
@@ -704,7 +738,7 @@ export class ElaborationBuilder {
             root: this.node(source),
             nodes: this.nodes.map((n) => ({ ...n, type: n.type ? flow(n.type) : undefined })),
             bindings: this.bindings.map((b) => ({
-                ...b,
+                ...recorded(b),
                 access: b.access(),
                 initialType: type(b.initialType),
             })),
@@ -714,7 +748,7 @@ export class ElaborationBuilder {
                 ? {
                       loops: this.loops.map((l) => {
                           const places = (found: LoopPlace<Ty>[]) =>
-                              found.map((p) => ({ ...p, type: type(p.type) }));
+                              found.map((p) => ({ ...recorded(p), type: type(p.type) }));
                           return {
                               node: l.node,
                               mode: l.mode,
@@ -729,7 +763,10 @@ export class ElaborationBuilder {
                       }),
                   }
                 : {}),
-            borrows: this.borrows,
+            borrows: this.borrows.map(({ owners, ...loan }) => ({
+                ...recorded(loan),
+                ...(owners && { owners: owners.map(recorded) }),
+            })),
             ...(this.shared.size ? { shared: [...this.shared] } : {}),
             temporaryLenses: this.temporaryLenses.map((m) => ({
                 ...m,
@@ -847,7 +884,7 @@ export class ElaborationBuilder {
         // Keep the indexed source objects used by the legacy occurrence-type map.
         detached.source = source;
         detached.declaration = declaration;
-        return freezeTree(detached);
+        return freezeChecked(detached);
     }
 }
 

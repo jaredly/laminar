@@ -66,6 +66,7 @@ import { nativeDefinition } from '../definition-names.ts';
 const NATIVE_FST = nativeDefinition('fst');
 const NATIVE_SLICE = nativeDefinition('slice');
 const NATIVE_INDEX = nativeDefinition('[]');
+const NATIVE_APPEND = nativeDefinition('stringBuilderAppend');
 
 /** Verify detached concrete records, their ABI references, and their correspondence to verified IR. */
 export function verifyConcreteProgram(p: ConcreteProgram): void {
@@ -124,7 +125,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             fail('Physical layout key does not match its origin');
         if (
             !isScalarStorage(l.kind) &&
-            !['unit', 'record', 'union', 'vector', 'map', 'set'].includes(l.kind)
+            !['unit', 'record', 'union', 'vector', 'map', 'set', 'string_builder'].includes(l.kind)
         )
             fail('Unknown concrete storage kind');
         unique(l.fields, (f) => f.name, 'layout field');
@@ -372,7 +373,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             descriptor.definition === NATIVE_SLICE &&
             contract.result.kind === 'lens'
         ) {
-            const arg = contract.arguments[2];
+            const arg = contract.arguments[0];
             if (arg?.kind !== 'lens') return undefined;
             const parent = shapes.get(arg.shape)!;
             if (parent.kind !== 'thin') return fail('Invalid native slice argument');
@@ -1181,9 +1182,14 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         const c = code.get(id)!;
         return c.function === undefined && showsFloat(c.body.layout);
     };
+    const appends = (w: ConcreteWrapper): boolean =>
+        w.kind === 'native' &&
+        w.definition === NATIVE_APPEND &&
+        showsFloat(p.abis.find((a) => a.id === w.abi)!.arguments[1]!);
     if (
         !p.floatDisplay?.display &&
-        ((p.target.abi !== 'wasm' && p.entries.some(prints)) ||
+        (p.wrappers.some(appends) ||
+            (p.target.abi !== 'wasm' && p.entries.some(prints)) ||
             p.code.some((c) => interpolates(c.body, new Map())))
     )
         fail('The program shows a Float and has no code to display it');

@@ -244,6 +244,12 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
       },
       {
         "executable": false,
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
         "path": "host/ts/laminar_generated/program-bindings.json",
         "role": "binding",
         "sha256": "<hash>",
@@ -251,6 +257,24 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
       {
         "executable": false,
         "path": "host/ts/laminar_generated/program.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },
@@ -326,6 +350,12 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
       },
       {
         "executable": false,
+        "path": "host/ts/laminar_generated/open-table.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
         "path": "host/ts/laminar_generated/program-bindings.json",
         "role": "binding",
         "sha256": "<hash>",
@@ -333,6 +363,24 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
       {
         "executable": false,
         "path": "host/ts/laminar_generated/program.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/laminar_generated/resource-limits.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/laminar_generated/scalars.ts",
+        "role": "source",
+        "sha256": "<hash>",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/laminar_generated/structural-hash.ts",
         "role": "source",
         "sha256": "<hash>",
       },

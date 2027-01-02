@@ -3,6 +3,7 @@
  * Run on every selected backend (`LAMINAR_BACKENDS=reference,native,go`).
  */
 import { describe, expect, it } from 'bun:test';
+import { pathNames, type IRStep } from '../src/typed-ir/typed-ir.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -726,7 +727,12 @@ fn f(mut l) { l.to.y }`);
             Object.values(v).forEach(visit);
         };
         visit(program.units);
-        expect(paths).toContainEqual(['*', 'to', '*', 'y']);
+        expect(paths.map((path) => pathNames(path as IRStep[]))).toContainEqual([
+            '*',
+            'to',
+            '*',
+            'y',
+        ]);
     });
 });
 

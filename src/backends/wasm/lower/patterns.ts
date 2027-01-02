@@ -329,5 +329,5 @@ function focusItems(f: FunctionState, items: IRPattern[], lens: I, layoutId: str
         const next = field?.layout ?? layoutId;
         return focus(f, p, b.project(lens, n, context), next);
     });
-    return b.lens(1, b.words(parts), items.length);
+    return b.tupleLens(parts, fields);
 }

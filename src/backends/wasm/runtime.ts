@@ -1,5 +1,12 @@
 import { MAX_BRIDGE_FRAME_BYTES } from './bridge.ts';
-import { lensDescriptor, stringBox, unionBox, wasmHeaderBytes, wasmScalarSize } from './layout.ts';
+import {
+    lensDescriptor,
+    stringBox,
+    unionBox,
+    unionStepContext,
+    wasmHeaderBytes,
+    wasmScalarSize,
+} from './layout.ts';
 import {
     call,
     func,
@@ -44,6 +51,51 @@ export function ensureRuntimeFunctions(module: WasmModule, names: readonly strin
 /** Starts a pass over the next element of a list: see `listStep`. */
 export const listStepName = 'list_step';
 
+/** The address of the `n`th word from `base`. */
+const word = (base: I, n: I): I => add(base, op('i32.mul', n, i32(4)));
+
+/**
+ * A loop over the parts of the tuple lens in the locals `target` and `n`, as the fields of the
+ * record that the whole tuple reads and writes. `meta` is 0 where every field is a word reference,
+ * and otherwise the address of one access code per field (see `fieldAccessCode`). `body` runs with
+ * the part's lens in `part` and the field's address, from `base`, in `addr`.
+ */
+const overParts = (base: string, body: I[]): I => ({
+    op: 'block',
+    immediate: 'done',
+    args: [],
+    then: [
+        {
+            op: 'loop',
+            immediate: 'again',
+            args: [],
+            then: [
+                ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
+                set('access', i32(0)),
+                iff(get('meta'), [set('access', load(word(get('meta'), get('k'))))]),
+                // A field is aligned to its size: 1 for a byte, 8 for i64 and f64, 4 otherwise.
+                set('size', i32(4)),
+                iff(op('i32.eq', get('access'), i32(2)), [set('size', i32(1))]),
+                iff(op('i32.ge_u', get('access'), i32(3)), [set('size', i32(8))]),
+                set(
+                    'offset',
+                    op(
+                        'i32.and',
+                        add(get('offset'), op('i32.sub', get('size'), i32(1))),
+                        op('i32.sub', i32(0), get('size')),
+                    ),
+                ),
+                set('addr', add(get(base), get('offset'))),
+                set('part', load(word(get('target'), get('k')))),
+                ...body,
+                set('offset', add(get('offset'), get('size'))),
+                set('k', add(get('k'), i32(1))),
+                ins('br', [], 'again'),
+            ],
+        },
+    ],
+});
+
 /** The address of the `n`th part of the tuple lens `lens`. */
 const partOf = (lens: I, n: I): I =>
     add(load(lens, lensDescriptor.fields.target), op('i32.mul', n, i32(4)));
@@ -55,6 +107,14 @@ const partOf = (lens: I, n: I): I =>
 function returnFieldValue(address: string, access: string, result: string): I[] {
     return [
         iff(op('i32.eqz', get(access)), [ret(load(get(address)))]),
+        ...boxFieldValue(address, access, result),
+        ret(get(result)),
+    ];
+}
+
+/** Copies the inline scalar at `address` into a fresh scalar box in `result`. */
+function boxFieldValue(address: string, access: string, result: string): I[] {
+    return [
         set(result, call('allocate', i32(wasmScalarSize))),
         iff(op('i32.eq', get(access), i32(1)), [
             store(get(result), ins('i32.load', [get(address)])),
@@ -68,7 +128,6 @@ function returnFieldValue(address: string, access: string, result: string): I[] 
         iff(op('i32.eq', get(access), i32(4)), [
             ins('f64.store', [get(result), ins('f64.load', [get(address)])]),
         ]),
-        ret(get(result)),
     ];
 }
 
@@ -146,12 +205,34 @@ function lensPlace(): WasmFunction {
         set('meta', load(get('p0'), lensDescriptor.fields.context)),
         set('access', op('i32.and', get('meta'), i32(7))),
         set('offset', op('i32.shr_u', get('meta'), i32(3))),
+        unionStep(),
         set('addr', add(get('value'), get('offset'))),
         ...newLens('value', 0, get('addr'), get('access')),
         get('value'),
     ];
     return fn;
 }
+
+/**
+ * A union step into parts that are only reached through other projections is still part `n` of
+ * them, so find the tuple lens and `then` with that part. The parts' record has their own field
+ * layout, which the step does not know.
+ */
+const stepsIntoPart = (then: (part: I) => I[]): I =>
+    iff(op('i32.eq', get('access'), i32(unionStepContext)), [
+        set('value', call('lens_place', get('target'))),
+        iff(op('i32.eq', load(get('value')), i32(1)), then(load(partOf(get('value'), get('n'))))),
+    ]);
+
+/** Resolves `unionStepContext` for the value at local `value`: see its comment. */
+const unionStep = (): I =>
+    iff(op('i32.eq', get('access'), i32(unionStepContext)), [
+        set('offset', op('i32.mul', get('n'), i32(4))),
+        iff(load(op('i32.sub', get('value'), i32(wasmHeaderBytes))), [
+            set('offset', i32(unionBox.payload)),
+        ]),
+        set('access', i32(0)),
+    ]);
 
 /** Puts a new lens without a callback in `local`. `target` may not read that local. */
 const newLens = (local: string, kind: number, target: I, context: I = i32(0)): I[] => [
@@ -211,6 +292,87 @@ function listStep(): WasmFunction {
         store(at, ins('i32.load', [add(cell, tailOffset)]), 4),
         ...newLens('element', 0, add(cell, headOffset), headAccess),
         get('element'),
+    ];
+    return fn;
+}
+
+/**
+ * `utf8_invalid_at(bytes, length)`: the index of the first byte of the first ill-formed UTF-8
+ * sequence, or -1. It agrees with `decodeUtf8` in `src/scalars.ts`.
+ */
+function utf8InvalidAt(): WasmFunction {
+    const fn = func('utf8_invalid_at', 2);
+    fn.locals = ['i', 'end', 'first', 'next', 'low', 'high'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
+    const i = get('i'),
+        first = get('first');
+    const byte = (index: I): I => ins('i32.load8_u', [add(get('p0'), index)]);
+    /** Narrows the second byte after the one lead byte that would allow too much. */
+    const narrow = (lead: number, bound: string, value: number): I =>
+        iff(op('i32.eq', first, i32(lead)), [set(bound, i32(value))]);
+    fn.body = [
+        {
+            op: 'loop',
+            immediate: 'sequence',
+            args: [],
+            then: [
+                iff(op('i32.ge_u', i, get('p1')), [ret(i32(-1))]),
+                set('first', byte(i)),
+                iff(op('i32.lt_u', first, i32(0x80)), [
+                    set('i', add(i, i32(1))),
+                    ins('br', [], 'sequence'),
+                ]),
+                iff(
+                    op(
+                        'i32.or',
+                        op('i32.lt_u', first, i32(0xc2)),
+                        op('i32.gt_u', first, i32(0xf4)),
+                    ),
+                    [ret(i)],
+                ),
+                // `end` is past the sequence. The range of the second byte is what excludes
+                // overlong forms, surrogates and values above U+10FFFF.
+                set(
+                    'end',
+                    add(
+                        add(i, i32(2)),
+                        add(op('i32.ge_u', first, i32(0xe0)), op('i32.ge_u', first, i32(0xf0))),
+                    ),
+                ),
+                iff(op('i32.gt_u', get('end'), get('p1')), [ret(i)]),
+                set('low', i32(0x80)),
+                set('high', i32(0xbf)),
+                narrow(0xe0, 'low', 0xa0),
+                narrow(0xed, 'high', 0x9f),
+                narrow(0xf0, 'low', 0x90),
+                narrow(0xf4, 'high', 0x8f),
+                set('next', add(i, i32(1))),
+                {
+                    op: 'loop',
+                    immediate: 'continuation',
+                    args: [],
+                    then: [
+                        iff(
+                            op(
+                                'i32.or',
+                                op('i32.lt_u', byte(get('next')), get('low')),
+                                op('i32.gt_u', byte(get('next')), get('high')),
+                            ),
+                            [ret(i)],
+                        ),
+                        set('low', i32(0x80)),
+                        set('high', i32(0xbf)),
+                        set('next', add(get('next'), i32(1))),
+                        ins('br_if', [op('i32.lt_u', get('next'), get('end'))], 'continuation'),
+                    ],
+                },
+                set('i', get('end')),
+                ins('br', [], 'sequence'),
+            ],
+        },
+        ins('unreachable'),
     ];
     return fn;
 }
@@ -318,6 +480,8 @@ export function runtime(module: WasmModule): void {
         'access',
         'offset',
         'addr',
+        'size',
+        'part',
     ].map((name) => ({ name, type: 'i32' }));
     lensGet.body = [
         set('kind', load(get('p0'), lensDescriptor.fields.kind)),
@@ -327,37 +491,22 @@ export function runtime(module: WasmModule): void {
         set('access', op('i32.and', get('meta'), i32(7))),
         iff(op('i32.eqz', get('kind')), returnFieldValue('target', 'access', 'result')),
         iff(op('i32.eq', get('kind'), i32(1)), [
-            set('result', call('allocate', op('i32.mul', get('n'), i32(4)))),
-            {
-                op: 'block',
-                immediate: 'done',
-                args: [],
-                then: [
-                    {
-                        op: 'loop',
-                        immediate: 'again',
-                        args: [],
-                        then: [
-                            ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
-                            store(
-                                add(get('result'), op('i32.mul', get('k'), i32(4))),
-                                call(
-                                    'lens_get',
-                                    load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
-                                ),
-                            ),
-                            set('k', add(get('k'), i32(1))),
-                            ins('br', [], 'again'),
-                        ],
-                    },
-                ],
-            },
+            // No field is wider than eight bytes.
+            set('size', i32(4)),
+            iff(get('meta'), [set('size', i32(wasmScalarSize))]),
+            set('result', call('allocate', op('i32.mul', get('n'), get('size')))),
+            overParts('result', [
+                set('value', call('lens_get', get('part'))),
+                ...storeFieldValue('addr', 'value', 'access'),
+            ]),
             ret(get('result')),
         ]),
         projectsPart((part) => [ret(call('lens_get', part))]),
+        stepsIntoPart((part) => [ret(call('lens_get', part))]),
         iff(op('i32.or', op('i32.eq', get('kind'), i32(2)), op('i32.eq', get('kind'), i32(6))), [
             set('value', call('lens_get', get('target'))),
             set('offset', op('i32.shr_u', get('meta'), i32(3))),
+            unionStep(),
             set('addr', add(get('value'), get('offset'))),
             ...returnFieldValue('addr', 'access', 'result'),
         ]),
@@ -370,9 +519,19 @@ export function runtime(module: WasmModule): void {
         ]),
         call('lens_get', get('target')),
     ];
-    lensSet.locals = ['kind', 'target', 'n', 'k', 'value', 'meta', 'access', 'offset', 'addr'].map(
-        (name) => ({ name, type: 'i32' }),
-    );
+    lensSet.locals = [
+        'kind',
+        'target',
+        'n',
+        'k',
+        'value',
+        'meta',
+        'access',
+        'offset',
+        'addr',
+        'size',
+        'part',
+    ].map((name) => ({ name, type: 'i32' }));
     lensSet.body = [
         set('kind', load(get('p0'), lensDescriptor.fields.kind)),
         set('target', load(get('p0'), lensDescriptor.fields.target)),
@@ -384,36 +543,22 @@ export function runtime(module: WasmModule): void {
             ret(i32(0)),
         ]),
         iff(op('i32.eq', get('kind'), i32(1)), [
-            {
-                op: 'block',
-                immediate: 'done',
-                args: [],
-                then: [
-                    {
-                        op: 'loop',
-                        immediate: 'again',
-                        args: [],
-                        then: [
-                            ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
-                            drop(
-                                call(
-                                    'lens_set',
-                                    load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
-                                    load(add(get('p1'), op('i32.mul', get('k'), i32(4)))),
-                                ),
-                            ),
-                            set('k', add(get('k'), i32(1))),
-                            ins('br', [], 'again'),
-                        ],
-                    },
-                ],
-            },
+            overParts('p1', [
+                iff(
+                    op('i32.eqz', get('access')),
+                    [set('value', load(get('addr')))],
+                    boxFieldValue('addr', 'access', 'value'),
+                ),
+                drop(call('lens_set', get('part'), get('value'))),
+            ]),
             ret(i32(0)),
         ]),
         projectsPart((part) => [ret(call('lens_set', part, get('p1')))]),
+        stepsIntoPart((part) => [ret(call('lens_set', part, get('p1')))]),
         iff(op('i32.or', op('i32.eq', get('kind'), i32(2)), op('i32.eq', get('kind'), i32(6))), [
             set('value', call('lens_get', get('target'))),
             set('offset', op('i32.shr_u', get('meta'), i32(3))),
+            unionStep(),
             set('addr', add(get('value'), get('offset'))),
             ...storeFieldValue('addr', 'p1', 'access'),
             drop(call('lens_set', get('target'), get('value'))),
@@ -671,6 +816,7 @@ export function runtime(module: WasmModule): void {
         },
         get('result'),
     ];
+    const invalidUtf8 = utf8InvalidAt();
     const union = func('make_union', 2);
     union.locals = [{ name: 'value', type: 'i32' }];
     union.body = [
@@ -699,6 +845,7 @@ export function runtime(module: WasmModule): void {
         slice,
         hasPrefix,
         find,
+        invalidUtf8,
         union,
         dispose,
     );

@@ -233,6 +233,28 @@ export const intRuntime: readonly RuntimeFunction[] = [
         ],
     },
     {
+        // The index of the first byte of the first ill-formed sequence, or `length` if there is
+        // none. The platform bindings call it from their own file.
+        name: 'lm_utf8_valid_length',
+        uses: ['utf8_decode'],
+        signature: 'size_t lm_utf8_valid_length(const unsigned char *in, size_t length)',
+        body: [
+            'size_t i = 0;',
+            {
+                head: 'while (i < length)',
+                body: [
+                    { head: 'if (in[i] < 0x80)', body: ['i++;', 'continue;'] },
+                    'uint32_t c;',
+                    'size_t n = utf8_decode(in + i, length - i, &c);',
+                    // Only an ill-formed byte past ASCII is read on its own.
+                    { head: 'if (n == 1)', body: ['return i;'] },
+                    'i += n;',
+                ],
+            },
+            'return length;',
+        ],
+    },
+    {
         // Test protocol: a JSON string.
         name: 'print_char',
         uses: ['utf8_encode'],

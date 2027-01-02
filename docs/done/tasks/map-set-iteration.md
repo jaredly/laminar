@@ -70,7 +70,7 @@ and without materializing a list, while preserving the collection's hash-table i
 
 - The Map and Set profiles, layouts, and core natives must exist; see
   [`docs/done/map-and-set.md`](../map-and-set.md).
-- Dot-call/bundled member conventions from the [growable vectors plan](../../plans/growable-vectors.md)
+- Dot-call/bundled member conventions from the [growable vectors plan](../growable-vectors.md)
   are useful for method-style traversal but are not required for loop syntax itself.
 
 ## Plan

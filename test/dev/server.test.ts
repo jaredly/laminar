@@ -245,9 +245,13 @@ describe('the page', () => {
             '/host/ts-browser/laminar_generated/dev-session.js',
             '/host/ts-browser/laminar_generated/errors.js',
             '/host/ts-browser/laminar_generated/hot-runtime.js',
+            '/host/ts-browser/laminar_generated/open-table.js',
             '/host/ts-browser/laminar_generated/program.js',
+            '/host/ts-browser/laminar_generated/resource-limits.js',
             '/host/ts-browser/laminar_generated/runtime.js',
+            '/host/ts-browser/laminar_generated/scalars.js',
             '/host/ts-browser/laminar_generated/schema/model.js',
+            '/host/ts-browser/laminar_generated/structural-hash.js',
             '/host/ts-browser/vdom.js',
             '/host/ts-browser/view.js',
         ]);

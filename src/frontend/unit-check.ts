@@ -50,7 +50,7 @@ import {
 import { decodeDeclarationIdentity, unitIdentity } from './identity.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import { TypeDiagnostic, type Scheme } from './types.ts';
-import { parseSource } from '../parse.ts';
+import { parseSource, type Parse } from '../parse.ts';
 import { isUnrecoverable } from './policy.ts';
 
 /** A thrown value, as text and, when it is an `Error`, its stack. Anything may be thrown. */
@@ -427,6 +427,8 @@ function checkUnit(
 export type UnitCheckOptions = CheckOptions &
     PlatformAuthority & {
         unitId?: string;
+        /** The host's memo of `parseSource`, for the signatures it elaborates; absent when there is none. */
+        parse?: Parse;
         /** Retain successful groups and recovered signatures even when compilation fails. */
         editor?: true;
         interruptedSignatures?: () => readonly Decl[];
@@ -1209,7 +1211,9 @@ export function analyze(source: string, options: UnitCheckOptions) {
         let name = 'signatureOf';
         while (source.includes(name)) name += 'Internal';
         const prefix = `${name} :: (`;
-        const parsed = parseSource(`${prefix}${signature}) => ()\nfn ${name}(value) { () }\n`);
+        const parsed = (options.parse ?? parseSource)(
+            `${prefix}${signature}) => ()\nfn ${name}(value) { () }\n`,
+        );
         const written = parsed.items.flatMap((i) => (i.kind === 'valid' ? [i.value] : []));
         const [decl, definition] = written;
         if (parsed.diagnostics.length || written.length !== 2 || decl?.type !== 'decl') {

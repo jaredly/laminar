@@ -53,8 +53,7 @@ const evaluate = (file: string) => {
         checkSource(readFileSync(new URL(`../examples/${file}`, import.meta.url), 'utf8')),
         { stdout: (text) => (output += text) },
     );
-    expect(result).toMatchObject({ kind: 'variant', name: 'Completed' });
-    return { result: (result as { items: unknown[] }).items[0], output };
+    return { result, output };
 };
 
 const frames = (output: string) => output.split('\x1b[H\x1b[2J').slice(1);

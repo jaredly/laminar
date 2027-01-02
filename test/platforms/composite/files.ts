@@ -173,8 +173,8 @@ impl Driver {
 #include <string.h>
 
 /* A type is named after the operation that carries it. */
-typedef lm_fs_log_line_arg0 fs_level;
-typedef lm_net_log_line_arg0 net_level;
+typedef lm_u_LogLevelLog fs_level;
+typedef lm_u_LogLevelLog2 net_level;
 typedef __typeof__(((lm_fs_conn_open_outcome *)0)->as.declared.error) fs_error;
 typedef __typeof__(((lm_net_conn_open_outcome *)0)->as.declared.error) net_error;
 
@@ -190,7 +190,7 @@ static lm_status log_line(void *ctx, lm_view text, lm_log_line_outcome *out) {
 static lm_status fs_log_line(void *ctx, const fs_level *level, lm_view text, lm_fs_log_line_outcome *out) {
     (void)ctx;
     int64_t loud = 0;
-    lm_fs_log_line_arg0__get_Loud(level, &loud);
+    lm_u_LogLevelLog__get_Loud(level, &loud);
     printf("fs(%" PRId64 "): %.*s\\n", loud, (int)text.length, (const char *)text.data);
     return out->status = LM_STATUS_OK;
 }
@@ -198,7 +198,7 @@ static lm_status net_log_line(void *ctx, const net_level *level, lm_view text,
                               lm_net_log_line_outcome *out) {
     (void)ctx;
     lm_view loud = {(const uint8_t *)"-", 1};
-    lm_net_log_line_arg0__get_Loud(level, &loud);
+    lm_u_LogLevelLog2__get_Loud(level, &loud);
     printf("net(%.*s): %.*s\\n", (int)loud.length, (const char *)loud.data, (int)text.length,
            (const char *)text.data);
     return out->status = LM_STATUS_OK;
@@ -295,7 +295,7 @@ setHost({ stdout: (text) => process.stdout.write(text) });
 process.exitCode = platformRun();
 process.stdout.write(\`open: \${open.files} \${open.sockets}\\n\`);
 `,
-    'shop/host/ts/host.ts': `import type { LmFsLogLineArg0, LmNetLogLineArg0 } from './laminar_generated/bindings.js';
+    'shop/host/ts/host.ts': `import type { LogLevelLog, LogLevelLog2 } from './laminar_generated/bindings.js';
 import { LaminarThrow } from './laminar_generated/errors.js';
 
 declare const process: { stdout: { write(text: string): void } };
@@ -309,9 +309,9 @@ const own = (handle: bigint, expected: bigint) => {
 };
 
 export const logLine = (text: string): null => print(\`own: \${text}\`);
-export const fsLogLine = (level: LmFsLogLineArg0, text: string): null =>
+export const fsLogLine = (level: LogLevelLog, text: string): null =>
     print(\`fs(\${level.tag === 'Loud' ? level.items[0] : 0}): \${text}\`);
-export const netLogLine = (level: LmNetLogLineArg0, text: string): null =>
+export const netLogLine = (level: LogLevelLog2, text: string): null =>
     print(\`net(\${level.tag === 'Loud' ? level.items[0] : '-'}): \${text}\`);
 
 export function fsConnOpen(name: string): bigint {
@@ -362,13 +362,13 @@ func (h *host) LogLine(text string) (out bindings.LmLogLineOutcome) {
 	fmt.Println("own: " + text)
 	return
 }
-func (h *host) FsLogLine(level bindings.LmFsLogLineArg0, text string) (out bindings.LmFsLogLineOutcome) {
-	loud, _ := bindings.LmFsLogLineArg0__Get_Loud(level)
+func (h *host) FsLogLine(level bindings.LogLevelLog, text string) (out bindings.LmFsLogLineOutcome) {
+	loud, _ := bindings.LogLevelLog__Get_Loud(level)
 	fmt.Printf("fs(%d): %s\\n", loud, text)
 	return
 }
-func (h *host) NetLogLine(level bindings.LmNetLogLineArg0, text string) (out bindings.LmNetLogLineOutcome) {
-	loud, ok := bindings.LmNetLogLineArg0__Get_Loud(level)
+func (h *host) NetLogLine(level bindings.LogLevelLog2, text string) (out bindings.LmNetLogLineOutcome) {
+	loud, ok := bindings.LogLevelLog2__Get_Loud(level)
 	if !ok {
 		loud = "-"
 	}

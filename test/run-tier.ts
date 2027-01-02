@@ -43,6 +43,8 @@ async function tests(backends: BackendName[], selection: string[] = []) {
     await run(
         [
             'test',
+            // setup.ts's default timeout reaches only the first file of a process.
+            '--timeout=60000',
             `--parallel=${go ? 2 : 4}`,
             ...(executing ? ['--max-concurrency=1'] : []),
             ...skipped,

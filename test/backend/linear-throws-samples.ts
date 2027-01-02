@@ -240,7 +240,7 @@ fn run(n) {
     'a slice and an element, held across a failing index': `fn run(i) {
     let v = [:1, 2, 3:]
     try {
-        let s = ~Vector.slice(0, 2, ~v)
+        let s = ~Vector.slice(~v, 0, 2)
         s[1] = 10
         s[i] = 20
         ()
@@ -251,7 +251,7 @@ fn run(n) {
 (run(0), run(5))`,
     'a vector keeps its changes when an element is missing': `fn grow(~v, i) {
     v[0] = 9
-    Vector.swapElements(0, i, ~v)
+    Vector.swapElements(~v, 0, i)
     v[1] = 8
     ()
 }

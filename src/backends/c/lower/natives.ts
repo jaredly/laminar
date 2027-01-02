@@ -6,6 +6,7 @@ import { cScalars } from '../names.ts';
 import { cScalar } from '../syntax.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { equalValues, isDirect } from './equality.ts';
+import { countCopy } from './counters.ts';
 import { unsupported } from './layouts.ts';
 import { drop } from './ownership.ts';
 import { vectorArray, vectorPush, vectorReverse } from './vectors.ts';
@@ -276,6 +277,62 @@ function stringStripPrefix(low: CLowering, result: string, parameters: readonly 
     );
 }
 
+/** `String.toUtf8` copies the bytes: a vector's buffer is a block of its own. */
+function stringToUtf8(low: CLowering, result: string, parameters: readonly string[]): string {
+    const { type, use } = low.names;
+    const { cc } = low.code;
+    const stringId = parameters[0]!;
+    return low.registry.nativeHelper(
+        'string_to_utf8',
+        result,
+        () => type(result),
+        () => `${type(stringId)} text`,
+        (body) => {
+            body.push(cc`${type(result)} out = {0};`, {
+                head: 'if (text)',
+                body: [
+                    'out.length = out.capacity = text->length;',
+                    cc`out.elements = ${use('allocate_context')}(out.length);`,
+                    'memcpy(out.elements, text->bytes, out.length);',
+                    ...countCopy(low, 'out.length'),
+                ],
+            });
+            drop(low, { expression: 'text', layout: stringId }, body);
+            body.push('return out;');
+        },
+    );
+}
+
+/** `String.fromUtf8` of a vector that the caller keeps. */
+export function stringFromUtf8(low: CLowering, result: string, bytes: Expr, vector: string): Expr {
+    const { tagOf, variant } = low.layouts;
+    const { type, use, tagValue } = low.names;
+    const { caseMember, cc } = low.code;
+    const okN = tagOf(result, 'Ok'),
+        errN = tagOf(result, 'Err');
+    const ok = variant(result, okN),
+        err = variant(result, errN);
+    if (ok.boxed || err.boxed) return unsupported('Result payloads must be stored by value');
+    const helper = low.registry.nativeHelper(
+        'string_from_utf8',
+        result,
+        () => type(result),
+        () => `${type(vector)} bytes`,
+        (body) =>
+            body.push(
+                cc`size_t valid = ${use('lm_utf8_valid_length')}(bytes.elements, bytes.length);`,
+                {
+                    head: 'if (valid != bytes.length)',
+                    body: [
+                        cc`return (${type(result)}){.tag = ${tagValue(result, errN)}, .as.${caseMember(result, errN)} = (${type(err.layout)}){(int64_t)valid}};`,
+                    ],
+                },
+                cc`return (${type(result)}){.tag = ${tagValue(result, okN)}, .as.${caseMember(result, okN)} = ${use('string_new')}((const char *)bytes.elements, bytes.length)};`,
+            ),
+    );
+    return cc`${helper}(${bytes})`;
+}
+
 /** Natives that take and return plain data, by registered name. Lens natives are separate. */
 export function simpleNative(
     low: CLowering,
@@ -351,6 +408,7 @@ export function simpleNative(
     if (op === 'stringJoin') return cc`${stringJoin(low, parameters)}(${args[0]}, ${args[1]})`;
     if (op === 'stringStripPrefix')
         return cc`${stringStripPrefix(low, result, parameters)}(${args[0]}, ${args[1]})`;
+    if (op === 'stringToUtf8') return cc`${stringToUtf8(low, result, parameters)}(${args[0]})`;
     if (op === 'heapsize') return constant(0n);
     if (op === '[::]') return zero(result);
     if (op === '[:push:]') return cc`${vectorPush(low, result)}(${args[0]}, ${args[1]})`;

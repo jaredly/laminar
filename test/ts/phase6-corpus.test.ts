@@ -10,9 +10,10 @@ for (const path of [...paths, 'corpus.ts']) {
     const module = await import('../backend/' + path);
     for (const [family, raw] of Object.entries(module)) {
         const records = Array.isArray(raw) ? raw : [raw];
-        const samples = records.map((s: any) =>
-            Array.isArray(s) ? { name: s[0], source: s[1] } : s,
-        );
+        const samples = records
+            .map((s: any) => (Array.isArray(s) ? { name: s[0], source: s[1] } : s))
+            // A fixture that the checker must refuse has no program to run.
+            .filter((s: any) => !s?.feature?.rejects);
         if (
             !samples.length ||
             !samples.every(

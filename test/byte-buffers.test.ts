@@ -35,7 +35,7 @@ const roundTrip = `fn fill(i, mut ~b) {
     fill(0, ~b)
     File.writeBytes("all", dup(~b))
     let mut back = dup(File.readBytes("all"))
-    File.writeBytes("empty", dup(~Vector.slice(256, 256, ~back)))
+    File.writeBytes("empty", dup(~Vector.slice(~back, 256, 256)))
     let mut none = dup(File.readBytes("empty"))
     (dup(~b) == dup(~back), Vector.size(~none), back)
 }`;
@@ -49,16 +49,16 @@ const views = dual(`fn increment(i, mut ~s) {
         increment(i + 1, ~s)
     }
 }
-fn middle(mut ~b) { ~Vector.slice(1, 4, ~b) }
+fn middle(mut ~b) { ~Vector.slice(~b, 1, 4) }
 {
     let mut b = [:U8.fromInteger(0), U8.fromInteger(1), U8.fromInteger(255), U8.fromInteger(128), U8.fromInteger(7):]
-    increment(0, ~Vector.slice(1, 4, ~b))
+    increment(0, ~Vector.slice(~b, 1, 4))
     let written = dup(~b)
-    let sizes = (Vector.size(~Vector.slice(0, 0, ~b)), Vector.size(~Vector.slice(5, 5, ~b)), Vector.size(~Vector.slice(0, 5, ~b)))
-    let copy = dup(~Vector.slice(1, 3, ~b))
+    let sizes = (Vector.size(~Vector.slice(~b, 0, 0)), Vector.size(~Vector.slice(~b, 5, 5)), Vector.size(~Vector.slice(~b, 0, 5)))
+    let copy = dup(~Vector.slice(~b, 1, 3))
     let inner = {
-        let outer = ~Vector.slice(1, 5, ~b)
-        let narrow = ~Vector.slice(1, 3, ~outer)
+        let outer = ~Vector.slice(~b, 1, 5)
+        let narrow = ~Vector.slice(~outer, 1, 3)
         narrow[0] = U8.fromInteger(99)
         Vector.size(~narrow)
     }
@@ -68,14 +68,14 @@ fn middle(mut ~b) { ~Vector.slice(1, 4, ~b) }
         Vector.size(~view)
     }
     let mut nothing = Vector.array(0, U8.fromInteger(0))
-    let ofNothing = Vector.size(~Vector.slice(0, 0, ~nothing))
+    let ofNothing = Vector.size(~Vector.slice(~nothing, 0, 0))
     (written, sizes, copy, inner, returned, ofNothing, b)
 }`);
 const viewsOutput = [[0, 2, 0, 129, 7], [0, 0, 5], [2, 0], 2, 3, 0, [0, 2, 99, 42, 7]];
 
 // Views that outlive the call that made them: returned, passed on, and built in a loop.
-const outliving = dual(`fn middle(mut ~b) { ~Vector.slice(1, 4, ~b) }
-fn twice(mut ~b) { ~Vector.slice(1, 3, ~middle(~b)) }
+const outliving = dual(`fn middle(mut ~b) { ~Vector.slice(~b, 1, 4) }
+fn twice(mut ~b) { ~Vector.slice(~middle(~b), 1, 3) }
 fn mark(i, mut ~b) {
     if i == 100 { () } else {
         // A scope of its own ends the view before the owner is passed on.
@@ -98,7 +98,7 @@ const outlivingOutput = [0, 0, 0, 100, 0];
 const aggregates = dual(`{
     let mut rows = Vector.array(3, Vector.array(2, 0))
     let copy = {
-        let tail = ~Vector.slice(1, 3, ~rows)
+        let tail = ~Vector.slice(~rows, 1, 3)
         tail[0][1] = 5
         let copy = dup(~tail)
         tail[1][0] = 6
@@ -138,7 +138,7 @@ fn store32BE(at, value, mut ~b) {
 {
     let mut b = Vector.array(8, U8.fromInteger(0))
     store32BE(4, U32.fromInteger(0x80ff0001), ~b)
-    (load32LE(0, ~b), load32LE(4, ~b), load32LE(0, ~Vector.slice(4, 8, ~b)), b)
+    (load32LE(0, ~b), load32LE(4, ~b), load32LE(0, ~Vector.slice(~b, 4, 8)), b)
 }`);
 const endianOutput = [0, 0x0100ff80, 0x0100ff80, [0, 0, 0, 0, 128, 255, 0, 1]];
 
@@ -152,14 +152,14 @@ const programs = [
 const bounds = (start: number, end: number) =>
     dual(`fn at(from, to) {
     let mut b = Vector.array(8, U8.fromInteger(1))
-    Vector.size(~Vector.slice(from, to, ~b))
+    Vector.size(~Vector.slice(~b, from, to))
 }
 {at(${start}, ${end})}`);
 const replaced = (length: number, start: number, end: number) =>
     dual(`fn reset(mut ~s) { s := Vector.array(${length}, U8.fromInteger(0)) }
 {
     let mut b = Vector.array(8, U8.fromInteger(1))
-    reset(~Vector.slice(${start}, ${end}, ~b))
+    reset(~Vector.slice(~b, ${start}, ${end}))
     b
 }`);
 const traps = [bounds(3, 2), bounds(-1, 2), bounds(0, 9), bounds(9, 9)];
@@ -186,7 +186,7 @@ describe('byte buffer execution', () => {
         const { files } = runTestHost(
             `{
     let mut b = [:U8.fromInteger(9), U8.fromInteger(0), U8.fromInteger(255), U8.fromInteger(9):]
-    File.writeBytes("viewed", dup(~Vector.slice(1, 3, ~b)))
+    File.writeBytes("viewed", dup(~Vector.slice(~b, 1, 3)))
 }`,
             {},
         );
@@ -244,13 +244,13 @@ describe('view borrowing', () => {
         // Growing or replacing the owner would invalidate the view.
         expect(
             over(
-                '    let a = ~Vector.slice(1, 4, ~b)\n    b := Vector.array(20, U8.fromInteger(0))\n    Vector.size(~a)',
+                '    let a = ~Vector.slice(~b, 1, 4)\n    b := Vector.array(20, U8.fromInteger(0))\n    Vector.size(~a)',
             ),
         ).toBe('use-while-borrowed');
         // Two views of one owner cannot be live together, even ones that do not overlap.
         expect(
             over(
-                '    let a = ~Vector.slice(1, 4, ~b)\n    let c = ~Vector.slice(5, 6, ~b)\n    Vector.size(~a) + Vector.size(~c)',
+                '    let a = ~Vector.slice(~b, 1, 4)\n    let c = ~Vector.slice(~b, 5, 6)\n    Vector.size(~a) + Vector.size(~c)',
             ),
         ).toBe('use-while-borrowed');
         expect(
@@ -258,7 +258,7 @@ describe('view borrowing', () => {
                 dual(`fn f(mut ~s, mut ~b) { b := Vector.array(20, U8.fromInteger(0)) }
 {
     let mut b = Vector.array(8, U8.fromInteger(1))
-    f(~Vector.slice(1, 4, ~b), ~b)
+    f(~Vector.slice(~b, 1, 4), ~b)
 }`),
             ),
         ).toBe('alias-conflict');
@@ -268,7 +268,7 @@ describe('view borrowing', () => {
             dual(`${callee}
 {
     let mut b = Vector.array(4, U8.fromInteger(1))
-    f(~Vector.slice(1, 3, ~b))
+    f(~Vector.slice(~b, 1, 3))
 }`);
         expect(code(caller('fn f(mut ~s) { let moved = s\n    moved }'))).toBe('unrestored-lens');
         expect(code(caller('fn f(mut ~s) { let g = fn () { Vector.size(~s) }\n    g() }'))).toBe(
@@ -276,7 +276,7 @@ describe('view borrowing', () => {
         );
     });
     it('does not borrow a plain value', () => {
-        expect(code(dual('fn f(v) { Vector.size(~Vector.slice(0, 1, ~v)) }\n1'))).toBe(
+        expect(code(dual('fn f(v) { Vector.size(~Vector.slice(~v, 0, 1)) }\n1'))).toBe(
             'plain-lens',
         );
     });

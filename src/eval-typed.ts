@@ -19,6 +19,7 @@ import { displayChar, displayFloat, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 import {
+    pathNames,
     armPatterns,
     decodeLiteral,
     nestedBlocks,
@@ -86,6 +87,7 @@ import {
     stringSplit,
     stringStripPrefix,
 } from './runtime-values.ts';
+import { decodeUtf8, encodeUtf8 } from './scalars.ts';
 import { nativeDefinition, isNative } from './definition-names.ts';
 import { OpenTable } from './open-table.ts';
 import { hashStructural, type StructuralHashValue } from './structural-hash.ts';
@@ -120,6 +122,8 @@ type NativeValue = {
 type VectorValue = { kind: 'vector'; items: Data[]; view?: symbol };
 type MapValue = { kind: 'map'; table: OpenTable<Data, Data> };
 type SetValue = { kind: 'set'; table: OpenTable<Data, Data> };
+/** Text and its length in UTF-8 bytes. An append makes a new one, so nothing else sees it. */
+type BuilderValue = { readonly kind: 'builder'; readonly text: string; readonly bytes: number };
 export type ReferenceValue =
     | number
     /** An `Int` too large for a number to hold exactly; any other is reported as a number. */
@@ -148,6 +152,7 @@ export type Data =
     | VectorValue
     | MapValue
     | SetValue
+    | BuilderValue
     | typeof EMPTY;
 type Lens = {
     kind: 'lens';
@@ -337,6 +342,8 @@ export type ReferenceOptions = {
     foreign?: ReadonlyMap<string, ForeignOperation>;
 };
 
+const emptyBuilder: BuilderValue = { kind: 'builder', text: '', bytes: 0 };
+
 const nothing = function* (): Run<void> {};
 
 /** Erased runtime values still carry array shape and constructor identity metadata. */
@@ -385,6 +392,7 @@ const describe = (v: Data): string => {
                 '])'
             );
         if (v.kind === 'set') return 'Set([' + all([...v.table].map(({ key }) => key)) + '])';
+        if (v.kind === 'builder') return `StringBuilder(${displayValue(v.text, true)})`;
         if (v.kind === 'variant')
             return v.items.length
                 ? `${reportingName(v.name)}(${all(v.items)})`
@@ -473,7 +481,14 @@ function* runTypedProgram(
     options: Omit<ReferenceOptions, 'stdin' | 'key'>,
 ): Execution {
     let rng = 0;
-    program = freezeTree(structuredClone(program));
+    // The evaluator writes nothing to the program, so a copy only guards against its holder
+    // changing it during or between runs. None is needed for one that is already frozen
+    // (`freezeTree` is deep), or for a constant run, which ends before it returns to the holder.
+    // A linked run is copied: `unitFingerprints` is keyed by unit, and units are shared between
+    // the programs of a session.
+    if (verifyIR) program = freezeTree(structuredClone(program));
+    else if (options.link || (!options.constants && !Object.isFrozen(program)))
+        program = structuredClone(program);
     // Validate the entire compilation unit before executing any effects.
     if (verifyIR) verifyTypedProgram(program);
     const descriptors = reportingDescriptors(program.nominalTypes);
@@ -731,7 +746,7 @@ function* runTypedProgram(
             base,
         );
         whole.forwards = base;
-        return whole.project(r.path);
+        return whole.project(pathNames(r.path));
     };
     const move = (v: Lens): Data => {
         const old = owned(v.peek());
@@ -1128,7 +1143,7 @@ function* runTypedProgram(
             if (v.kind === 'vector') return { kind: 'vector', items: v.items.map(copy) };
             if (v.kind === 'map' || v.kind === 'set')
                 return { kind: v.kind, table: v.table.copy(copy, copy) };
-            if (v.kind === 'char' || v.kind === 'word') return v;
+            if (v.kind === 'char' || v.kind === 'word' || v.kind === 'builder') return v;
             // An import holds nothing.
             if (v.kind === 'native') return v;
             // A closure is consumed by its call, so each copy owns its own captures. A reusable
@@ -1172,6 +1187,18 @@ function* runTypedProgram(
         if (value && typeof value === 'object' && !Array.isArray(value) && value.kind === kind)
             return value.table;
         return error('Expected a ' + kind);
+    };
+    const builder = (v: Data): BuilderValue =>
+        v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'builder'
+            ? v
+            : error('Expected a string builder');
+    /** Put a builder with this text where the focused one was, which is returned. */
+    const updateBuilder = (argument: Argument, next: (old: BuilderValue) => BuilderValue) => {
+        const focus = lens(argument);
+        if (focus.readOnly) return error('A read-only lens was written');
+        const old = builder(owned(focus.peek()));
+        focus.replace(next(old));
+        return old;
     };
     /** The natives that may have to wait for another task or for the host. */
     const ioFailure = (operation: string, resource: string, failure: unknown): Raised => ({
@@ -1387,23 +1414,27 @@ function* runTypedProgram(
             return raised('ResourceLimit', [arrayResourceMessage]);
         }
         if (callee.name === '[]' || callee.name === 'swapElements') {
-            const parent = lens(args[callee.name === '[]' ? 1 : 2]!);
+            const lensAt = callee.name === '[]' ? 1 : 0;
+            const parent = lens(args[lensAt]!);
             const length = BigInt(vector(parent.peek()).items.length);
-            for (const index of (callee.name === '[]' ? [first] : [first, second]) as Data[])
+            const indexes = (callee.name === '[]' ? [first] : [args[1], args[2]]) as Data[];
+            for (const index of indexes)
                 if ((index as bigint) < 0n || (index as bigint) >= length)
                     return raised('IndexOutOfBounds', [
                         named([index, length], ['index', 'length']),
                     ]);
         }
         if (callee.name === 'slice') {
-            const length = BigInt(vector(lens(args[2]!).peek()).items.length);
+            const length = BigInt(vector(lens(args[0]!).peek()).items.length);
+            const start = data(args[1]),
+                end = data(args[2]);
             if (
-                (first as bigint) < 0n ||
-                (second as bigint) < (first as bigint) ||
-                (second as bigint) > length
+                (start as bigint) < 0n ||
+                (end as bigint) < (start as bigint) ||
+                (end as bigint) > length
             )
                 return raised('InvalidSlice', [
-                    named([second, length, first], ['end', 'length', 'start']),
+                    named([end, length, start], ['end', 'length', 'start']),
                 ]);
         }
         if (callee.name === 'assert')
@@ -1641,6 +1672,32 @@ function* runTypedProgram(
                 // The vector is this place's alone, as `[:reverse:]` made it.
                 return items.pop()!;
             }
+            case 'vectorPush': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                items.push(owned(data(args[1])));
+                return null;
+            }
+            case 'vectorTakeLast': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                if (!items.length) return error('No element to take');
+                return owned(items.pop()!);
+            }
+            case 'vectorMove': {
+                const parent = lens(args[0]);
+                if (parent.readOnly) return error('A read-only lens was written');
+                const { items } = vector(owned(parent.peek()));
+                const from = Number(int(1)),
+                    to = Number(int(2));
+                if (from < 0 || to < 0 || from >= items.length || to >= items.length)
+                    return error('Vector index out of bounds');
+                const [moved] = items.splice(from, 1);
+                items.splice(to, 0, moved!);
+                return null;
+            }
             case '[]': {
                 const at = Number(int(0)),
                     parent = lens(args[1]);
@@ -1663,9 +1720,9 @@ function* runTypedProgram(
                 );
             }
             case 'swapElements': {
-                const i = Number(int(0)),
-                    j = Number(int(1)),
-                    parent = lens(args[2]);
+                const parent = lens(args[0]),
+                    i = Number(int(1)),
+                    j = Number(int(2));
                 const whole = vector(parent.peek()),
                     items = [...whole.items];
                 if (i < 0 || j < 0 || i >= items.length || j >= items.length)
@@ -1675,9 +1732,9 @@ function* runTypedProgram(
                 return null;
             }
             case 'slice': {
-                const start = Number(int(0)),
-                    end = Number(int(1)),
-                    parent = lens(args[2]);
+                const parent = lens(args[0]),
+                    start = Number(int(1)),
+                    end = Number(int(2));
                 const whole = vector(parent.peek());
                 if (start < 0 || end < start || end > whole.items.length)
                     return error('Slice bounds out of range');
@@ -1763,6 +1820,45 @@ function* runTypedProgram(
                 const rest = stringStripPrefix(text, prefix);
                 return rest === undefined ? construct('None', []) : construct('Some', [rest]);
             }
+            case 'stringToUtf8': {
+                const text = data(args[0]);
+                if (typeof text !== 'string') return error('stringToUtf8 requires a string');
+                return {
+                    kind: 'vector',
+                    items: encodeUtf8(text).map((b): WordValue => ({
+                        kind: 'word',
+                        type: 'U8',
+                        value: BigInt(b),
+                    })),
+                };
+            }
+            case 'stringFromUtf8': {
+                const decoded = decodeUtf8(
+                    vector(lens(args[0]).peek()).items.map((item) => (item as WordValue).value),
+                );
+                return 'text' in decoded
+                    ? construct('Ok', [decoded.text])
+                    : construct('Err', [named([BigInt(decoded.offset)], ['offset'])]);
+            }
+            case 'stringBuilderNew':
+                return emptyBuilder;
+            case 'stringBuilderAppend': {
+                const added = interpolated(owned(data(args[1]!)));
+                const length = stringByteCount(added);
+                updateBuilder(args[0]!, ({ text, bytes }) => {
+                    if (bytes + length > maxCollectionBytes)
+                        throw new BackendDiagnostic(
+                            'resource-limit',
+                            'string builder exceeds the supported collection size',
+                        );
+                    return { kind: 'builder', text: text + added, bytes: bytes + length };
+                });
+                return null;
+            }
+            case 'stringBuilderTake':
+                return updateBuilder(args[0]!, () => emptyBuilder).text;
+            case 'stringBuilderByteCount':
+                return BigInt(builder(owned(lens(args[0]!).peek())).bytes);
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':
                 return 0n;

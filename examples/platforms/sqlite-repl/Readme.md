@@ -7,10 +7,10 @@ Platforms phase 6, stage 4 ([plan](../../../docs/done/platforms-plan-phase6.md),
 request with the connection lent as a borrowed handle, and closes it itself. The program can use
 the connection for the duration of one call and can neither keep, duplicate, release nor open one.
 
-| Directory | Contents |
-| --- | --- |
+| Directory   | Contents                                                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `platform/` | The request contract, `Log`, `Driver`, the embedding hosts, and the public database modules selected from [`sqlite-core`](../sqlite-core/Readme.md) |
-| `apps/` | `repl.lm`, a small SQL request handler, and `trap.lm`, the same plus a deliberate trap |
+| `apps/`     | `repl.lm`, a small SQL request handler, and `trap.lm`, the same plus a deliberate trap                                                              |
 
 Tests: `test/platforms/phase6-sqlite-repl.test.ts` (CI job `platform-extensibility`). As in `sqlite`,
 hosts are trusted foreign code: handle checks catch mistakes and are not a sandbox.
@@ -55,10 +55,10 @@ commits, and a checked `Db.Error` rolls the whole request back and comes back as
 wrapper therefore never throws (ts-node rejects a thrown error in an exported wrapper, so one
 portable contract returns data):
 
-| `code` | meaning | `body` |
-| --- | --- | --- |
-| 0 | ok | the string `handle` returned |
-| 1 .. 6 | the `Db.Failure` case: `Syntax`, `Constraint`, `Busy`, `Misuse`, `Io`, `Range` | the engine's message |
+| `code` | meaning                                                                        | `body`                       |
+| ------ | ------------------------------------------------------------------------------ | ---------------------------- |
+| 0      | ok                                                                             | the string `handle` returned |
+| 1 .. 6 | the `Db.Failure` case: `Syntax`, `Constraint`, `Busy`, `Misuse`, `Io`, `Range` | the engine's message         |
 
 ## The embedding host and its protocol
 
@@ -75,16 +75,16 @@ leak reports. The ts-node driver imports the lifecycle helpers through
 The C driver calls its local SQLite implementation and binds the full database API under the
 `sql_` symbols.
 
-| Input line | Reply line(s) |
-| --- | --- |
-| a request | `ok <body>`, or `error <Case> <message>` for a checked error, or `fatal` |
-| `!close` | `closed <n>` (statements live when it closes: always 0, see below), or `refused stale database handle` / `refused connection in use` |
-| `!open` | `opened` (a new handle for the same file) |
-| `!stale <request>` | the request entered with the most recently closed handle and **without** the host's own check, as a buggy host would |
-| `!wrongkind <request>` | the request entered with a statement-kind forgery of the database handle |
-| `!hook none\|same\|other` | `hook <mode>`; while a request calls `Log.line`, the host starts a nested entry (see below) |
-| `!live` | `live db=<n> stmt=<m>` |
-| `!quit` | ends the session (so does end of input) |
+| Input line                | Reply line(s)                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| a request                 | `ok <body>`, or `error <Case> <message>` for a checked error, or `fatal`                                                             |
+| `!close`                  | `closed <n>` (statements live when it closes: always 0, see below), or `refused stale database handle` / `refused connection in use` |
+| `!open`                   | `opened` (a new handle for the same file)                                                                                            |
+| `!stale <request>`        | the request entered with the most recently closed handle and **without** the host's own check, as a buggy host would                 |
+| `!wrongkind <request>`    | the request entered with a statement-kind forgery of the database handle                                                             |
+| `!hook none\|same\|other` | `hook <mode>`; while a request calls `Log.line`, the host starts a nested entry (see below)                                          |
+| `!live`                   | `live db=<n> stmt=<m>`                                                                                                               |
+| `!quit`                   | ends the session (so does end of input)                                                                                              |
 
 The program's own reserved requests (in `repl.lm`) begin with `!`: `!ping`, `!changes`, `!log`.
 Any other text is SQL: if its first statement returns columns the reply is the rows (`|` between
@@ -111,14 +111,14 @@ closes what it opened.
   checks before lending (`refused stale database handle`); `!stale` and `!wrongkind` bypass that
   check to show the program-side detection.
 - **Overlapping entries are rejected with documented errors.**
-  - The instance refuses an entry while one runs (the tests start a nested entry from `Log.line`; the
-    C check is atomic, so a second thread would get the same answer, which is not tested here):
-    C returns `LM_STATUS_LIFECYCLE_ERROR`, ts-node throws `LifecycleError`; the message is `entry is
-    not available` on both (`nested lifecycle entry is not available` in the repl's output, with
-    `!hook other`, which lends a second database so the instance check is reached).
-  - The host refuses to lend a connection an entry already holds: `connection in use`
-    (`nested refused connection in use` with `!hook same`). The outer request then completes
-    normally and the next one runs. The lend flag is per connection, not per instance.
+    - The instance refuses an entry while one runs (the tests start a nested entry from `Log.line`; the
+      C check is atomic, so a second thread would get the same answer, which is not tested here):
+      C returns `LM_STATUS_LIFECYCLE_ERROR`, ts-node throws `LifecycleError`; the message is `entry is
+      not available` on both (`nested lifecycle entry is not available` in the repl's output, with
+      `!hook other`, which lends a second database so the instance check is reached).
+    - The host refuses to lend a connection an entry already holds: `connection in use`
+      (`nested refused connection in use` with `!hook same`). The outer request then completes
+      normally and the next one runs. The lend flag is per connection, not per instance.
 - **An unexpected failure is the host's to clean up.** A trap (here a deferred type error in
   `trap.lm`) or a host failure runs no Laminar cleanup. The host prints `fatal`, destroys the poisoned
   C instance and creates a new one, finalizes the statements the entry left live and rolls back the

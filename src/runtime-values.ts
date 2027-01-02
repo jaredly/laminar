@@ -77,6 +77,7 @@ type Compound =
     | { kind: 'variant'; name: string; items: unknown[] }
     | { kind: 'vector'; items: unknown[] }
     | { kind: 'map' | 'set'; table: OpenTable<unknown, unknown> }
+    | { kind: 'builder'; text: string; bytes: number }
     | { kind: 'function' | 'native' };
 
 /** Structural equality; numbers compare as IEEE doubles, so NaN is unequal to itself. */
@@ -133,6 +134,8 @@ export function report(value: unknown): unknown {
         if (v.kind === 'map')
             return Array.from(v.table, ({ key, value }) => [report(key), report(value)]);
         if (v.kind === 'set') return Array.from(v.table, ({ key }) => report(key));
+        // Reported as its text, as compiled programs print one.
+        if (v.kind === 'builder') return v.text;
         if (v.kind === 'variant')
             return { ...v, name: reportingName(v.name), items: v.items.map(report) };
         // Reported as compiled programs print one: a string.

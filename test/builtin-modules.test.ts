@@ -1,11 +1,14 @@
 import { expect, it } from 'bun:test';
 import {
     builtinMemberBindings,
+    builtinSourceBindings,
     builtinSourceInventory,
+    libraryBindings,
     validateBuiltinSourceInventory,
     type BuiltinSourceEntry,
 } from '../src/frontend/builtin-modules.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
+import { unitIdentity } from '../src/frontend/identity.ts';
 import {
     checkConventions,
     checkReads,
@@ -45,12 +48,19 @@ it('classifies every native exactly once and fixes the agreed member API', () =>
         'Vector.size': 'size',
         'Vector.swapElements': 'swapElements',
         'Vector.slice': 'slice',
+        'Vector.push': 'vectorPush',
         'String.charList': 'charList',
         'String.charCount': 'stringCharCount',
         'String.byteCount': 'stringByteCount',
         'String.split': 'stringSplit',
         'String.join': 'stringJoin',
         'String.stripPrefix': 'stringStripPrefix',
+        'String.toUtf8': 'stringToUtf8',
+        'String.fromUtf8': 'stringFromUtf8',
+        'StringBuilder.empty': 'stringBuilderNew',
+        'StringBuilder.append': 'stringBuilderAppend',
+        'StringBuilder.take': 'stringBuilderTake',
+        'StringBuilder.byteCount': 'stringBuilderByteCount',
         'Char.code': 'charCode',
         'Char.fromCode': 'charFromCode',
         'Float.fromInt': 'toFloat',
@@ -77,6 +87,17 @@ it('requires a visibility decision when a native is added', () => {
     expect(() =>
         validateBuiltinSourceInventory(builtinSourceInventory, [...runtimeImports, future]),
     ).toThrow('Unclassified builtin native: futureNative');
+});
+
+it('keeps the growable vector helpers for the bundled vector library', () => {
+    const library = libraryBindings(unitIdentity('laminar:vector'));
+    expect(library.has('vectorMove')).toBe(true);
+    expect(library.has('vectorTakeLast')).toBe(true);
+    expect(library.has('vectorPush')).toBe(false);
+    const source = builtinSourceBindings();
+    expect(source.has('vectorMove')).toBe(false);
+    expect(source.has('vectorTakeLast')).toBe(false);
+    expect(source.get('Vector.push')?.definition).toBe('native/vectorPush');
 });
 
 const member = (native: string, owner: string, name: string): BuiltinSourceEntry => ({

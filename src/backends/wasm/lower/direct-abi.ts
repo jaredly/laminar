@@ -4,10 +4,12 @@ import {
     type ConcreteCode,
     type ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 import { armPatterns, positions, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import { children, layout, scalarKind, scalarType, type WasmLowering } from './module.ts';
 import { resolveNative } from './natives.ts';
 import { endpoint } from './patterns.ts';
+import { changesType } from '../word-records.ts';
 import type { ValueType } from '../syntax.ts';
 
 /**
@@ -451,7 +453,7 @@ function scanCode(
                             name === 'fst'
                         )
                             return;
-                        if (name === 'swapElements' && index === 2) {
+                        if (name === 'swapElements' && index === 0) {
                             nestedWrites.add(prov.root);
                             return;
                         }
@@ -519,11 +521,17 @@ function scanCode(
 }
 
 /** Classifies the one private direct ABI of every concrete code in the program. */
-export function classifyDirectCodes(low: WasmLowering): Map<string, DirectCodePlan> {
+export function classifyDirectCodes(
+    low: WasmLowering,
+    /** Lens parameters to keep boxed, as `codeId/index`. */
+    boxed: ReadonlySet<string> = new Set(),
+): Map<string, DirectCodePlan> {
     const forms = new Map<string, DirectParamForm[]>();
     const initial = (c: ConcreteCode): DirectParamForm[] =>
-        c.parameters.map((p) => {
+        c.parameters.map((p, n) => {
             if (p.lensPlace) {
+                if (boxed.has(`${c.id}/${n}`) || changesType((id) => layout(low, id), p.layout))
+                    return { kind: 'boxed', layout: p.layout, lens: true };
                 const valueLayout = endpoint(low, p.layout);
                 const scalar = scalarKind(low, valueLayout);
                 if (scalar)
@@ -580,6 +588,8 @@ export function classifyDirectCodes(low: WasmLowering): Map<string, DirectCodePl
                 const root = rootKey('param', String(n));
                 const unsup = mergedUnsupported.has(root);
                 if (p.lensPlace) {
+                    if (boxed.has(`${c.id}/${n}`) || changesType((id) => layout(low, id), p.layout))
+                        return { kind: 'boxed', layout: p.layout, lens: true };
                     const valueLayout = endpoint(low, p.layout);
                     const scalar = scalarKind(low, valueLayout);
                     if (scalar) {
@@ -622,12 +632,14 @@ export function classifyDirectCodes(low: WasmLowering): Map<string, DirectCodePl
                         valueLayout: p.layout,
                         lens: false,
                         mutable: mergedNested.has(root) || mergedRoot.has(root),
-                        bindDirect: !unsup,
+                        // A function that returns a lens drops what it was given after the
+                        // restore, in another function, which takes no direct token.
+                        bindDirect: !unsup && layout(low, c.body.layout).origin.kind !== 'lens',
                     };
                 return { kind: 'boxed', layout: p.layout, lens: false };
             });
             const previous = forms.get(c.id)!;
-            if (JSON.stringify(previous) !== JSON.stringify(derived)) {
+            if (!structuralEqual(previous, derived)) {
                 forms.set(c.id, derived);
                 changed = true;
             }

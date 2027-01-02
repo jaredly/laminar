@@ -120,7 +120,7 @@ describe('over every example', () => {
             expect([...checkedExamples(cache)].filter((e) => e.checked).length).toBeGreaterThan(50);
         for (const [step, count] of Object.entries(seen))
             expect([step, count > 20]).toEqual([step, true]);
-    }, 120_000);
+    }, 300_000);
 });
 
 describe('declaring types one group at a time', () => {

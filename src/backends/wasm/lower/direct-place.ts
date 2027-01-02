@@ -1,6 +1,6 @@
-import { fieldAddress, loadField, storeField, type InlineField } from '../layout.ts';
+import { cellContext, fieldAddress, loadField, storeField, type InlineField } from '../layout.ts';
 import { add, drop, load, op, store } from '../runtime.ts';
-import { call, get, i32, iff, set, type Instruction as I } from '../syntax.ts';
+import { call, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import {
     children,
     layout,
@@ -34,6 +34,7 @@ import {
     planFieldPath,
     planRecordLayout,
     storeStorageField,
+    planForElement,
     type StorageField,
     type StoragePlan,
 } from './storage.ts';
@@ -667,7 +668,27 @@ export function genericDirectTokenLens(f: FunctionState, place: DirectPlace): I 
     if (place.path.length) return undefined;
     const base = place.base;
     if (base.kind === 'word-slot') return f.b.save(f.b.lens(0, base.address));
+    if (base.kind === 'scalar-storage') {
+        // A word slot holds a reference to a box, which is access code 0.
+        const typed = i32(cellContext(base.field));
+        const context = base.dynamic
+            ? ins('i32.mul', [typed, ins('i32.eqz', [base.dynamic])])
+            : typed;
+        return f.b.save(f.b.lens(0, base.address, 0, 0, context));
+    }
     return undefined;
+}
+
+/**
+ * What a callee takes for a record that has an inline element plan: the address of its fields,
+ * because it may be an element of a vector. For a value elsewhere that is the record pointer, and a
+ * nominal record keeps it inside its box.
+ */
+export function recordBodyPointer(f: FunctionState, layoutId: string, pointer: I): I {
+    const { low, b } = f;
+    const plan = planForElement(low, layoutId);
+    if (plan?.kind !== 'record' || plan.body === undefined) return b.save(pointer);
+    return b.save(loadField(physicalField(low, layoutId, 1), pointer));
 }
 
 /** Reads a pointer to the boxed value a direct place names, for a direct call argument. */
@@ -680,15 +701,19 @@ export function directPointerPlace(
     if (!sameLayout(low, place.layout, expectedLayout)) return undefined;
     if (!place.path.length) {
         const base = place.base;
-        if (base.kind === 'boxed' || base.kind === 'vector') return b.save(base.pointer);
-        if (base.kind === 'word-slot') return b.save(load(base.address));
-        if (base.kind === 'lens') return b.save(call('lens_get', base.lens.pointer));
+        if (base.kind === 'boxed' || base.kind === 'vector')
+            return recordBodyPointer(f, expectedLayout, base.pointer);
+        if (base.kind === 'word-slot')
+            return recordBodyPointer(f, expectedLayout, load(base.address));
+        if (base.kind === 'lens')
+            return recordBodyPointer(f, expectedLayout, call('lens_get', base.lens.pointer));
         if (base.kind === 'inline-element' && base.plan.kind === 'record')
             return b.save(base.address);
         return undefined;
     }
     const resolved = resolveDirectPlace(f, place);
-    if (resolved.kind === 'word-slot') return b.save(load(resolved.address));
+    if (resolved.kind === 'word-slot')
+        return recordBodyPointer(f, expectedLayout, load(resolved.address));
     if (resolved.kind === 'inline-element' && resolved.plan.kind === 'record')
         return b.save(resolved.address);
     return undefined;
@@ -702,14 +727,19 @@ export function directStorageAddressPlace(
 ): I | undefined {
     const { low, b } = f;
     if (!sameLayout(low, place.layout, expectedLayout)) return undefined;
+    // With an element plan the callee writes the fields, not the word that refers to them.
+    const slot = (address: I): I =>
+        planForElement(low, expectedLayout)?.kind === 'record'
+            ? recordBodyPointer(f, expectedLayout, load(address))
+            : b.save(address);
     if (!place.path.length) {
-        if (place.base.kind === 'word-slot') return b.save(place.base.address);
+        if (place.base.kind === 'word-slot') return slot(place.base.address);
         if (place.base.kind === 'inline-element' && place.base.plan.kind === 'record')
             return b.save(place.base.address);
         return undefined;
     }
     const resolved = resolveDirectPlace(f, place);
-    if (resolved.kind === 'word-slot') return b.save(resolved.address);
+    if (resolved.kind === 'word-slot') return slot(resolved.address);
     if (resolved.kind === 'inline-element' && resolved.plan.kind === 'record')
         return b.save(resolved.address);
     return undefined;

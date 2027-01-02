@@ -219,6 +219,14 @@ function addBundledMembers(program: ProgramState): void {
     }
     if (!used.size) return;
     const included = bundled.libraries.filter((library) => used.has(library));
+    // A cache lowers and optimizes only the definitions it has a key for, and without one a
+    // program that uses many of these has no key for its emitted artifact either.
+    const memo = program.split.groupMemo;
+    if (memo)
+        for (const library of included)
+            library.elaborations.forEach((definition, at) =>
+                memo.identify(definition, `bundled:${memo.version}:${library.moduleId}:${at}`),
+            );
     for (const library of included) program.graph.sources.add(library.source);
     program.elaborations.unshift(...included.flatMap((library) => library.elaborations));
     for (const library of included) mergeImports(program.imports, library.imports, 'IR');
@@ -368,10 +376,11 @@ function analyzeFile(
     names: UnitNames,
     itemChecking: ItemChecking | undefined,
 ): UnitAnalysis {
-    const { check, authority, groupMemo } = program.split;
+    const { check, authority, groupMemo, parse } = program.split;
     const { values, types, outer, poisoned, importedValues, schemaImports } = imports;
     return analyzeUnit(unit.source, {
         sources: program.graph.sources,
+        parse,
         ...check,
         ...authority,
         ...(program.editor && { editor: true, typeErrors: 'strict' as const }),

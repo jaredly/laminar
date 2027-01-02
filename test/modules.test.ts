@@ -3,7 +3,16 @@ import { checkSource, CompileError } from './backend/checked-source.ts';
 import { parseSource } from '../src/frontend.ts';
 import { loadModuleGraph, MemoryModuleHost, type SourceOptions } from '../src/modules.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import {
+    mkdtempSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    writeFileSync,
+    symlinkSync,
+    rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -314,6 +323,65 @@ it('detects filesystem symlink cycles by canonical identity', () => {
                 ),
             'import-cycle',
         );
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+it('sees files created between compilations through the same host, and keeps letter case', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'laminar-modules-'));
+    try {
+        mkdirSync(join(dir, 'lib'));
+        writeFileSync(join(dir, 'lib', 'Stack.lm'), module('Stack'));
+        const host = createFilesystemModuleHost();
+        const main = (text: string) => ({
+            id: join(dir, 'main.lm'),
+            path: join(dir, 'main.lm'),
+            text,
+        });
+        expect(
+            loadModuleGraph(main('import lib/Stack'), { host, sourceRoot: dir }).order,
+        ).toHaveLength(2);
+        writeFileSync(join(dir, 'lib', 'Queue.lm'), module('Queue'));
+        expect(
+            loadModuleGraph(main('import lib/Queue'), { host, sourceRoot: dir }).order,
+        ).toHaveLength(2);
+        code(
+            () => loadModuleGraph(main('import lib/STACK'), { host, sourceRoot: dir }),
+            'import-case',
+        );
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+it('lists each directory once per compilation, and a later compilation lists it again', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'laminar-modules-'));
+    try {
+        mkdirSync(join(dir, 'lib'));
+        writeFileSync(join(dir, 'lib', 'Stack.lm'), module('Stack'));
+        writeFileSync(join(dir, 'lib', 'Queue.lm'), module('Queue'));
+        const listed: string[] = [];
+        const host = createFilesystemModuleHost({
+            readdir(path) {
+                listed.push(path);
+                return readdirSync(path);
+            },
+            realpath: realpathSync,
+            readFile: (path) => readFileSync(path, 'utf8'),
+        });
+        const source = {
+            id: join(dir, 'main.lm'),
+            path: join(dir, 'main.lm'),
+            text: 'import lib/Stack\nimport lib/Queue\nimport lib/Stack',
+        };
+        const libDirectory = join(dir, 'lib');
+        loadModuleGraph(source, { host, sourceRoot: dir });
+        expect(listed.filter((path) => path === libDirectory)).toHaveLength(1);
+        expect(listed.filter((path) => path === dir)).toHaveLength(1);
+        listed.length = 0;
+        loadModuleGraph(source, { host, sourceRoot: dir });
+        expect(listed.filter((path) => path === libDirectory)).toHaveLength(1);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

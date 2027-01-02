@@ -377,6 +377,25 @@ it('includes hash table key and value storage in the concrete layout identity', 
     expect(layouts.data({ ...map, args: [text, set] })).not.toBe(mapId);
     expect(layouts.data({ ...map, args: [int, int] })).not.toBe(mapId);
 });
+it('lays out a string builder as a kind of its own, which holds no other layout', () => {
+    const p = compile('{let mut b = StringBuilder.empty()\n StringBuilder.append(~b, 1)\n b}');
+    const layout = p.layouts.find((l) => l.kind === 'string_builder')!;
+    expect(layout).toMatchObject({
+        origin: { kind: 'data', type: { tag: 'con', name: 'StringBuilder', args: [] } },
+        fields: [],
+    });
+    verifyConcreteProgram(p);
+    for (const change of [
+        { kind: 'vector' as const },
+        { fields: [{ name: 'bytes', kind: 'pointer' as const }] },
+    ])
+        expect(() =>
+            verifyConcreteProgram({
+                ...p,
+                layouts: p.layouts.map((l) => (l === layout ? { ...l, ...change } : l)),
+            }),
+        ).toThrow(/storage/);
+});
 it('canonicalizes concrete callable keys independently of property order', () => {
     const p = compile('fn apply(mut f, mut x) f(x)\nfn id(mut x) x\napply(id, 1)');
     const reorder = (v: any): any =>

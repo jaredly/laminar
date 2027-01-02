@@ -30,7 +30,13 @@ import { compileTs } from '@/src/compiler.ts';
 import { lowerTs } from '@/src/backends/ts/lower.ts';
 import { runtimeSource } from '@/src/backends/ts/build.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
-import { nestedBlocks, type Instruction, type IRBlock } from '@/src/typed-ir/typed-ir.ts';
+import {
+    nestedBlocks,
+    pathNames,
+    type Instruction,
+    type IRBlock,
+    type IRStep,
+} from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
 import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
@@ -107,11 +113,11 @@ const describeType = (t: SemanticType | SemanticFlow | undefined): string => {
 };
 
 type CleanupStep =
-    | { kind: 'drop-place' | 'end'; slot: { place: string; path: readonly (string | number)[] } }
+    | { kind: 'drop-place' | 'end'; slot: { place: string; path: readonly IRStep[] } }
     | { kind: 'release'; loan: string }
     | {
           kind: 'restored';
-          slot: { place: string; path: readonly (string | number)[] };
+          slot: { place: string; path: readonly IRStep[] };
           type: SemanticType;
       }
     | { kind: 'discard'; value: string };
@@ -123,7 +129,7 @@ const describeCleanup = (step: CleanupStep) =>
           : {
                 kind: step.kind,
                 place: short(step.slot.place),
-                path: step.slot.path,
+                path: pathNames(step.slot.path),
                 ...('type' in step ? { type: describeType(step.type) } : {}),
             };
 
@@ -198,18 +204,18 @@ function diagnose(optimized: OptimizedProgram, name: string) {
                 });
             }
             if ('slot' in instruction && instruction.slot) {
-                if (instruction.slot.path.length) fieldPaths.push([...instruction.slot.path]);
+                if (instruction.slot.path.length) fieldPaths.push(pathNames(instruction.slot.path));
                 if (instruction.slot.permit)
                     loans.push({
                         operation: instruction.op,
-                        path: instruction.slot.path,
+                        path: pathNames(instruction.slot.path),
                         permit: short(instruction.slot.permit),
                     });
             }
             if (instruction.op === 'copy-read' || instruction.op === 'scalar-read')
                 reads.push({
                     operation: instruction.op,
-                    path: instruction.slot.path,
+                    path: pathNames(instruction.slot.path),
                     effects: facts.get(instruction)?.effects ?? null,
                     provenance: facts.get(instruction)?.provenance,
                 });

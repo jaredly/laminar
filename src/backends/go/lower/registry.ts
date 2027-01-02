@@ -9,6 +9,7 @@ export type UnionHelperKind =
     | 'string_split'
     | 'string_join'
     | 'string_strip_prefix'
+    | 'string_from_utf8'
     | 'rewrap'
     | 'hostPrint'
     | 'hostWrite'

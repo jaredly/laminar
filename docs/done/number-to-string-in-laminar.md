@@ -52,7 +52,7 @@ host import `format_number`, and `src/backend/number-format.ts` are deleted.
    lowers none of it. Backends call the recorded ID instead of naming a runtime helper.
 5. **Digits are built with integer arithmetic and interpolation.** The mantissa is a `U64`. The
    point is placed with `/` and `%` by a power of ten, and zeros come from literal strings. This
-   needs neither string slicing nor [string builders](../plans/string-builder-and-bytes.md). The formatter
+   needs neither string slicing nor [string builders](string-builder-and-bytes.md). The formatter
    must never interpolate a Float.
 6. **Tables are `match` functions on an `Int`,** not constant vectors, so reading an entry neither
    copies nor allocates.
@@ -155,6 +155,8 @@ The `Float.toBits` and `Float.fromBits` natives were cherry-picked from the numb
   later cost is inferring representations for the library's functions, lowering them and emitting
   them, which still happens for every program. Every command line build of such a program pays the
   first. Keeping the prepared library, or its lowered code, on disk would avoid most of it.
+  (Later, the library joined the checked snapshot of the bundled libraries, so it is no longer checked in
+  each process. The rest is in [a task](../tasks/module-level-backend-caching.md).)
 - Tests: a program that shows a Float only through a generic function has the ID; programs that
   show only Ints, Bools and Strings, or only compute with Floats, contain none of the library.
   Check cached and uncached builds agree, and update the IR snapshots that change.

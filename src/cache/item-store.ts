@@ -12,8 +12,14 @@
 // The directory is bounded by bytes. Once the store is over `maxBytes` the least recently used
 // entries go (by modification time, which a read refreshes), down to 90% of the bound so that
 // eviction does not run on every write.
+//
+// Finding the size of a large store takes a stat of every entry, so the store keeps a size
+// index: a file that every write appends its byte count to, whose sum is the size. Appends from
+// several processes do not lose one another. It is an estimate that errs upwards (a rewritten
+// entry counts twice), and going over the bound by it leads to a scan, which corrects it.
 import { createHash, randomUUID } from 'node:crypto';
 import {
+    appendFileSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -33,6 +39,7 @@ export const DEFAULT_ITEM_STORE_MAX_BYTES = 512 * 1024 * 1024;
 
 const ENTRY = '.item';
 const TEMPORARY = '.tmp';
+const SIZE_INDEX = 'size';
 
 /**
  * Where the item store lives: `$LAMINAR_CACHE/items`, or `node_modules/.cache/laminar/items` under
@@ -47,6 +54,19 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
 const isEntry = (name: string) => name.endsWith(ENTRY);
 const isTemporary = (name: string) => name.endsWith(TEMPORARY);
+
+/** The size of the store by its index, or `undefined` when there is no readable one. */
+function indexedBytes(root: string): number | undefined {
+    let text: string;
+    try {
+        text = readFileSync(join(root, SIZE_INDEX), 'utf8');
+    } catch {
+        return undefined;
+    }
+    // Every record ends in a newline: anything else is a write cut short.
+    if (!/^(\d+\n)+$/.test(text)) return undefined;
+    return text.split('\n').reduce((sum, line) => sum + Number(line), 0);
+}
 
 /** The entries of a store directory, with their sizes and times. Missing directories are empty. */
 function listEntries(root: string): { path: string; bytes: number; time: number }[] {
@@ -74,7 +94,7 @@ export class DirectoryItemBacking implements ItemBacking {
     readonly root: string;
     readonly maxBytes: number;
     #directoryMade = false;
-    /** Bytes in the store as this process last knew it; `undefined` until a scan. */
+    /** Bytes in the store as this process last knew it; `undefined` until its first write. */
     #bytes: number | undefined;
 
     constructor(root: string, maxBytes = DEFAULT_ITEM_STORE_MAX_BYTES) {
@@ -130,11 +150,7 @@ export class DirectoryItemBacking implements ItemBacking {
                 rmSync(temporary, { force: true });
                 throw error;
             }
-            if (this.#bytes === undefined) this.#trim();
-            else {
-                this.#bytes += Buffer.byteLength(text);
-                if (this.#bytes > this.maxBytes) this.#trim();
-            }
+            this.#count(Buffer.byteLength(text));
         } catch {
             // The store is an optimization: a full or read-only disk costs a check, not a failure.
         }
@@ -144,7 +160,20 @@ export class DirectoryItemBacking implements ItemBacking {
         return join(this.root, `${digest(key)}${ENTRY}`);
     }
 
-    /** Evicts the least recently used entries until the store is under 90% of its bound. */
+    /** Adds an entry just written to the size of the store, and evicts if that is too much. */
+    #count(written: number): void {
+        const before = this.#bytes ?? indexedBytes(this.root);
+        // With no index, the scan finds the new entry along with the others.
+        if (before === undefined) return this.#trim();
+        this.#bytes = before + written;
+        if (this.#bytes > this.maxBytes) return this.#trim();
+        appendFileSync(join(this.root, SIZE_INDEX), `${written}\n`);
+    }
+
+    /**
+     * Evicts the least recently used entries until the store is under 90% of its bound, and
+     * starts the size index again from what is left.
+     */
     #trim(): void {
         const entries = listEntries(this.root);
         let total = entries.reduce((sum, entry) => sum + entry.bytes, 0);
@@ -162,6 +191,7 @@ export class DirectoryItemBacking implements ItemBacking {
             }
         }
         this.#bytes = total;
+        writeFileSync(join(this.root, SIZE_INDEX), `${total}\n`);
     }
 }
 
@@ -210,7 +240,7 @@ export function clearItemStore(root = itemStoreRoot()): {
         return { location: root, removed, bytes };
     }
     for (const name of names) {
-        if (!isEntry(name) && !isTemporary(name)) continue;
+        if (!isEntry(name) && !isTemporary(name) && name !== SIZE_INDEX) continue;
         const path = join(root, name);
         try {
             const size = statSync(path).size;

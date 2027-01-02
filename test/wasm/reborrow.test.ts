@@ -364,16 +364,16 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
  * The pre-reborrow-flattening record (revision 67ff554) had a quadratic lens_get ratio near 3.8.
  */
 const INCREMENT_COUNTS: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 11 },
-    '128': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 11 },
-    '256': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 11 },
+    '64': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 10 },
+    '128': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 10 },
+    '256': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 10 },
 };
 
 /** The same fixture with optimization disabled, for a mode-independent record. */
 const INCREMENT_COUNTS_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 131, lens_set: 1, lens_finish: 0, allocate: 1757 },
-    '128': { lens_get: 259, lens_set: 1, lens_finish: 0, allocate: 3485 },
-    '256': { lens_get: 515, lens_set: 1, lens_finish: 0, allocate: 6941 },
+    '64': { lens_get: 131, lens_set: 1, lens_finish: 0, allocate: 1756 },
+    '128': { lens_get: 259, lens_set: 1, lens_finish: 0, allocate: 3484 },
+    '256': { lens_get: 515, lens_set: 1, lens_finish: 0, allocate: 6940 },
 };
 
 describe('increment loop work after reborrow flattening', () => {

@@ -9,7 +9,7 @@
 - [Hot reload and the live REPL](hot-reload.md): editing a running program, and `laminar dev` for browser pages.
 - [Language server](language-server.md): setup for Zed and Vim, and the settings. VS Code has [its own page](../editors/vscode/README.md).
 - [State library](state-library.md): undo, redo and history, from `lib/state/`.
-- [Examples](../examples/Readme.md): programs and platforms to start from.
+- [Examples](../examples/README.md): programs and platforms to start from.
 
 ## Choosing a target
 

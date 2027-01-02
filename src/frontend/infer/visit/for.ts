@@ -145,6 +145,7 @@ function lend(
         owners: owners.map((owner) => ({
             place: owner.root.place!,
             path: [...owner.path],
+            ...ctx.ownership.records(owner.root.type, owner.path),
             permit: owner.permit?.id,
         })),
     });
@@ -503,6 +504,7 @@ function carriedPlaces(
         const place = (type: Ty): LoopPlace<Ty> => ({
             place: root.place!,
             path: [...path],
+            ...ctx.ownership.records(state.type, path),
             type,
             ...(permit ? { permit: permit.id } : {}),
         });

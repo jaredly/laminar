@@ -19,6 +19,7 @@ import {
 import { endpoint } from './patterns.ts';
 import { readScalar, scalarValue, type FunctionState } from './state.ts';
 import { vectorPlan } from './storage.ts';
+import { rewindBuilders } from './string-builders.ts';
 
 /**
  * Interprocedural memory-effect summaries for concrete code, used to prove that a discarded
@@ -250,6 +251,12 @@ const PURE_NATIVES = new Set([
     'stringSplit',
     'stringJoin',
     'stringStripPrefix',
+    'stringToUtf8',
+    'stringFromUtf8',
+    'stringBuilderNew',
+    'stringBuilderAppend',
+    'stringBuilderTake',
+    'stringBuilderByteCount',
     '[::]',
     '[:push:]',
     'array',
@@ -261,6 +268,9 @@ const PURE_NATIVES = new Set([
     'swapElements',
     '[:pop:]',
     '[:reverse:]',
+    'vectorPush',
+    'vectorTakeLast',
+    'vectorMove',
     'heapsize',
     '+',
     '-',
@@ -313,7 +323,13 @@ const FRESH_OUTPUT_NATIVES = new Set([
     'stringStripPrefix',
     '[::]',
     'array',
-    '[:push:]',
+]);
+/** What these give is made of copied bytes, so it can reach nothing that they were given. */
+const COPIED_OUTPUT_NATIVES = new Set([
+    'stringToUtf8',
+    'stringFromUtf8',
+    'stringBuilderNew',
+    'stringBuilderTake',
 ]);
 const READ_LENS_NATIVES = new Set(['[]', 'slice', 'fst']);
 const SCALAR_RESULT_NATIVES = new Set([
@@ -365,6 +381,10 @@ const SCALAR_RESULT_NATIVES = new Set([
     'assertEqual',
     'panic',
     'swapElements',
+    // An append can leave a new buffer in an older builder. That is not a write here, since a
+    // rewind keeps such a buffer: see `rewindBuilders`.
+    'stringBuilderAppend',
+    'stringBuilderByteCount',
 ]);
 
 type CodeLookup = {
@@ -415,16 +435,27 @@ function nativeEffect(
         state.unsafe = true;
         return;
     }
-    if (name === 'swapElements') {
-        const arg = args[2];
+    if (
+        name === 'swapElements' ||
+        name === 'vectorPush' ||
+        name === 'vectorMove' ||
+        name === '[:push:]'
+    ) {
+        const arg = args[0];
+        let taint = noTaint();
         if (arg) {
-            const taint = taintOfValue(state, arg);
+            taint = taintOfValue(state, arg);
             markWrite(state, taint);
             for (const root of rootsOfValue(state, arg)) mergePlaceTaint(state, root, taint);
         }
+        if (name === '[:push:]') {
+            for (const value of args) taint = unionTaint(taint, taintOfValue(state, value));
+            if (pointerLayout(state.low, outLayout)) mergeValueTaint(state, outId, taint);
+            if (arg) mergeRoots(state, outId, rootsOfValue(state, arg));
+        }
         return;
     }
-    if (SCALAR_RESULT_NATIVES.has(name)) return;
+    if (SCALAR_RESULT_NATIVES.has(name) || COPIED_OUTPUT_NATIVES.has(name)) return;
     if (FRESH_OUTPUT_NATIVES.has(name)) {
         let taint = noTaint();
         for (const arg of args) taint = unionTaint(taint, taintOfValue(state, arg));
@@ -444,7 +475,7 @@ function nativeEffect(
         if (name === '[]') state.pass?.plainLenses.add(outId);
         return;
     }
-    if (name === '[:pop:]' || name === '[:reverse:]') {
+    if (name === '[:pop:]' || name === 'vectorTakeLast' || name === '[:reverse:]') {
         const taint = taintOfValue(state, args[0]!);
         // All that a pop writes is the length, which can reach nothing that the pass made.
         if (!state.pass || name === '[:reverse:]') markWrite(state, taint);
@@ -1508,10 +1539,19 @@ export function endArenaRegion(f: FunctionState, region: ArenaRegion): void {
     rewindArena(f, f.arenaMarkLocal());
 }
 
-/** Gives back what was allocated since `mark` was saved, unless an error is pending. */
+/**
+ * Gives back what was allocated since `mark` was saved, unless an error is pending. Where a builder
+ * that is older than the mark has grown since, its buffer and what is below it stay.
+ */
 export function rewindArena({ low, b }: FunctionState, mark: string): void {
     const rewind: I[] = [];
-    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, get(mark), global('heap')));
-    rewind.push(globalSet('heap', get(mark)));
+    let start = get(mark);
+    if (low.builders) {
+        const kept = b.local();
+        rewind.push(set(kept, rewindBuilders(low, start)));
+        start = get(kept);
+    }
+    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, start, global('heap')));
+    rewind.push(globalSet('heap', start));
     b.emit(iff(op('i32.eqz', global('error')), rewind));
 }

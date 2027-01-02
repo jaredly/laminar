@@ -1,4 +1,11 @@
-import { literalOperand, receiverPlace, type Lens, type Linear, type Term } from '../../ast.ts';
+import {
+    isVectorIndexLens,
+    literalOperand,
+    receiverPlace,
+    type Lens,
+    type Linear,
+    type Term,
+} from '../../ast.ts';
 import type { Capture } from '../../constraints.ts';
 import { freshEffect } from '../../../effects.ts';
 import type { FunctionValue } from '../../../effect-sightings.ts';
@@ -6,7 +13,11 @@ import type { Passed } from '../../../throws.ts';
 import type { Pending } from '../../../unwind.ts';
 import { avoidableError, ruledOutError, type NativeOperand } from '../../../runtime-imports.ts';
 import { Matcher, valueOf, type Hint } from '../../hints.ts';
-import { requireMethodEligibility, methodTargetFromScheme } from '../../methods.ts';
+import {
+    requireMethodEligibility,
+    methodTargetFromScheme,
+    type MethodReceiver,
+} from '../../methods.ts';
 import { isBuiltinTypeName } from '../../type-names.ts';
 import {
     WRITE_LENS,
@@ -197,7 +208,7 @@ function selectMethod(
     let pending: Linear | undefined;
     const candidate = n.method && n.fn.type === 'field' ? n.fn : undefined;
     if (candidate) {
-        const place = receiverPlace(n);
+        const place = n.method?.lensPlace ?? receiverPlace(n);
         const placeType = place && placeReceiverType(ctx, place, env);
         if (placeType !== undefined) {
             const { name, loc } = n.method!;
@@ -210,15 +221,16 @@ function selectMethod(
                     required.lens ? { type: 'lens', lens: place! } : candidate.target,
                     ...n.args,
                 ];
-            } else if (n.method!.copied) {
-                pending = candidate.target;
-                args = [candidate.target, ...n.args];
+            } else if (owner !== undefined && env.get(`${owner}.${name}`)?.scheme !== undefined) {
+                const selected = methodCallee(ctx, owner, name, loc, env);
+                node = selected.node;
+                lens = selected.lens;
+                args = [
+                    selected.lens ? { type: 'lens', lens: place! } : candidate.target,
+                    ...n.args,
+                ];
             } else if (owner !== undefined) {
-                const qualified = `${owner}.${n.method!.name}`;
-                if (env.get(qualified)?.scheme !== undefined) {
-                    node = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
-                    args = [candidate.target, ...n.args];
-                } else if (!ctx.ownership.isWrappedRecord(ctx.solver.shape(placeType)))
+                if (!ctx.ownership.isWrappedRecord(ctx.solver.shape(placeType)))
                     // A nominal type that is not a record has no field to fall back to.
                     methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
             }
@@ -278,16 +290,17 @@ function chooseCallee(
         const owner = nominalOwner(ctx, receiver);
         const required = ctx.constrainedCallee(receiver, name, loc, env);
         if (!required && owner === undefined) methodReceiver(ctx, receiver, name, loc);
-        if (required?.lens) {
+        const chosen = required ? undefined : methodCallee(ctx, owner!, name, loc, env);
+        if (required?.lens || chosen?.lens) {
             const error = new TypeDiagnostic(
                 'method-receiver',
                 loc,
-                `\`.${name}\` takes a lens on its receiver, so the receiver must be a variable or a field of one`,
+                `\`.${name}\` takes a lens on its receiver, so the receiver must be a variable, field or index place`,
             );
             error.help.push('bind the receiver to a name first, and call the method on that');
             throw error;
         }
-        node = required?.callee ?? methodCallee(ctx, owner!, name, loc, env);
+        node = required?.callee ?? chosen!.node;
     }
     if (node !== n.fn)
         ctx.builder.methodCalls.push({
@@ -1140,10 +1153,21 @@ function placeReceiverType(ctx: InferVisitContext, n: Linear | Lens, env: Env): 
             );
         return ctx.ownership.at(b.root.type, b.path, n.loc);
     }
-    if (n.type !== 'field') return undefined;
-    const target = placeReceiverType(ctx, n.target, env);
-    if (target === undefined) return undefined;
-    return ctx.ownership.at(target, ctx.fieldSteps(target, n.name, n.loc), n.loc);
+    if (n.type === 'field') {
+        const target = placeReceiverType(ctx, n.target, env);
+        if (target === undefined) return undefined;
+        return ctx.ownership.at(target, ctx.fieldSteps(target, n.name, n.loc), n.loc);
+    }
+    if (n.type === 'apply' && isVectorIndexLens(n)) {
+        const lens = n.args[1] as Term & { type: 'lens' };
+        const vector = placeReceiverType(ctx, lens.lens, env);
+        if (vector === undefined) return undefined;
+        const shape = ctx.solver.shape(vector);
+        return shape.tag === 'con' && shape.name === 'Vector' && shape.args[0]
+            ? shape.args[0]
+            : undefined;
+    }
+    return undefined;
 }
 /**
  * The canonical name of the type whose visible members a dot call may select. Type
@@ -1166,26 +1190,39 @@ function methodCallee(
     member: string,
     loc: number,
     env: Env,
-): Linear {
+): { node: Linear; lens: boolean } {
     const qualified = `${owner}.${member}`;
     const scheme = env.get(qualified)?.scheme;
-    if (scheme === undefined) return ctx.unknownMember(owner, member, loc);
+    if (scheme === undefined) {
+        ctx.unknownMember(owner, member, loc);
+        throw new Error('Unreachable');
+    }
     // A member of the group being checked may not have a type yet, but what it is written as
     // still says whether it can take a receiver.
     const body = ctx.solver.prune(scheme.body);
     const within = ctx.group.byName.get(qualified);
-    if (body.tag !== 'fn' && within?.ast.type === 'fn')
-        requireMethodEligibility(
-            within.ast.args.length,
-            within.ast.args[0]?.pat.type === 'lens',
-            qualified,
-            loc,
-        );
-    else methodTargetFromScheme({ ...scheme, body }, qualified, qualified, loc);
+    let lens = false;
+    if (body.tag !== 'fn' && within?.ast.type === 'fn') {
+        const receiver = astReceiver(within.ast.args[0]);
+        requireMethodEligibility(within.ast.args.length, receiver, qualified, loc);
+        lens = receiver === 'read' || receiver === 'write';
+    } else {
+        const target = methodTargetFromScheme({ ...scheme, body }, qualified, qualified, loc, true);
+        lens = target.lensReceiver === true;
+    }
     const definition = within?.builder.context.id ?? ctx.options.definitions?.get(qualified);
     const node: Linear = { type: 'id', text: qualified, loc };
     if (definition !== undefined) ctx.calleeDefinitions.set(node, definition);
-    return node;
+    return { node, lens };
+}
+/** How a member's first parameter, as written by the binding-mode desugar, takes its receiver. */
+function astReceiver(
+    arg: { pat?: { type?: string }; mut?: boolean; own?: boolean; lensMode?: string } | undefined,
+): MethodReceiver | undefined {
+    if (!arg) return undefined;
+    if (arg.pat?.type !== 'lens') return 'plain';
+    if (arg.own || arg.lensMode === 'own') return 'own';
+    return arg.lensMode === 'read' || !arg.mut ? 'read' : 'write';
 }
 /** A temporary receiver whose type is not nominal: there is no field call to fall back to. */
 function methodReceiver(ctx: InferVisitContext, type: Ty, name: string, loc: number): never {

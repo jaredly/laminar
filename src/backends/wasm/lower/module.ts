@@ -38,6 +38,7 @@ import {
     type FieldAccess,
     type WasmLayout,
 } from '../layout.ts';
+import { wordRecordLayouts } from '../word-records.ts';
 import { outlineFailures } from './failure-outline.ts';
 import { pruneUnreachable } from './prune.ts';
 import type { Builder } from './builder.ts';
@@ -83,6 +84,8 @@ export type WasmLowering = {
     readonly module: WasmModule;
     /** Layouts by id. `endpoint` adds the `read:` layouts it invents. */
     readonly layouts: Map<string, ConcreteLayout>;
+    /** The records with no inline field. See `word-records.ts`. */
+    readonly wordRecords: Set<string>;
     readonly abis: Map<string, ConcreteABI>;
     /** The function name of each concrete code (`code${n}`) and wrapper (`wrapper${n}`). */
     readonly codes: Map<string, string>;
@@ -94,6 +97,8 @@ export type WasmLowering = {
     /** Union case names, sorted. A name's tag is its index here plus one. */
     readonly tagNames: string[];
     readonly descriptors: ReturnType<typeof reportingDescriptors>;
+    /** Whether the program has a `StringBuilder`, whose buffers a rewind has to look at. */
+    readonly builders: boolean;
     /** The first free byte of static data. */
     dataEnd: number;
     /** One helper per layout, named by how many were made before it. */
@@ -113,6 +118,8 @@ export type WasmLowering = {
     readonly constants: { reader: string; build: string; pool: string }[];
     /** Private inline element storage plans, selected per whole program before lowering. */
     storagePlans: Map<string, StoragePlan>;
+    /** Bytes reserved in static memory for `vectorMove`'s held element copy. */
+    moveScratchBytes: number;
     /** The private direct ABI of each concrete code, classified before lowering. */
     directPlans: Map<string, import('./direct-abi.ts').DirectCodePlan>;
 };
@@ -121,6 +128,9 @@ export type WasmLowering = {
 export type BridgeHelpers = { id: number; size?: string; write?: string; read?: string };
 
 export const unit = i32(8);
+
+/** The global that heads the list of grown builder buffers: see `string-builders.ts`. */
+export const builderList = 'builders';
 
 export const unsupported = (message: string): never => {
     throw new BackendDiagnostic('unsupported-wasm', message);
@@ -131,7 +141,7 @@ export const layout = (low: WasmLowering, id: string): ConcreteLayout =>
 
 /** The physical layout of a concrete layout, from `layout.ts`. */
 export const physicalLayout = (low: WasmLowering, id: string): WasmLayout =>
-    wasmLayout(layout(low, id), (child) => low.layouts.get(child));
+    wasmLayout(layout(low, id), (child) => low.layouts.get(child), low.wordRecords.has(id));
 
 export const physicalFields = (low: WasmLowering, id: string): readonly FieldAccess[] =>
     physicalLayout(low, id).fields;
@@ -141,17 +151,22 @@ export const physicalField = (low: WasmLowering, id: string, index: number): Fie
     return field ?? unsupported(`Missing physical field ${index} of ${id}`);
 };
 
-/** The two-word physical header of a union, vector or string layout. */
+/** The first two physical header fields of a union, vector or string layout. */
 export const headerField = (low: WasmLowering, id: string, index: 0 | 1): FieldAccess =>
     physicalField(low, id, index);
 
-/** Allocates a two-word runtime header using the physical layout offsets. */
+/**
+ * Allocates a runtime header using the physical layout offsets. A vector header also has a
+ * capacity, which is its length: the data buffer of a new vector holds nothing more.
+ */
 export function headerRecord(low: WasmLowering, b: Builder, id: string, first: I, second: I): I {
     const physical = physicalLayout(low, id);
     if (physical.fields.length < 2) unsupported(`Layout ${id} has no two-word header`);
     const box = b.alloc(physical.size);
     b.emit(storeField(physical.fields[0]!, box, first));
     b.emit(storeField(physical.fields[1]!, box, second));
+    const capacity = physical.fields[2];
+    if (capacity) b.emit(storeField(capacity, box, second));
     return box;
 }
 
@@ -433,6 +448,7 @@ export function startModule(
     maxPages: number,
 ): WasmLowering {
     const boundary = options.boundary;
+    const builders = program.layouts.some((l) => l.kind === 'string_builder');
     const module: WasmModule = {
         imports: [
             { name: 'print_number', params: ['f64'], results: [] },
@@ -459,6 +475,7 @@ export function startModule(
             { name: 'heap', value: 16, mutable: true },
             { name: 'error', value: 0, mutable: true },
             { name: 'rng', value: -1831433054, mutable: true },
+            ...(builders ? [{ name: builderList, value: 0, mutable: true }] : []),
         ],
         memory: { min: 1, max: maxPages },
         table: [],
@@ -502,11 +519,17 @@ export function startModule(
             });
     }
     runtime(module);
+    const layouts = new Map(program.layouts.map((l) => [l.id, l]));
+    const wordRecords = wordRecordLayouts(
+        program,
+        (id) => layouts.get(id) ?? unsupported(`Unknown layout ${id}`),
+    );
     return {
         program,
+        wordRecords,
         options,
         module,
-        layouts: new Map(program.layouts.map((l) => [l.id, l])),
+        layouts,
         abis: new Map(program.abis.map((a) => [a.id, a])),
         codes: new Map(program.code.map((c, n) => [c.id, `code${n}`])),
         wrappers: new Map(program.wrappers.map((w, n) => [w.id, `wrapper${n}`])),
@@ -521,6 +544,7 @@ export function startModule(
             ),
         ].sort(),
         descriptors: reportingDescriptors(program.semantic.program.nominalTypes),
+        builders,
         dataEnd: 16,
         printerNames: new Map(),
         cloneNames: new Map(),
@@ -532,6 +556,7 @@ export function startModule(
         bridges: new Map(),
         constants: [],
         storagePlans: new Map(),
+        moveScratchBytes: 0,
         directPlans: new Map(),
     };
 }

@@ -75,8 +75,9 @@ export class Layouts {
     readonly endpoint = (id: string, which: 'read' | 'replacement'): string =>
         sharedEndpoint(this.layout, this.program, unsupported, id, which);
     /**
-     * Whether values of a layout can reach heap data that is written in place: a
-     * vector buffer or a boxed union payload. Every live value owns its allocations.
+     * Whether values of a layout can reach heap data that is written in place: the
+     * buffer of a vector or a string builder, or a boxed union payload. Every live
+     * value owns its allocations.
      */
     readonly reaches = (id: string): boolean => {
         const known = this.heapReach.get(id);
@@ -87,6 +88,7 @@ export class Layouts {
             l.kind === 'vector' ||
             l.kind === 'map' ||
             l.kind === 'set' ||
+            l.kind === 'string_builder' ||
             (l.kind === 'union' && l.fields.some((f) => f.kind === 'pointer')) ||
             l.fields.some((f) => f.kind !== 'code' && !!f.layout && this.reaches(f.layout));
         this.heapReach.set(id, result);

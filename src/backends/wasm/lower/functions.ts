@@ -48,6 +48,7 @@ import {
     pointerWord,
     readScalar,
     saveScalarPlace,
+    materialize,
     scalarValue,
     type TailParameter,
 } from './state.ts';
@@ -524,11 +525,15 @@ function bindCaptures(f: FunctionState, c: ConcreteCode): void {
                     : scalarRead(low, placeLayout, loadField(field, get('p0')));
             saveScalarPlace(f, place, placeLayout, raw);
         } else {
-            const captured = b.save(loadField(field, get('p0')));
-            f.places.set(
-                place,
-                lensValue(b.own(call(clone(low, captureLayout), captured)), false, true),
-            );
+            // A scalar stored inline in the environment has no box to copy, so make one.
+            const owned =
+                field.access === 'inline'
+                    ? materialize(
+                          f,
+                          scalarValue(captureLayout, field.type, loadField(field, get('p0'))),
+                      ).pointer
+                    : call(clone(low, captureLayout), b.save(loadField(field, get('p0'))));
+            f.places.set(place, lensValue(b.own(owned), false, true));
             f.placeTypes.set(place, captureLayout);
         }
     });

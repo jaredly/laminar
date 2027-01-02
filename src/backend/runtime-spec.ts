@@ -31,12 +31,16 @@ export type Layout =
     | { kind: 'vector'; element: Layout }
     | { kind: 'list'; element: Layout }
     | { kind: 'option'; element: Layout }
+    | { kind: 'result'; ok: Layout; error: Layout }
+    | { kind: 'record'; fields: readonly Layout[] }
     | { kind: 'element' };
 
 export const scalar = (type: ScalarLayout): Layout => ({ kind: 'scalar', type });
 export const vector = (element: Layout): Layout => ({ kind: 'vector', element });
 export const list = (element: Layout): Layout => ({ kind: 'list', element });
 export const option = (element: Layout): Layout => ({ kind: 'option', element });
+export const result = (ok: Layout, error: Layout): Layout => ({ kind: 'result', ok, error });
+export const record = (...fields: Layout[]): Layout => ({ kind: 'record', fields });
 export const word: Layout = { kind: 'word' };
 export const element: Layout = { kind: 'element' };
 
@@ -227,28 +231,28 @@ export const runtimeHelpers: readonly HelperSpec[] = [
     {
         name: 'vector-swap',
         native: 'swapElements',
-        arguments: [scalar('Int'), scalar('Int'), vector(element)],
+        arguments: [vector(element), scalar('Int'), scalar('Int')],
         result: scalar('Unit'),
         vectors: [
             ok(
                 'exchanges two elements',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0, 2, ~v)\n v}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 0, 2)\n v}',
                 [3, 2, 1],
             ),
             ok(
                 'equal indexes leave the vector as it was',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(1, 1, ~v)\n v}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 1, 1)\n v}',
                 [1, 2, 3],
             ),
             fails(
                 'index past the end',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0, 3, ~v)}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 0, 3)}',
                 'IndexOutOfBounds',
                 [[3, 3]],
             ),
             fails(
                 'negative index',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0 - 1, 1, ~v)}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 0 - 1, 1)}',
                 'IndexOutOfBounds',
                 [[-1, 3]],
             ),
@@ -257,39 +261,39 @@ export const runtimeHelpers: readonly HelperSpec[] = [
     {
         name: 'vector-slice',
         native: 'slice',
-        arguments: [scalar('Int'), scalar('Int'), vector(element)],
+        arguments: [vector(element), scalar('Int'), scalar('Int')],
         result: vector(element),
         vectors: [
             ok(
                 'size of a slice',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 3, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 1, 3))}',
                 2,
             ),
             ok(
                 'an empty slice at the end',
-                '{let mut v = [:1, 2, 3:]\n dup(~Vector.slice(3, 3, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n dup(~Vector.slice(~v, 3, 3))}',
                 [],
             ),
             ok(
                 'writes through the view',
-                'fn bump(mut ~w) {w[0] := 9\n ()}\n{let mut v = [:1, 2, 3:]\n bump(~Vector.slice(1, 3, ~v))\n v}',
+                'fn bump(mut ~w) {w[0] := 9\n ()}\n{let mut v = [:1, 2, 3:]\n bump(~Vector.slice(~v, 1, 3))\n v}',
                 [1, 9, 3],
             ),
             fails(
                 'end past the size',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 4, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 1, 4))}',
                 'InvalidSlice',
                 [[4, 3, 1]],
             ),
             fails(
                 'start after end',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(2, 1, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 2, 1))}',
                 'InvalidSlice',
                 [[1, 3, 2]],
             ),
             fails(
                 'negative start',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(0 - 1, 1, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 0 - 1, 1))}',
                 'InvalidSlice',
                 [[1, 3, -1]],
             ),
@@ -368,6 +372,64 @@ export const runtimeHelpers: readonly HelperSpec[] = [
             ok('multiscalar separator', 'String.join(["a", "b"], "::")', 'a::b'),
             ok('Unicode parts', 'String.join(["é", "😀"], "|")', 'é|😀'),
             ok('NUL separator', 'String.join(["a", "b"], "${Char.fromCode(0)}")', 'a\0b'),
+        ],
+    },
+    {
+        name: 'string-to-utf8',
+        native: 'stringToUtf8',
+        arguments: [scalar('String')],
+        result: vector(scalar('U8')),
+        vectors: [
+            ok('empty text', 'String.toUtf8("")', []),
+            ok(
+                'one to four byte scalars',
+                'String.toUtf8("aé€😀")',
+                [97, 195, 169, 226, 130, 172, 240, 159, 152, 128],
+            ),
+            ok('NUL', 'String.toUtf8("${Char.fromCode(0)}")', [0]),
+        ],
+    },
+    {
+        name: 'string-from-utf8',
+        native: 'stringFromUtf8',
+        arguments: [vector(scalar('U8'))],
+        result: result(scalar('String'), record(scalar('Int'))),
+        vectors: [
+            ok(
+                'text with every sequence length',
+                '{ let mut b = String.toUtf8("aé€😀")\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Ok', items: ['aé€😀'] },
+            ),
+            ok(
+                'a byte order mark is kept',
+                '{ let mut b = [:U8.fromInteger(239), U8.fromInteger(187), U8.fromInteger(191):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Ok', items: ['\ufeff'] },
+            ),
+            ok(
+                'a stray continuation byte',
+                '{ let mut b = [:U8.fromInteger(97), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[1]] },
+            ),
+            ok(
+                'an overlong form',
+                '{ let mut b = [:U8.fromInteger(192), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[0]] },
+            ),
+            ok(
+                'a surrogate',
+                '{ let mut b = [:U8.fromInteger(237), U8.fromInteger(160), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[0]] },
+            ),
+            ok(
+                'a value above U+10FFFF',
+                '{ let mut b = [:U8.fromInteger(244), U8.fromInteger(144), U8.fromInteger(128), U8.fromInteger(128):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[0]] },
+            ),
+            ok(
+                'a truncated sequence',
+                '{ let mut b = [:U8.fromInteger(97), U8.fromInteger(195):]\n String.fromUtf8(~b) }',
+                { kind: 'variant', name: 'Err', items: [[1]] },
+            ),
         ],
     },
     {

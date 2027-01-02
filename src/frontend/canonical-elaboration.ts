@@ -13,7 +13,7 @@
 // different environments give the same elaboration if they used the same names. A global that is
 // not used was never listed (`PlaceEnvironment.use`). Nothing else is touched, and the result is
 // as valid as the original: every id that anything refers to is still there, and means what it did.
-import { freezeTree, type Elaboration } from './elaborated.ts';
+import { freezeChecked, type Elaboration } from './elaborated.ts';
 
 /** Elaborations that were made canonical, or restored from ones that were. */
 const known = new WeakSet<object>();
@@ -88,7 +88,7 @@ export function canonicalElaboration(elaboration: Elaboration): Elaboration {
         }
         return out;
     };
-    const made = freezeTree(rename(trimmed) as Elaboration);
+    const made = freezeChecked(rename(trimmed) as Elaboration);
     known.add(made);
     return made;
 }

@@ -5,6 +5,7 @@ import {
     wasmRecordSize,
     wasmScalarSize,
     type FieldAccess,
+    fieldAccessCode,
 } from '../layout.ts';
 import {
     call,
@@ -96,6 +97,15 @@ export class Builder {
         return pointer;
     }
     /** Construct a lens descriptor using the physical descriptor offsets from `layout.ts`. */
+    /**
+     * A tuple lens over `parts`. `fields` are those of the record that the whole tuple reads and
+     * writes; the context word lists their access codes, and is 0 where all are word references.
+     */
+    tupleLens(parts: I[], fields: readonly FieldAccess[]): I {
+        const codes = fields.map(fieldAccessCode);
+        const context = codes.some(Boolean) ? this.words(codes.map((code) => i32(code))) : 0;
+        return this.lens(1, this.words(parts), parts.length, 0, context);
+    }
     lens(
         kind: 0 | 1 | 2 | 3 | 4 | 5 | 6,
         target: I,

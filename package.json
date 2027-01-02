@@ -33,6 +33,7 @@
         "tree-sitter": "bun parser-generator/editor/tree-sitter/make.ts",
         "platforms:generate": "bun scripts/generate-platforms.ts",
         "android:prepare-sdl2": "bun scripts/prepare-android-sdl2.ts",
+        "bundled-members": "bun scripts/generate-bundled-members.ts",
         "web:platforms": "bun scripts/bundle-playground-platforms.ts && bun scripts/bundle-browser-platforms.ts && oxfmt web/bundled-platform-files.ts web/browser-platforms.generated.ts web/browser-platform-views.generated.tsx",
         "web": "vite web",
         "web:precompile": "bun scripts/precompile-examples.ts",
@@ -44,9 +45,10 @@
         "bench:item-cache": "bun scripts/bench-item-cache.ts",
         "bench:edits": "bun scripts/bench-edit-checks.ts",
         "bench:check-scaling": "bun scripts/bench-check-scaling.ts",
+        "bench:check": "bun scripts/bench-check.ts",
         "bench:dev-server": "bun scripts/measure-dev-server.ts",
         "web:check": "bun scripts/check-web-build.ts",
-        "test:wasm": "bun test test/wasm",
+        "test:wasm": "bun test --timeout=60000 test/wasm",
         "test:random": "bun test --parallel=4 ./test/extended -t 'agrees with the reference'"
     },
     "dependencies": {

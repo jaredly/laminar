@@ -63,6 +63,10 @@ const assertion = (left: string, right: string) =>
 
 const showsBoth = `{ let text = ${assertion('1.5', '2.5')}\n"\${0.5} \${text}" }`;
 
+const appended = (value: string) => `{ let mut out = StringBuilder.empty()
+  StringBuilder.append(~out, ${value})
+  StringBuilder.take(~out) }`;
+
 const programs: { name: string; source: string; needs: string[] }[] = [
     { name: 'an interpolated Float', source: '"${1.5}"', needs: ['display'] },
     {
@@ -84,6 +88,24 @@ const programs: { name: string; source: string; needs: string[] }[] = [
         name: 'a caught Float',
         source: 'fn fail() { throw Bad(1.5) }\ntry { fail()\n "" } catch { Bad(x) -> "${x}" }',
         needs: ['display'],
+    },
+    {
+        name: 'a Float appended to a string builder',
+        source: appended('1.5'),
+        needs: ['display'],
+    },
+    {
+        name: 'a Float in a tuple appended by a generic function',
+        source: `fn add(mut ~out, x) { StringBuilder.append(~out, x) }
+{ let mut out = StringBuilder.empty()
+  add(~out, ("a", 1.5))
+  StringBuilder.take(~out) }`,
+        needs: ['display'],
+    },
+    {
+        name: 'other values appended to a string builder',
+        source: appended('(1, true)'),
+        needs: [],
     },
     {
         name: 'an assertion about Floats',

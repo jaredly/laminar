@@ -8,8 +8,9 @@
  * of the owner where they are, which every target but the reference has to know as it emits it.
  */
 import { BackendDiagnostic } from '../core/errors.ts';
-import type { Step } from '../core/semantic.ts';
 import {
+    sameStep,
+    type IRStep,
     armPatterns,
     focusPatternView,
     nestedBlocks,
@@ -236,7 +237,7 @@ function definitions(unit: IRUnit, blocks: IRBlock[], arm?: Arm) {
 }
 
 /** The view of a focus arm, whose parts are elsewhere in the view of its one pattern. */
-type View = { place: string; parts: { from: Step[]; to: Step[] }[] };
+type View = { place: string; parts: { from: IRStep[]; to: number[] }[] };
 
 /**
  * Where each part that `p`, one of the patterns of a focus arm, binds is in the view that it has as
@@ -271,16 +272,18 @@ class Copy {
     readonly loan = (id: string): string => this.names.loans.get(id) ?? id;
 
     /** `path` of `place`, in the view that the arm now has if that is where it is. */
-    private path(place: string, path: Step[]): Step[] {
+    private path(place: string, path: IRStep[]): IRStep[] {
         if (place !== this.view?.place) return path;
-        const part = this.view.parts.find(({ from }) => from.every((step, n) => step === path[n]));
+        const part = this.view.parts.find(({ from }) =>
+            from.every((step, n) => sameStep(step, path[n])),
+        );
         if (part) return [...part.to, ...path.slice(part.from.length)];
         throw new BackendDiagnostic(
             'invalid-optimized-ir',
             'An arm with several patterns uses its view as a whole',
         );
     }
-    readonly recorded = <T extends { place: string; path: Step[] }>({ place, path }: T) => ({
+    readonly recorded = <T extends { place: string; path: IRStep[] }>({ place, path }: T) => ({
         place: this.place(place),
         path: this.path(place, path),
     });

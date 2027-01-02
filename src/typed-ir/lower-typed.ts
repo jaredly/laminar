@@ -21,6 +21,7 @@ import type {
     AnalysisDefinition,
     RecoveredDefinition,
     TrappedExpression,
+    Step,
 } from '../frontend/elaborated.ts';
 import { isElaboration } from '../frontend/elaborated.ts';
 import type { Diagnostic } from '../diagnostics.ts';
@@ -60,7 +61,11 @@ import {
     type Instruction,
     type IRFunction,
     type SlotRef,
+    type IRStep,
+    type IRBinding,
     type Instance,
+    sameStep,
+    stepName,
     type IRScheme,
     type IRNominalType,
     type Cleanup,
@@ -71,12 +76,13 @@ import {
     findScheme,
     specializeScheme,
     nominalCase,
+    wrapperStep,
     type Schemes,
     mapSemantic,
     irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
-import { CANCELLED, FIXED_NAME, REPLACEABLE_NAME } from '../core/semantic.ts';
+import { CANCELLED, FIXED_NAME, fieldsOnly, REPLACEABLE_NAME, UNWRAP } from '../core/semantic.ts';
 import { discharging, withCancelled } from './cancellation.ts';
 import {
     nativeDefinition,
@@ -92,6 +98,35 @@ type Operation = Producing extends infer I
     : never;
 
 const rowKey = (row: SemanticType | undefined): string => (row ? typeKey(row) : '');
+
+/** An elaboration's `path`, with on each field name the record that `records` has for it. */
+function typedPath(path: Step[], records: readonly SemanticType[] = []): IRStep[] {
+    let n = 0;
+    return path.map((step) => {
+        if (typeof step === 'number') return step;
+        if (step === UNWRAP) return UNWRAP;
+        const of = records[n++];
+        if (!of)
+            throw new BackendDiagnostic('typed-lowering', `The field ${step} has no record type`);
+        return { field: step, of };
+    });
+}
+const irBinding = ({ records, path, ...binding }: BindingRecord): IRBinding => ({
+    ...binding,
+    path: typedPath(path, records),
+});
+/** A loan as the IR has it. Its node stays, which is what finds it. */
+const irLoan = ({ records, path, owners, ...loan }: Elaboration['borrows'][number]) => ({
+    ...loan,
+    path: typedPath(path, records),
+    ...(owners && {
+        owners: owners.map(({ records, path, ...owner }) => ({
+            ...owner,
+            path: typedPath(path, records),
+        })),
+    }),
+});
+type Loan = ReturnType<typeof irLoan>;
 
 export function defaultIRImports(): IRScheme[] {
     return [
@@ -353,22 +388,24 @@ export function lowerTypedUnit(
         loans: Set<string>;
     };
     let within: LoopBody | undefined;
+    const borrows = e.borrows.map(irLoan);
     /** Loans and bindings as they are in the function of the loop body that made them. */
-    const loans = new Map<string, Elaboration['borrows'][number]>();
-    const bindings = new Map<string, BindingRecord>();
+    const loans = new Map<string, Loan>();
+    const bindings = new Map<string, IRBinding>();
     /** The loans on the source and the elements of a loop, where the walker's contract has them. */
     const walkedLoans = new Set<string>();
-    const loanOf = (loan: string) => loans.get(loan) ?? e.borrows.find((v) => v.id === loan);
+    const loanOf = (loan: string) => loans.get(loan) ?? borrows.find((v) => v.id === loan);
     /** Where what is written as `slot` is in the function being lowered. */
     const at = (slot: SlotRef): SlotRef => {
         if (!within) return slot;
         const { places, loans: own } = within;
         let { permit } = slot;
         while (permit && !own.has(permit))
-            permit = e.borrows.find((loan) => loan.id === permit)?.parent;
+            permit = borrows.find((loan) => loan.id === permit)?.parent;
         const from = places.find(
             ({ from }) =>
-                from.place === slot.place && from.path.every((step, i) => step === slot.path[i]),
+                from.place === slot.place &&
+                from.path.every((step, i) => sameStep(step, slot.path[i])),
         );
         if (from)
             return {
@@ -380,7 +417,7 @@ export function lowerTypedUnit(
             places.some(
                 ({ from }) =>
                     from.place === slot.place &&
-                    slot.path.every((step, i) => step === from.path[i]),
+                    slot.path.every((step, i) => sameStep(step, from.path[i])),
             )
         )
             throw new BackendDiagnostic(
@@ -392,7 +429,7 @@ export function lowerTypedUnit(
     };
     const moveDrop = (d: Cleanup & { kind: 'drop-place' }) => ({ ...d, slot: at(d.slot) });
     /** Make `loan`, which has to be done before anything uses it. */
-    const open = (loan: Elaboration['borrows'][number]): void => {
+    const open = (loan: Loan): void => {
         if (!within) return;
         within.loans.add(loan.id);
         if (loan.owners) {
@@ -404,9 +441,13 @@ export function lowerTypedUnit(
         loans.set(loan.id, { ...rest, place, path, ...(permit ? { parent: permit } : {}) });
     };
     const ref = (b: BindingRecord): SlotRef => {
-        const slot = at({ place: b.place, path: [...b.path], permit: b.borrow });
+        const slot = at({
+            place: b.place,
+            path: typedPath(b.path, b.records),
+            permit: b.borrow,
+        });
         if (within && (slot.place !== b.place || slot.permit !== b.borrow)) {
-            const { borrow: _, ...rest } = b;
+            const { borrow: _, records: __, ...rest } = b;
             // One from outside keeps its own record there, and has another here.
             const inside =
                 slot.place === b.place || slot.permit
@@ -426,7 +467,10 @@ export function lowerTypedUnit(
     const markUnreached = (block: IRBlock): void => {
         /** Whether `slot` is in `hold`, perhaps through aliases that the cleanup made. */
         const reaches = (slot: SlotRef, hold: SlotRef): boolean => {
-            if (slot.place !== hold.place || hold.path.some((step, i) => step !== slot.path[i]))
+            if (
+                slot.place !== hold.place ||
+                hold.path.some((step, i) => !sameStep(step, slot.path[i]))
+            )
                 return false;
             let permit = slot.permit;
             while (permit && permit !== hold.permit) permit = loanOf(permit)?.parent;
@@ -968,9 +1012,14 @@ export function lowerTypedUnit(
         b: IRBlock,
         lensBody: boolean,
     ): IRValue => {
+        // A dot call that borrowed its receiver skipped the shared receiver copy.
+        if (n.receiverCopy && n.body.type === 'apply') {
+            const selected = e.methodCalls?.find((m) => m.node === id(n.body));
+            if (selected?.lens) return lensBody ? lens(n.body as Lens, b) : linear(n.body, b);
+        }
         const nested = block(n);
         if (n.value.type === 'lens') {
-            const loan = e.borrows.find((loan) => loan.node === id(n));
+            const loan = borrows.find((loan) => loan.node === id(n));
             if (!loan) {
                 // Another name for a shared value: it borrows nothing, so nothing has to end.
                 if (!e.shared?.includes(binding(n.value.lens).place))
@@ -1224,6 +1273,39 @@ export function lowerTypedUnit(
         const value = linear(n.body, into);
         bind(into, n, value, { kind: 'drop', type: plainType(n.body) });
     };
+    /**
+     * `value` as owned storage. A shared read is a copy the backend may alias; a `mut` match arm
+     * and a thrown error own what they bind, so a shared scrutinee is duplicated here. The copy
+     * reads through a temporary place, the same way an explicit `dup(~place)` does.
+     */
+    const ownedValue = (value: IRValue, n: object, into: IRBlock): IRValue => {
+        if (value.type.tag !== 'plain' || value.type.mode !== 'shared') return value;
+        const type = value.type.value,
+            slot = newPlace('shared-copy');
+        into.instructions.push({
+            op: 'bind',
+            origin: id(n),
+            value: value.id,
+            pattern: { kind: 'bind', slot, type },
+        });
+        const view = emitAt(into, id(n), { op: 'acquire', slot }, lensOf(type));
+        const copy = specialize(nativeDefinition('dup'), [type]);
+        const callee = emitAt(into, id(n), { op: 'global', instance: copy }, irPlain(copy.type));
+        const copied = emitAt(
+            into,
+            id(n),
+            { op: 'call', callee: callee.id, args: [view.id] },
+            irPlain(type),
+        );
+        const original = emitAt(into, id(n), { op: 'move', slot }, irPlain(type));
+        into.instructions.push({
+            op: 'bind',
+            origin: id(n),
+            value: original.id,
+            pattern: { kind: 'drop', type },
+        });
+        return copied;
+    };
     /** The shared value of type `type` that `place` is a lens on, which stays where it is. */
     const shareOf = (n: object, place: IRValue, type: SemanticType, into: IRBlock): IRValue => {
         const copy = specialize(nativeDefinition('dup'), [type]);
@@ -1236,7 +1318,7 @@ export function lowerTypedUnit(
         );
     };
     const loanAt = (node: object) =>
-        e.borrows.find((loan) => loan.node === id(node)) ?? fail('Missing loop loan', node);
+        borrows.find((loan) => loan.node === id(node)) ?? fail('Missing loop loan', node);
     /** The places made here for shared values that some lens is of: see `IRUnit.shared`. */
     const madeShared: string[] = [];
     const forLoop = (n: For, b: IRBlock): IRValue => {
@@ -1263,7 +1345,11 @@ export function lowerTypedUnit(
         const source =
             n.source.type === 'lens' ? lens(n.source.lens, outside) : linear(n.source, outside);
         const reach = (p: Loop['env'][number]) =>
-            at({ place: p.place, path: [...p.path], permit: p.permit });
+            at({
+                place: p.place,
+                path: typedPath(p.path, p.records),
+                permit: p.permit,
+            });
         const acquire = (
             p: Loop['env'][number],
             /** What the callee wants to know of whether the lens may replace the place whole. */
@@ -1295,7 +1381,7 @@ export function lowerTypedUnit(
             viewPlace = newPlace('loop-view');
         const inside = (places: Loop['env'], whole: SlotRef) =>
             places.map((from, i) => ({
-                from,
+                from: { place: from.place, path: typedPath(from.path, from.records) },
                 to: { place: whole.place, path: places.length === 1 ? [] : [i] },
             }));
         const own: { from: SlotRef; to: SlotRef }[] = [];
@@ -1309,7 +1395,10 @@ export function lowerTypedUnit(
             );
             bind(body, n, value, { kind: 'bind', type: from.type, slot: to });
             if (e.shared?.includes(from.place)) madeShared.push(to.place);
-            own.push({ from, to });
+            own.push({
+                from: { place: from.place, path: typedPath(from.path, from.records) },
+                to,
+            });
         }
         for (const from of loop.local) {
             // Empty as a pass starts, as it is outside.
@@ -1317,7 +1406,10 @@ export function lowerTypedUnit(
             bind(body, n, unitValue(body, n), { kind: 'bind', type: irUnit(), slot: to });
             const nothing = emit(body, n, { op: 'move', slot: to }, irPlain(irUnit()));
             bind(body, n, nothing, { kind: 'drop', type: irUnit() });
-            own.push({ from, to });
+            own.push({
+                from: { place: from.place, path: typedPath(from.path, from.records) },
+                to,
+            });
         }
         within = {
             places: [...inside(loop.env, envPlace), ...inside(loop.view, viewPlace), ...own],
@@ -1409,7 +1501,7 @@ export function lowerTypedUnit(
                 },
                 result,
             );
-        const borrow = (into: IRBlock, loan: Elaboration['borrows'][number], value: IRValue) => {
+        const borrow = (into: IRBlock, loan: Loan, value: IRValue) => {
             open(loan);
             into.instructions.push({ op: 'borrow', origin: id(n), loan: loan.id, lens: value.id });
         };
@@ -1812,7 +1904,7 @@ export function lowerTypedUnit(
                 return emit(b, n, { op: 'scope', body: nested });
             }
             case 'throw': {
-                const value = linear(n.value, b);
+                const value = ownedValue(linear(n.value, b), n, b);
                 return emit(b, n, { op: 'throw', value: value.id, unwind: [] });
             }
             case 'try':
@@ -1985,7 +2077,10 @@ export function lowerTypedUnit(
                         cases: cases.map(({ source: _, ...arm }) => arm),
                     });
                 }
-                const value = linear(n.value, b);
+                const scrutinee = linear(n.value, b);
+                const value = n.cases.some((arm) => arm.mut)
+                    ? ownedValue(scrutinee, n, b)
+                    : scrutinee;
                 const lowered = n.cases.map((arm) => ({
                     pattern: armPattern(arm.pat),
                     body: block(arm.body),
@@ -2014,7 +2109,7 @@ export function lowerTypedUnit(
         const arms = n.cases.map((arm) => {
             const written = arm.focus?.written ?? fail('Missing focus arm', n);
             const loan =
-                e.borrows.find((loan) => loan.node === id(written)) ??
+                borrows.find((loan) => loan.node === id(written)) ??
                 fail('Missing focus loan', written);
             open(loan);
             const matched = armPattern(arm.pat),
@@ -2252,7 +2347,9 @@ export function lowerTypedUnit(
          */
         const staysEmpty = (slot: SlotRef): boolean => {
             const empty = (state: Elaboration['branches'][number]['input'][number]) =>
-                state.empty.some((p) => p.every((v, i) => slot.path[i] === v));
+                state.empty.some((p) =>
+                    p.every((v, i) => i < slot.path.length && stepName(slot.path[i]!) === v),
+                );
             return (
                 empty(join.input.find((state) => state.place === slot.place)!) &&
                 e.transitions
@@ -2300,6 +2397,29 @@ export function lowerTypedUnit(
             },
         };
     };
+    /**
+     * A path that a state shows as empty, with on each field name the record that it is a field
+     * of, as the type of the place in that state has it.
+     */
+    const statePath = (type: SemanticType, path: Step[]): IRStep[] => {
+        const fields = path.filter((step) => typeof step === 'string' && step !== UNWRAP).length;
+        if (!fields) return typedPath(path);
+        const records: SemanticType[] = [];
+        let t: SemanticType | undefined = type;
+        for (const step of path) {
+            if (records.length === fields) break;
+            if (step === UNWRAP) {
+                t = t && wrapperStep(imports, t, step)?.held;
+            } else if (typeof step === 'number') {
+                t = t?.tag === 'tuple' ? t.items[step] : undefined;
+            } else {
+                if (t?.tag !== 'record') break;
+                records.push(fieldsOnly(t));
+                t = t.fields.find((f) => f.name === step)?.type;
+            }
+        }
+        return typedPath(path, records);
+    };
     const edgeDrops = (
         before: Elaboration['branches'][number]['output'],
         after: Elaboration['branches'][number]['output'],
@@ -2321,13 +2441,17 @@ export function lowerTypedUnit(
                                 v.place === output.place &&
                                 v.borrow &&
                                 input.borrows.includes(v.borrow) &&
-                                e.borrows
+                                borrows
                                     .find((l) => l.id === v.borrow)!
-                                    .path.every((v, i) => path[i] === v),
+                                    .path.every((v, i) => path[i] === stepName(v)),
                         )?.borrow;
                     return {
                         kind: 'drop-place' as const,
-                        slot: { place: output.place, path, permit },
+                        slot: {
+                            place: output.place,
+                            path: statePath(output.type, path),
+                            permit,
+                        },
                     };
                 });
         });
@@ -2433,7 +2557,9 @@ export function lowerTypedUnit(
                     !!join.held?.some(
                         (h) =>
                             h.place === d.slot.place &&
-                            h.path.every((v, k) => d.slot.path[k] === v),
+                            h.path.every(
+                                (v, k) => k < d.slot.path.length && stepName(d.slot.path[k]!) === v,
+                            ),
                     );
                 const edges = (i: number) => ({
                     setup: edgeDrops(join.arms[i]!.output, join.output)
@@ -2488,16 +2614,11 @@ export function lowerTypedUnit(
             type: e.signature.type,
         },
         origins: unitOrigins(e),
-        bindings: bindings.size
-            ? [
-                  ...e.bindings.map((b) => bindings.get(b.id) ?? b),
-                  ...[...bindings.values()].filter((b) => !e.bindings.some((v) => v.id === b.id)),
-              ]
-            : e.bindings,
-        loans:
-            loans.size || walkedLoans.size
-                ? e.borrows.filter((l) => !walkedLoans.has(l.id)).map((l) => loans.get(l.id) ?? l)
-                : e.borrows,
+        bindings: [
+            ...e.bindings.map((b) => bindings.get(b.id) ?? irBinding(b)),
+            ...[...bindings.values()].filter((b) => !e.bindings.some((v) => v.id === b.id)),
+        ],
+        loans: borrows.filter((l) => !walkedLoans.has(l.id)).map((l) => loans.get(l.id) ?? l),
         ...(e.shared || madeShared.length ? { shared: [...(e.shared ?? []), ...madeShared] } : {}),
         functions,
         entry,

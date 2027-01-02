@@ -1,50 +1,15 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { isHashCollectionNative } from '@/src/runtime-imports.ts';
 import type { Statement } from '../syntax.ts';
-import { equalValues } from './equality.ts';
+import { probe } from './equality.ts';
 import { hashKey } from './hash.ts';
-import { unsupported } from './layouts.ts';
+import { isTable, tableFields } from './table-layouts.ts';
 import type { CLowering } from './module.ts';
 import type { NativeFunction } from './native-failures.ts';
-import { drop, duplicate } from './ownership.ts';
+import { drop, duplicate, dropTableSlots } from './ownership.ts';
 import { flush, readLens } from './storage.ts';
 
-export function tableFields(low: CLowering, id: string): [string, string?] {
-    const [key, value] = low.layouts.layout(id).fields;
-    if (key?.kind !== 'pointer' || !key.layout || (value && value.kind !== 'pointer'))
-        return unsupported('Malformed hash table layout');
-    return [key.layout, value?.layout];
-}
-
-export const isTable = (kind: string) => kind === 'map' || kind === 'set';
-
-function probe(low: CLowering, id: string): string {
-    const { type } = low.names;
-    const { cc } = low.code;
-    const [key] = tableFields(low, id);
-    return low.registry.nativeHelper(
-        'table_probe',
-        id,
-        () => 'size_t',
-        () => `${type(id)} table, uint64_t hash, ${type(key)} key`,
-        (body) =>
-            body.push(
-                'size_t mask = table.capacity - 1;',
-                'size_t i = (size_t)hash & mask;',
-                {
-                    head: 'while (table.slots[i].occupied)',
-                    body: [
-                        {
-                            head: cc`if (table.slots[i].hash == hash && ${equalValues(low, 'table.slots[i].key', 'key', key)})`,
-                            body: ['break;'],
-                        },
-                        'i = (i + 1) & mask;',
-                    ],
-                },
-                'return i;',
-            ),
-    );
-}
+export { isTable, tableFields };
 
 function growth(low: CLowering, id: string): string {
     const { type, use } = low.names;
@@ -84,80 +49,6 @@ function growth(low: CLowering, id: string): string {
                 'table->capacity = capacity;',
             ),
     );
-}
-
-export function dropTableSlots(low: CLowering, id: string): Statement[] {
-    const [key, value] = tableFields(low, id);
-    const each: Statement[] = [{ head: 'if (!table.slots[i].occupied)', body: ['continue;'] }];
-    drop(low, { expression: 'table.slots[i].key', layout: key }, each);
-    if (value) drop(low, { expression: 'table.slots[i].value', layout: value }, each);
-    each.push('table.slots[i].occupied = false;');
-    return [{ head: 'for (size_t i = 0; i < table.capacity; i++)', body: each }];
-}
-
-export function copyTable(low: CLowering, id: string, expression: Expr): Expr {
-    const { type, use } = low.names;
-    const { cc } = low.code;
-    const [key, value] = tableFields(low, id);
-    const copy = low.registry.nativeHelper(
-        'table_copy',
-        id,
-        () => type(id),
-        () => `${type(id)} source`,
-        (body) =>
-            body.push(
-                cc`${type(id)} copy = source;`,
-                { head: 'if (!source.capacity)', body: ['return copy;'] },
-                cc`copy.slots = ${use('allocate_context')}(source.capacity * sizeof *copy.slots);`,
-                {
-                    head: 'for (size_t i = 0; i < source.capacity; i++)',
-                    body: [
-                        'copy.slots[i].occupied = source.slots[i].occupied;',
-                        { head: 'if (!source.slots[i].occupied)', body: ['continue;'] },
-                        'copy.slots[i].hash = source.slots[i].hash;',
-                        cc`copy.slots[i].key = ${duplicate(low, 'source.slots[i].key', key)};`,
-                        ...(value
-                            ? [
-                                  cc`copy.slots[i].value = ${duplicate(low, 'source.slots[i].value', value)};`,
-                              ]
-                            : []),
-                    ],
-                },
-                'return copy;',
-            ),
-    );
-    return cc`${copy}(${expression})`;
-}
-
-export function equalTables(low: CLowering, id: string, left: Expr, right: Expr): Expr {
-    const { cc } = low.code;
-    const [, value] = tableFields(low, id);
-    const equal = low.registry.pairHelper('table_equal', id, (body) =>
-        body.push(
-            { head: 'if (left.length != right.length)', body: ['return false;'] },
-            {
-                head: 'for (size_t i = 0; i < left.capacity; i++)',
-                body: [
-                    { head: 'if (!left.slots[i].occupied)', body: ['continue;'] },
-                    cc`size_t j = ${probe(low, id)}(right, left.slots[i].hash, left.slots[i].key);`,
-                    {
-                        head: 'if (!right.slots[j].occupied)',
-                        body: ['return false;'],
-                    },
-                    ...(value
-                        ? [
-                              {
-                                  head: cc`if (!${equalValues(low, 'left.slots[i].value', 'right.slots[j].value', value)})`,
-                                  body: ['return false;'],
-                              },
-                          ]
-                        : []),
-                ],
-            },
-            'return true;',
-        ),
-    );
-    return cc`${equal}(${left}, ${right})`;
 }
 
 function tagged(

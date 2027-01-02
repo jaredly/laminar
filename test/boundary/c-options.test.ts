@@ -175,28 +175,28 @@ function declaredTypes(header: string) {
     // The type of an export's first parameter, from its generated args struct.
     const argType = (exported: string): string => {
         const match = new RegExp(
-            `typedef struct lm_app_${exported}_args \\{\\n\\s+(lm_[a-z]_[0-9a-f]+) a0;`,
+            `typedef struct lm_app_${exported}_args \\{\\n\\s+(lm_[a-z]_\\w+) a0;`,
         ).exec(header);
         if (!match) throw Error(`No argument type for ${exported}`);
         return match[1]!;
     };
     const unionByCases = (cases: string): string => {
         const match = new RegExp(
-            `/\\* wire union ([0-9a-f]+) \\*/\\n/\\* cases: ${cases} \\*/`,
+            `/\\* wire union [0-9a-f]+ \\*/\\n/\\* cases: ${cases} \\*/\\n(?:typedef )?struct (lm_u_\\w+)`,
         ).exec(header);
         if (!match) throw Error(`No union with cases ${cases}`);
-        return `lm_u_${match[1]}`;
+        return match[1]!;
     };
     const list = (element: string): string => {
         const match = new RegExp(
-            `typedef struct (lm_l_[0-9a-f]+) \\{ const ${element} \\*data; uint64_t length; \\}`,
+            `typedef struct (lm_l_\\w+) \\{ const ${element} \\*data; uint64_t length; \\}`,
         ).exec(header);
         if (!match) throw Error(`No list of ${element}`);
         return match[1]!;
     };
     const tree = unionByCases('1=Branch, 2=Leaf');
     // The Option(Chain) pointer a link holds: `const lm_u_... *v1;` inside the Link case.
-    const optChain = /const (lm_u_[0-9a-f]+) \*v1;/.exec(header);
+    const optChain = /const (lm_u_\w+) \*v1;/.exec(header);
     if (!optChain) throw Error('No Option(Chain) link pointer');
     return {
         optStr: argType('echoOpt'),

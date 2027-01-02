@@ -22,7 +22,7 @@ import { CompileError, programSource, type SourceOptions } from './frontend.ts';
 import { splitOptions, type SplitOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
-import { refuseReleasedArguments } from './typed-ir/place-semantics.ts';
+import { refuseReleasedArguments } from './backend/refuse-released.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
 import type { LinearProgram } from './linear-ir/linear-ir.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -408,7 +408,7 @@ function compileLinearDefinition(program: TypedProgram, root: string): LinearPro
     refuseReleasedArguments(program, 'Lean');
     // Only a loop has canonical reads this early.
     const linear = lowerLinearProgram(expandNativeProgram(program), root);
-    verifyLinearProgram(linear, { typed: true });
+    if (verifyIR) verifyLinearProgram(linear, { typed: true });
     return linear;
 }
 

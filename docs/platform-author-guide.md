@@ -1337,7 +1337,7 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
   probed, naming the platform's support list.
 - **Request and response are closed records.** A list of header records is not transferable, so headers are a
   string of `name: value` lines and the body is `Vector(U8)`. Put the conventions in the platform's modules
-  (`Http` has UTF-8 encode and decode and header lookup in ordinary Laminar) and let the host refuse what it cannot
+  (`Http` has body encoding and decoding and header lookup in ordinary Laminar) and let the host refuse what it cannot
   represent before the program runs (a header that is not UTF-8 is a 400) or after (a bad status is a 500).
 - **The driver turns checked errors into data.** `Driver.respond` catches the contract's error union and returns a
   response, so the wrapper never throws and one signature works for any adapter that might join later.

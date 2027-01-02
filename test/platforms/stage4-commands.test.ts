@@ -185,7 +185,7 @@ describe('tool-free emission', () => {
     test('unknown targets fail before probing', () => {
         const w = workspace();
         expect(() => prepareProject(w.request('browser'))).toThrow(
-            /native, go, ts, ts-browser, wasm or wasm-direct-browser/,
+            /native, go, ts, ts-browser, wasm, wasm-direct-browser or android/,
         );
     });
 });

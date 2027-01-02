@@ -15,6 +15,7 @@ import {
     type UnwindStep,
     type Instance,
     type EncodedLiteral,
+    stepName,
 } from './typed-ir.ts';
 
 const words = (...items: (Node | string)[]): Node => l.l(' ', items);
@@ -168,7 +169,7 @@ export function ltyped(program: TypedProgram): Node {
         const slot = (s: SlotRef): Node =>
             l.l('', [
                 place(s.place),
-                ...s.path.map((p) => `.${p}`),
+                ...s.path.map((p) => `.${stepName(p)}`),
                 ...(s.permit ? [`@${loan(s.permit)}`] : []),
             ]);
         const pattern = (p: IRPattern): Node => {

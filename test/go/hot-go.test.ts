@@ -145,7 +145,8 @@ const emit = (source: string, slots: HotSlots, module = false, optimize = false)
     const hot = new HotVersion(slots, module);
     return { hot, emitted: emitProject(project(source), { hot, optimize }) };
 };
-const directory = 'laminar_generated/bindings';
+// Generated files are staged beside the host module they serve.
+const directory = 'host/host/go/laminar_generated/bindings';
 const text = (emitted: EmittedBoundary, name: string) =>
     emitted.files.find((f) => f.path === `${directory}/${name}`)?.text;
 

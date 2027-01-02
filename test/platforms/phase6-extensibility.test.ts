@@ -217,7 +217,9 @@ function diffSteps(from: string, to: string) {
     const b = join(walkthrough, to);
     const before = new Set(files(a));
     const after = new Set(files(b));
-    const same = (path: string) => readFileSync(join(a, path)).equals(readFileSync(join(b, path)));
+    // Each step's files open with a comment that names the step, which is not an edit.
+    const body = (path: string) => readFileSync(path, 'utf8').replace(/^(\/\/.*\n)+/, '');
+    const same = (path: string) => body(join(a, path)) === body(join(b, path));
     return {
         added: [...after].filter((path) => !before.has(path)).sort(),
         removed: [...before].filter((path) => !after.has(path)).sort(),

@@ -231,7 +231,17 @@ export function interpolate(
             );
         shown.push({ kind: 'literal', text: part.tail });
     }
-    const all = joinLiterals(shown);
+    return buildText(low, b, joinLiterals(shown));
+}
+
+/** The String that interpolation makes of one value alone, for a pointer to it in a local. */
+export function displayed(low: WasmLowering, b: Builder, id: string, pointer: I): I {
+    if (layout(low, id).kind === 'string') return pointer;
+    return buildText(low, b, joinLiterals(showValue(low, b, id, pointer, false)));
+}
+
+/** Makes one String of parts whose values are all in locals. */
+function buildText(low: WasmLowering, b: Builder, all: readonly Shown[]): I {
     if (!all.length) return text(low, b, '');
     if (all.length === 1 && all[0]!.kind === 'literal') return text(low, b, all[0]!.text);
 

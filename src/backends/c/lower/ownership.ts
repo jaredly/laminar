@@ -7,7 +7,7 @@ import type { Data } from '../storage.ts';
 import { cText } from './code.ts';
 import { countCopy } from './counters.ts';
 import type { Layouts } from './layouts.ts';
-import { copyTable, dropTableSlots, isTable } from './maps.ts';
+import { isTable, tableFields } from './table-layouts.ts';
 import type { CLowering } from './module.ts';
 
 /** A closure record: an environment and a `dispose` entry, plus one entry per invocation shape. */
@@ -50,7 +50,7 @@ function shareCallable(low: CLowering, expr: Expr, id: string): Expr {
 export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
     const { element, layout, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { caseMember, cc, field, joinCode, payload } = low.code;
+    const { caseMember, cc, dot, field, joinCode, payload } = low.code;
     const { unionHelper, vectorHelper } = low.registry;
     const l = layout(id);
     if (isCallable(low.layouts, id)) return shareCallable(low, expr, id);
@@ -82,6 +82,8 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
             },
         )}(${expr})`;
     if (l.kind === 'string') return cc`${use('string_dup')}(${expr})`;
+    if (l.kind === 'string_builder')
+        return cc`(${type(id)}){${use('builder_dup')}(${dot(expr, 'cell')})}`;
     if (l.kind === 'vector')
         return cc`${vectorHelper(
             'dup',
@@ -178,7 +180,7 @@ function duplicateByLooping(low: CLowering, id: string): Statement[] {
  */
 export function reaches(layouts: Layouts, id: string): boolean {
     const l = layouts.layout(id);
-    if (l.kind === 'string' || l.kind === 'vector' || isTable(l.kind)) return true;
+    if (['string', 'string_builder', 'vector'].includes(l.kind) || isTable(l.kind)) return true;
     if (l.kind === 'union')
         return l.fields.some((_, n) => {
             const v = layouts.variant(id, n);
@@ -199,7 +201,7 @@ export function reaches(layouts: Layouts, id: string): boolean {
 export function shareValue(low: CLowering, expr: Expr, id: string): Expr {
     const { layout, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { caseMember, cc, field, joinCode, payload } = low.code;
+    const { caseMember, cc, dot, field, joinCode, payload } = low.code;
     const { unionHelper, vectorHelper } = low.registry;
     const l = layout(id);
     if (!reaches(low.layouts, id)) return expr;
@@ -229,6 +231,8 @@ export function shareValue(low: CLowering, expr: Expr, id: string): Expr {
             },
         )}(${expr})`;
     if (l.kind === 'string') return cc`${use('string_share')}(${expr})`;
+    if (l.kind === 'string_builder')
+        return cc`(${type(id)}){${use('builder_share')}(${dot(expr, 'cell')})}`;
     if (isTable(l.kind))
         return cc`${low.registry.nativeHelper(
             'table_share',
@@ -360,6 +364,8 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
         body.push(cc`${name}(${data.expression});`);
     } else if (l.kind === 'string') {
         body.push(cc`${use('string_drop')}(${data.expression});`);
+    } else if (l.kind === 'string_builder') {
+        body.push(cc`${use('builder_drop')}(${dot(data.expression, 'cell')});`);
     } else if (isTable(l.kind)) {
         const id = data.layout;
         const name = low.registry.nativeHelper(
@@ -420,4 +426,47 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
                 drop(low, { expression: field(data.expression, i), layout: f.layout }, body);
         });
     }
+}
+
+export function dropTableSlots(low: CLowering, id: string): Statement[] {
+    const [key, value] = tableFields(low, id);
+    const each: Statement[] = [{ head: 'if (!table.slots[i].occupied)', body: ['continue;'] }];
+    drop(low, { expression: 'table.slots[i].key', layout: key }, each);
+    if (value) drop(low, { expression: 'table.slots[i].value', layout: value }, each);
+    each.push('table.slots[i].occupied = false;');
+    return [{ head: 'for (size_t i = 0; i < table.capacity; i++)', body: each }];
+}
+
+function copyTable(low: CLowering, id: string, expression: Expr): Expr {
+    const { type, use } = low.names;
+    const { cc } = low.code;
+    const [key, value] = tableFields(low, id);
+    const copy = low.registry.nativeHelper(
+        'table_copy',
+        id,
+        () => type(id),
+        () => `${type(id)} source`,
+        (body) =>
+            body.push(
+                cc`${type(id)} copy = source;`,
+                { head: 'if (!source.capacity)', body: ['return copy;'] },
+                cc`copy.slots = ${use('allocate_context')}(source.capacity * sizeof *copy.slots);`,
+                {
+                    head: 'for (size_t i = 0; i < source.capacity; i++)',
+                    body: [
+                        'copy.slots[i].occupied = source.slots[i].occupied;',
+                        { head: 'if (!source.slots[i].occupied)', body: ['continue;'] },
+                        'copy.slots[i].hash = source.slots[i].hash;',
+                        cc`copy.slots[i].key = ${duplicate(low, 'source.slots[i].key', key)};`,
+                        ...(value
+                            ? [
+                                  cc`copy.slots[i].value = ${duplicate(low, 'source.slots[i].value', value)};`,
+                              ]
+                            : []),
+                    ],
+                },
+                'return copy;',
+            ),
+    );
+    return cc`${copy}(${expression})`;
 }

@@ -1641,6 +1641,20 @@
         ],
         "deferred": {}
     },
+    "return-borrow-samples.ts:returnBorrowFixtures": {
+        "claimed": [
+            "an independent resource lens leaves its input free",
+            "a true projection keeps its input",
+            "a cleanup that captures an input keeps it",
+            "of two inputs only the retained one stays borrowed",
+            "an owned lens moves through and stays movable",
+            "an indirect call releases as its type says",
+            "a wrapper restates the retaining contract",
+            "a computed argument that changes type is restored at return",
+            "released and retained computed arguments end at their own times"
+        ],
+        "deferred": {}
+    },
     "runtime-import-samples.ts:runtimeImportSamples": {
         "claimed": [
             "round halves up",
@@ -2189,6 +2203,54 @@
             "numbers whose type is learned after the loop, and values that stay generic",
             "closures and old numbers in the passes of a range and a list",
             "loops over built-in sources in arms with several patterns"
+        ],
+        "deferred": {}
+    },
+    "string-builder-samples.ts:builderSamples": {
+        "claimed": [
+            "starts empty and counts bytes",
+            "keeps NUL and a byte order mark",
+            "grows through a recursive function with a lens parameter",
+            "grows in a loop",
+            "is empty after take and can be used again",
+            "copies with dup",
+            "evaluates the value before it lends the builder",
+            "keeps a shared value it appends",
+            "works in a field",
+            "works in a vector",
+            "works in a List",
+            "works in a linear record",
+            "works in a map, where a copy is independent",
+            "moves into a function that finishes it",
+            "replaces and drops builders",
+            "drops a builder when it throws",
+            "passes the natives as functions",
+            "builds a constant"
+        ],
+        "deferred": {}
+    },
+    "string-builder-samples.ts:displayable": {
+        "claimed": [
+            "empty text",
+            "text, which is not quoted",
+            "a Char",
+            "a Char that text escapes",
+            "an Int",
+            "the least Int",
+            "a Float with a fraction",
+            "a whole Float",
+            "a large Float",
+            "a small Float",
+            "a Float that is not a number",
+            "an infinite Float",
+            "a U8",
+            "a U32",
+            "a U64",
+            "a Bool",
+            "unit",
+            "a pair",
+            "a tuple with quoted text",
+            "nested tuples"
         ],
         "deferred": {}
     }

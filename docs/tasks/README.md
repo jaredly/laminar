@@ -77,13 +77,15 @@ It splits into six tasks:
   [comments in generated code](compiler-output-comments.md),
   [highlighting large files](highlight-large-files.md) and
   [measuring async coloring in TypeScript](ts-async-coloring-measurement.md).
+- Playground speed on large apps: [direct Wasm preparation and compilation](wasm-prep-and-compile-time.md)
+  and [building the compiler views](compiler-view-printing-time.md).
 
 ## Text, ordering, and collection follow-ups
 
 Beyond the [Map and Set plan](../done/map-and-set.md) and
-[growable vectors plan](../plans/growable-vectors.md):
+[growable vectors plan](../done/growable-vectors.md):
 
-- [String builders and a Bytes type](string-builder-and-bytes.md): efficient mutable string
+- [String builders and a Bytes type](../done/tasks/string-builder-and-bytes.md) (done): efficient mutable string
   building and UTF-8 byte sequences; independent foundation for parsers, codecs and protocols.
 - [String access, slicing, and search](string-access-and-search.md): character/scalar and substring
   operations without allocating a `List(Char)`, with consistent Unicode behavior across targets.

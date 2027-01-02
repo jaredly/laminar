@@ -24,23 +24,24 @@ export function optionCTypes(header: string): OptionCTypes {
         if (!found) throw Error(`No C type for ${pattern}`);
         return found[1]!;
     };
-    const alias = (name: string): string => match(`typedef (lm_u_[0-9a-f]+) ${name};`);
+    const alias = (name: string): string => match(`typedef (lm_u_\\w+) ${name};`);
     const optTree = alias('lm_app_tree_arg0');
-    const chain = alias('lm_app_chain_arg0');
-    const tree = match(`${optTree}_Some\\((lm_u_[0-9a-f]+) v0\\)`);
-    const kids = match(`(lm_l_[0-9a-f]+) f_6b696473;`);
+    // A union with a declared name is emitted under it; the others have aliases by position.
+    const chain = 'lm_u_LookupChain';
+    const tree = match(`${optTree}_Some\\((lm_u_\\w+) v0\\)`);
+    const kids = match(`(lm_l_\\w+) f_6b696473;`);
     return {
         str: alias('lm_app_maybe_arg0'),
         optOpt: alias('lm_app_nested_arg0'),
-        optInt: match(`typedef struct ${kids} \\{ const (lm_u_[0-9a-f]+) \\*data;`),
+        optInt: match(`typedef struct ${kids} \\{ const (lm_u_\\w+) \\*data;`),
         optTree,
         tree,
-        trees: match(`${tree}_Branch\\((lm_l_[0-9a-f]+) v0\\)`),
+        trees: match(`${tree}_Branch\\((lm_l_\\w+) v0\\)`),
         kids,
-        rec: match(`typedef struct lm_app_record_args \\{\\s*(lm_t_[0-9a-f]+) a0;`),
-        shape: alias('lm_app_shape_arg0'),
+        rec: match(`typedef struct lm_app_record_args \\{\\s*(lm_t_\\w+) a0;`),
+        shape: 'lm_u_LookupShape',
         chain,
-        optChain: match(`${chain}_Link\\(int64_t v0, const (lm_u_[0-9a-f]+) \\*v1\\)`),
+        optChain: match(`${chain}_Link\\(int64_t v0, const (lm_u_\\w+) \\*v1\\)`),
         failing: alias('lm_app_failing_result'),
     };
 }

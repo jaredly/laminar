@@ -121,6 +121,7 @@ export function simpleNative(
         return go`${stringJoin(low, parameters[0]!, parameters[1]!)}(${args[0]}, ${args[1]})`;
     if (op === 'stringStripPrefix')
         return go`${stringStripPrefix(low, result)}(${args[0]}, ${args[1]})`;
+    if (op === 'stringToUtf8') return go`${low.names.type(result)}(${args[0]})`;
     if (op === 'heapsize') return constant(0n);
     if (op === '[::]') return zero(result);
     if (op === '[:push:]') return go`append(${args[0]}, ${args[1]})`;
@@ -245,6 +246,43 @@ function stringStripPrefix(low: GoLowering, result: string): string {
             go`return ${tagged(result, none, zero(noneVariant.layout))}`,
         ],
     }));
+}
+
+/** `String.fromUtf8` of a vector that the caller keeps. */
+export function stringFromUtf8(low: GoLowering, result: string, bytes: Expr, vector: string): Expr {
+    const { layout, tagOf, variant } = low.layouts;
+    const { type } = low.names;
+    const { go, member, tagged } = low.code;
+    const ok = tagOf(result, 'Ok'),
+        err = tagOf(result, 'Err');
+    const error = variant(result, err);
+    if (variant(result, ok).boxed || error.boxed)
+        return unsupported('Result payloads must be stored by value');
+    const offset = layout(error.layout).fields[0]!.name;
+    const helper = low.registry.unionHelper('string_from_utf8', result, (name) => {
+        low.registry.pkg('unicode/utf8');
+        return {
+            signature: goText`func ${name}(bytes ${type(vector)}) ${type(result)}`,
+            body: [
+                {
+                    head: 'for i := 0; i < len(bytes);',
+                    body: [
+                        'c, size := utf8.DecodeRune(bytes[i:])',
+                        {
+                            // U+FFFD itself takes three bytes.
+                            head: 'if c == utf8.RuneError && size == 1',
+                            body: [
+                                go`return ${tagged(result, err, go`${type(error.layout)}{${member(offset)}: int64(i)}`)}`,
+                            ],
+                        },
+                        'i += size',
+                    ],
+                },
+                go`return ${tagged(result, ok, 'string(bytes)')}`,
+            ],
+        };
+    });
+    return go`${helper}(${bytes})`;
 }
 
 /** `String.charCount`: the number of Unicode scalar values in a string. */

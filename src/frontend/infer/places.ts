@@ -246,6 +246,7 @@ export class PlaceEnvironment implements RootEnds {
     ): void {
         // Naming a place does not use it: whoever uses it checks that it may.
         const initialType = this.at(b.root.type, b.path, NOWHERE);
+        const records = this.records(b.root.type, b.path);
         const loc = (node as { loc?: number } | undefined)?.loc;
         if (kind === 'local' && loc !== undefined && this.context.options.plainBinders?.has(loc))
             this.solver.require('Copyable', initialType, loc, [
@@ -273,6 +274,7 @@ export class PlaceEnvironment implements RootEnds {
             definition,
             place: b.root.place!,
             path: [...b.path],
+            ...records,
             kind,
             borrow: b.permit?.id,
             access: () => this.access(b),
@@ -498,6 +500,29 @@ export class PlaceEnvironment implements RootEnds {
     /** The undecided reads of the place `b` names and of its parts. */
     pendingWithin(b: Binding): { path: Step[]; copy: Copy }[] {
         return [...(b.root.pending?.values() ?? [])].filter((e) => startsWith(e.path, b.path));
+    }
+    /**
+     * The `records` of `path` into a place that holds `type` (see `BindingRecord.records`), to
+     * spread into what has the path: nothing where it names no field.
+     */
+    records(type: Ty, path: Step[]): { records?: Ty[] } {
+        const records: Ty[] = [];
+        let t = type;
+        for (const step of path) {
+            if (typeof step === 'string' && step !== UNWRAP) {
+                const p = this.solver.prune(t);
+                // `at`, below, reports a value that is no longer a record.
+                if (p.tag === 'record')
+                    records.push(
+                        record(
+                            p.fields.map((f) => ({ name: f.name, type: tuple() })),
+                            p.rest,
+                        ),
+                    );
+            }
+            t = this.at(t, [step], NOWHERE);
+        }
+        return records.length ? { records } : {};
     }
     at(type: Ty, path: Step[], loc: number): Ty {
         let t = type;

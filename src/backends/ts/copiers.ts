@@ -121,6 +121,7 @@ export function createTsCopiers(
                 if (scalars.has(type.name)) return remember('share');
                 // The table's copier preserves lookup evidence, capacity and slot order.
                 if (type.name === 'Map' || type.name === 'Set') return remember('runtime');
+                if (type.name === 'StringBuilder') return remember('runtime');
                 if (opaque.has(type.name)) return remember('runtime');
                 if (type.name === 'Vector' && type.args.length === 1)
                     return make('copyVector', () => ({

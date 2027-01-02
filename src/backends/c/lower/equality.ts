@@ -1,7 +1,7 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { isWordStorage } from '@/src/scalars.ts';
 import { unsupported } from './layouts.ts';
-import { equalTables, isTable } from './maps.ts';
+import { isTable, tableFields } from './table-layouts.ts';
 import type { CLowering } from './module.ts';
 
 /** The layouts C compares with `==` and passes to a host by value. */
@@ -59,6 +59,7 @@ export function equalValues(low: CLowering, left: Expr, right: Expr, id: string)
                 'return 1;',
             );
         })}(${left}, ${right})`;
+    if (l.kind === 'string_builder') return unsupported('Equality of a string builder');
     if (l.fields.some((f) => f.kind !== 'value'))
         return unsupported('Equality of a value holding code');
     return cc`${pairHelper('equal', id, (body) =>
@@ -78,4 +79,64 @@ export function equalValues(low: CLowering, left: Expr, right: Expr, id: string)
             )};`,
         ),
     )}(${left}, ${right})`;
+}
+
+/** The slot that holds `key`, or the empty one where it would go. */
+export function probe(low: CLowering, id: string): string {
+    const { type } = low.names;
+    const { cc } = low.code;
+    const [key] = tableFields(low, id);
+    return low.registry.nativeHelper(
+        'table_probe',
+        id,
+        () => 'size_t',
+        () => `${type(id)} table, uint64_t hash, ${type(key)} key`,
+        (body) =>
+            body.push(
+                'size_t mask = table.capacity - 1;',
+                'size_t i = (size_t)hash & mask;',
+                {
+                    head: 'while (table.slots[i].occupied)',
+                    body: [
+                        {
+                            head: cc`if (table.slots[i].hash == hash && ${equalValues(low, 'table.slots[i].key', 'key', key)})`,
+                            body: ['break;'],
+                        },
+                        'i = (i + 1) & mask;',
+                    ],
+                },
+                'return i;',
+            ),
+    );
+}
+
+function equalTables(low: CLowering, id: string, left: Expr, right: Expr): Expr {
+    const { cc } = low.code;
+    const [, value] = tableFields(low, id);
+    const equal = low.registry.pairHelper('table_equal', id, (body) =>
+        body.push(
+            { head: 'if (left.length != right.length)', body: ['return false;'] },
+            {
+                head: 'for (size_t i = 0; i < left.capacity; i++)',
+                body: [
+                    { head: 'if (!left.slots[i].occupied)', body: ['continue;'] },
+                    cc`size_t j = ${probe(low, id)}(right, left.slots[i].hash, left.slots[i].key);`,
+                    {
+                        head: 'if (!right.slots[j].occupied)',
+                        body: ['return false;'],
+                    },
+                    ...(value
+                        ? [
+                              {
+                                  head: cc`if (!${equalValues(low, 'left.slots[i].value', 'right.slots[j].value', value)})`,
+                                  body: ['return false;'],
+                              },
+                          ]
+                        : []),
+                ],
+            },
+            'return true;',
+        ),
+    );
+    return cc`${equal}(${left}, ${right})`;
 }

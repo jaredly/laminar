@@ -8,7 +8,7 @@ import { assertEqualText, type DisplayShape } from '@/src/display-shape.ts';
 import { appendLiteral, finishText, renderer } from './render.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { importName, requireImport, type RuntimeImport } from '@/src/runtime-imports.ts';
-import { loadField, projectionContext, storeField } from '../layout.ts';
+import { loadField, projectionContext, storeField, vectorBox } from '../layout.ts';
 import {
     call,
     f64,
@@ -25,6 +25,7 @@ import { add, drop, global, globalSet, load, op, ret, store, trap } from '../run
 import { Builder, blockLoop, each, eachCons } from './builder.ts';
 import { endpoint } from './patterns.ts';
 import {
+    elementBytes,
     loadStorageField,
     maxPlanLength,
     planRecordLayout,
@@ -33,6 +34,7 @@ import {
     type StoragePlan,
 } from './storage.ts';
 import { clone, disposer, equality } from './values.ts';
+import { stringBuilderNatives } from './string-builders.ts';
 import { tableNatives } from './table-natives.ts';
 import {
     errorPayloadRecord,
@@ -52,6 +54,7 @@ import {
     text,
     unit,
     unsupported,
+    variantLayout,
     type WasmLowering,
 } from './module.ts';
 
@@ -533,6 +536,72 @@ function stringJoin({ low, b, a, c, argLayouts, result }: NativeCall): I {
     return headerRecord(low, b, result, data, get(total));
 }
 
+/** Whether a vector keeps each `U8` inline, as one byte. Otherwise it has a boxed slot for each. */
+function inlineBytes(low: WasmLowering, vectorLayout: string): boolean {
+    const plan = vectorPlan(low, vectorLayout);
+    if (!plan) return false;
+    if (plan.kind !== 'scalar' || plan.fields[0]?.kind !== 'u8' || plan.stride !== 1)
+        return unsupported('Inline U8 storage is not one byte for each element');
+    return true;
+}
+
+/** `String.toUtf8`: a new vector of the string's bytes, which shares nothing with the string. */
+function stringToUtf8({ low, b, a, argLayouts, result }: NativeCall): I {
+    const bytes = b.save(loadField(headerField(low, argLayouts[0]!, 0), a)),
+        length = b.save(loadField(headerField(low, argLayouts[0]!, 1), a));
+    const inline = inlineBytes(low, result),
+        stride = inline ? 1 : 4;
+    b.emit(iff(op('i32.gt_u', length, i32(maxPlanLength(stride))), trap(1)));
+    const data = b.save(call('allocate', inline ? length : op('i32.mul', length, i32(stride))));
+    if (inline) b.emit(ins('memory.copy', [data, bytes, length]));
+    else
+        each(b, length, (k) => {
+            const box = b.scalar(ins('i32.load8_u', [add(bytes, k)]), 'i32');
+            b.emit(store(add(data, op('i32.mul', k, i32(stride))), box));
+        });
+    return headerRecord(low, b, result, data, length);
+}
+
+/**
+ * `String.fromUtf8`: `Ok` with a new string, or `Err` with where the focused bytes stop being
+ * UTF-8. Inline bytes are checked where they are, and boxed ones are gathered first.
+ */
+function stringFromUtf8({ low, b, a, argLayouts, result }: NativeCall): I {
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const vector = b.save(call('lens_get', a));
+    const source = b.save(loadField(headerField(low, vectorLayout, 0), vector)),
+        length = b.save(loadField(headerField(low, vectorLayout, 1), vector));
+    const inline = inlineBytes(low, vectorLayout);
+    const bytes = inline ? source : b.save(call('allocate', length));
+    if (!inline)
+        each(b, length, (k) =>
+            b.emit(
+                ins('i32.store8', [
+                    add(bytes, k),
+                    load(load(add(source, op('i32.mul', k, i32(4))))),
+                ]),
+            ),
+        );
+    const invalid = b.save(call('utf8_invalid_at', bytes, length)),
+        made = b.local();
+    const ok = b.into(() => {
+        const text = inline
+            ? call('string_slice', bytes, i32(0), length)
+            : headerRecord(low, b, variantLayout(low, result, 'Ok'), bytes, length);
+        b.emit(set(made, call('make_union', i32(tag(low, 'Ok')), text)));
+    });
+    const err = b.into(() => {
+        const errorLayout = variantLayout(low, result, 'Err'),
+            offset = physicalFields(low, errorLayout)[0];
+        if (offset?.access !== 'inline') return unsupported('A UTF-8 error has no inline offset');
+        const error = b.alloc(physicalLayout(low, errorLayout).size);
+        b.emit(storeField(offset, error, op('i64.extend_i32_u', invalid)));
+        b.emit(set(made, call('make_union', i32(tag(low, 'Err')), error)));
+    });
+    b.emit(iff(op('i32.eq', invalid, i32(-1)), ok, err));
+    return get(made);
+}
+
 /** Writes a standard boxed element value into inline element storage. */
 function storePlanElement(
     low: WasmLowering,
@@ -592,24 +661,69 @@ function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan
     return boxed;
 }
 
-/** `[:push:]`: a new vector one element longer, with the element at the end. */
-function push({ low, b, a, c, argLayouts, result }: NativeCall): I {
-    const inputData = headerField(low, argLayouts[0]!, 0),
-        inputLength = headerField(low, argLayouts[0]!, 1);
-    const old = b.save(loadField(inputLength, a)),
-        n = b.save(add(old, i32(1)));
-    const plan = vectorPlan(low, result),
-        stride = plan?.stride ?? 4;
-    if (plan) {
-        b.emit(iff(op('i32.ge_u', old, i32(maxPlanLength(stride))), trap(1)));
-    }
-    const data = b.save(call('allocate', stride === 1 ? n : op('i32.mul', n, i32(stride))));
-    const bytes = stride === 1 ? old : op('i32.mul', old, i32(stride));
-    b.emit(ins('memory.copy', [data, loadField(inputData, a), bytes]));
-    const at = add(data, stride === 1 ? old : op('i32.mul', old, i32(stride)));
-    if (plan) storePlanElement(low, b, plan, at, c);
-    else b.emit(store(at, c));
-    return headerRecord(low, b, result, data, n);
+/**
+ * Appends one element to the vector header, doubling the element buffer when it is full. The
+ * header is updated in place, so every holder of it sees the new data, length and capacity.
+ */
+export function appendVectorElement(
+    b: Builder,
+    header: I,
+    plan: StoragePlan | undefined,
+    storeElement: (address: I) => void,
+): void {
+    const stride = plan?.stride ?? 4,
+        limit = maxPlanLength(stride);
+    const old = b.save(load(header, vectorBox.length));
+    b.emit(iff(op('i32.ge_u', old, i32(limit)), trap(1)));
+    const capacity = b.save(load(header, vectorBox.capacity));
+    const data = b.local();
+    b.emit(
+        iff(
+            op('i32.lt_u', old, capacity),
+            [set(data, load(header, vectorBox.data))],
+            b.into(() => {
+                const next = b.local();
+                b.emit(set(next, i32(Math.min(4, limit))));
+                b.emit(
+                    iff(capacity, [
+                        set(next, op('i32.mul', capacity, i32(2))),
+                        iff(op('i32.gt_u', capacity, i32(Math.floor(limit / 2))), [
+                            set(next, i32(limit)),
+                        ]),
+                    ]),
+                );
+                const grown = b.save(call('allocate', elementBytes(get(next), stride)));
+                const outgrown = load(header, vectorBox.data);
+                b.emit(ins('memory.copy', [grown, outgrown, elementBytes(old, stride)]));
+                b.emit(store(header, grown, vectorBox.data));
+                b.emit(store(header, get(next), vectorBox.capacity));
+                b.emit(set(data, grown));
+            }),
+        ),
+    );
+    storeElement(add(get(data), elementBytes(old, stride)));
+    b.emit(store(header, add(old, i32(1)), vectorBox.length));
+}
+
+/** `[:push:]`: consumes a vector and appends one element, growing by doubling when full. */
+function push({ low, b, a, c, result }: NativeCall): I {
+    const plan = vectorPlan(low, result);
+    appendVectorElement(b, a, plan, (at) => {
+        if (plan) storePlanElement(low, b, plan, at, c);
+        else b.emit(store(at, c));
+    });
+    return a;
+}
+
+/** `vectorPush`: appends through a replaceable lens, updating the vector header in place. */
+function pushLens({ low, b, a, c, argLayouts }: NativeCall): I {
+    const vector = b.save(call('lens_get', a));
+    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!));
+    appendVectorElement(b, vector, plan, (at) => {
+        if (plan) storePlanElement(low, b, plan, at, c);
+        else b.emit(store(at, c));
+    });
+    return unit;
 }
 
 /** `[:reverse:]`: turns a vector that its caller gives up round, where it is. */
@@ -636,7 +750,7 @@ function reverse({ low, b, a, argLayouts, result }: NativeCall): I {
     return a;
 }
 
-/** `[:pop:]`: takes the last element out of the vector that a lens is of, which has one. */
+/** `[:pop:]` and `vectorTakeLast`: takes the last element out of the focused vector. */
 function pop({ low, b, a, argLayouts }: NativeCall): I {
     const vectorLayout = endpoint(low, argLayouts[0]!);
     const dataField = headerField(low, vectorLayout, 0),
@@ -652,6 +766,66 @@ function pop({ low, b, a, argLayouts }: NativeCall): I {
         ),
     );
     return plan ? materializePlanElement(low, b, plan, address) : load(address);
+}
+
+/** Moves one element of a vector at `from` to `to`, shifting those between by one. */
+export function moveVectorElements(
+    low: WasmLowering,
+    b: Builder,
+    header: I,
+    from: I,
+    to: I,
+    stride: number,
+): void {
+    const data = b.save(load(header));
+    const i = b.save(op('i32.wrap_i64', from)),
+        j = b.save(op('i32.wrap_i64', to));
+    low.moveScratchBytes = Math.max(low.moveScratchBytes, stride);
+    const scratch = global('vector_move_scratch');
+    const at = (index: I) => add(data, elementBytes(index, stride));
+    b.emit(
+        iff(
+            op('i32.ne', i, j),
+            b.into(() => {
+                b.emit(ins('memory.copy', [scratch, at(i), i32(stride)]));
+                b.emit(
+                    iff(
+                        op('i32.lt_u', i, j),
+                        b.into(() => {
+                            b.emit(
+                                ins('memory.copy', [
+                                    at(i),
+                                    at(add(i, i32(1))),
+                                    elementBytes(op('i32.sub', j, i), stride),
+                                ]),
+                            );
+                        }),
+                        b.into(() => {
+                            b.emit(
+                                ins('memory.copy', [
+                                    at(add(j, i32(1))),
+                                    at(j),
+                                    elementBytes(op('i32.sub', i, j), stride),
+                                ]),
+                            );
+                        }),
+                    ),
+                );
+                b.emit(ins('memory.copy', [at(j), scratch, i32(stride)]));
+            }),
+        ),
+    );
+}
+
+/** `vectorMove`: moves the element at `from` to `to`, shifting those between by one. */
+function moveLens({ low, b, a, args, argLayouts }: NativeCall): I {
+    const from = scalarRead(low, argLayouts[1]!, args[1]!),
+        to = scalarRead(low, argLayouts[2]!, args[2]!);
+    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!)),
+        stride = plan?.stride ?? 4;
+    const vector = b.save(call('lens_get', a));
+    moveVectorElements(low, b, vector, from, to, stride);
+    return unit;
 }
 
 /** Exchanges the elements at two addresses. */
@@ -757,20 +931,24 @@ function index(n: NativeCall): I {
     return b.lens(0, b.words([clone]));
 }
 
-/** `swapElements(i, j, vector)`: exchanges the two elements. */
+/** `swapElements(~v, i, j)`: exchanges the two elements. */
 function swapElements(n: NativeCall): I {
-    const { low, b, a, c, x, y, args, argLayouts } = n;
-    const vectorLayout = endpoint(low, argLayouts[2]!);
-    const { vector, length } = vectorAt(low, b, args[2], vectorLayout);
+    const { low, b, args, argLayouts } = n;
+    const first = args[1]!,
+        second = args[2]!,
+        x = scalarRead(low, argLayouts[1]!, first),
+        y = scalarRead(low, argLayouts[2]!, second);
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const { vector, length } = vectorAt(low, b, args[0]!, vectorLayout);
     const plan = vectorPlan(low, vectorLayout),
         stride = plan?.stride ?? 4;
     const dataField = headerField(low, vectorLayout, 0);
-    checkIndex(n, x, a, length);
+    checkIndex(n, x, first, length);
     const address = add(
         loadField(dataField, vector),
         op('i32.mul', op('i32.wrap_i64', x), i32(stride)),
     );
-    checkIndex(n, y, c, length);
+    checkIndex(n, y, second, length);
     const other = add(
         loadField(dataField, vector),
         op('i32.mul', op('i32.wrap_i64', y), i32(stride)),
@@ -779,14 +957,18 @@ function swapElements(n: NativeCall): I {
     return unit;
 }
 
-/** `slice(from, to, vector)`: a borrow of the elements from `from` up to `to`. */
+/** `slice(~v, from, to)`: a borrow of the elements from `from` up to `to`. */
 function slice(n: NativeCall): I {
-    const { low, b, a, c, x, y, args, argLayouts, result, checked } = n;
-    const vectorLayout = endpoint(low, argLayouts[2]!);
-    const { vector, length } = vectorAt(low, b, args[2], vectorLayout);
+    const { low, b, args, argLayouts, result, checked } = n;
+    const from = args[1]!,
+        to = args[2]!,
+        x = scalarRead(low, argLayouts[1]!, from),
+        y = scalarRead(low, argLayouts[2]!, to);
+    const vectorLayout = endpoint(low, argLayouts[0]!);
+    const { vector, length } = vectorAt(low, b, args[0]!, vectorLayout);
     checked(op('i32.or', op('i64.gt_u', x, y), op('i64.gt_u', y, length)), 'InvalidSlice', () => {
         const count = b.scalar(length, 'i64');
-        return errorPayloadRecord(low, b, 'InvalidSlice', [c, count, a]);
+        return errorPayloadRecord(low, b, 'InvalidSlice', [to, count, from]);
     });
     const plan = vectorPlan(low, vectorLayout),
         stride = plan?.stride ?? 4;
@@ -1306,20 +1488,24 @@ function panic({ low, b, a }: NativeCall): I {
  * declare a raw path shared by their boxed wrapper; the rest declare a boxed implementation.
  */
 export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeEntry>([
-    ...Object.entries(tableNatives).map(([name, native]): [string, NativeEntry] => [
-        name,
-        boxed(native),
-    ]),
+    ...Object.entries({ ...tableNatives, ...stringBuilderNatives }).map(
+        ([name, native]): [string, NativeEntry] => [name, boxed(native)],
+    ),
     ['charList', boxed(charList)],
     ['stringByteCount', boxed(stringByteCount)],
     ['stringCharCount', boxed(stringCharCount)],
     ['stringSplit', boxed(stringSplit)],
     ['stringJoin', boxed(stringJoin)],
     ['stringStripPrefix', boxed(stringStripPrefix)],
+    ['stringToUtf8', boxed(stringToUtf8)],
+    ['stringFromUtf8', boxed(stringFromUtf8)],
     ['[::]', boxed(({ low, b, result }) => headerRecord(low, b, result, i32(0), i32(0)))],
     ['[:push:]', boxed(push)],
     ['[:reverse:]', boxed(reverse)],
     ['[:pop:]', boxed(pop)],
+    ['vectorPush', boxed(pushLens)],
+    ['vectorTakeLast', boxed(pop)],
+    ['vectorMove', boxed(moveLens)],
     ['array', boxed(array)],
     ['size', boxed(size)],
     ['[]', boxed(index)],

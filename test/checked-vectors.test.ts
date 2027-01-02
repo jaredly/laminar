@@ -18,27 +18,27 @@ const samples = [
     ],
     [
         'swap',
-        '{let mut v = [:1,2:]\ntry { Vector.swapElements(0, 2, ~v) } catch { IndexOutOfBounds(_) -> () }\n v}',
+        '{let mut v = [:1,2:]\ntry { Vector.swapElements(~v, 0, 2) } catch { IndexOutOfBounds(_) -> () }\n v}',
         [1, 2],
     ],
     [
         'slice bounds',
-        '{let mut v = [:1,2:]\ntry {let s = ~Vector.slice(0, 3, ~v)\n Vector.size(~s)} catch { InvalidSlice({end, length, start}) -> end + length + start }}',
+        '{let mut v = [:1,2:]\ntry {let s = ~Vector.slice(~v, 0, 3)\n Vector.size(~s)} catch { InvalidSlice({end, length, start}) -> end + length + start }}',
         5,
     ],
     [
         'slice writes',
-        '{let mut v = [:1,2,3:]\n{let s = ~Vector.slice(1, 3, ~v)\n s[0] := 4\n Vector.swapElements(0, 1, ~s)\n ()}\n v}',
+        '{let mut v = [:1,2,3:]\n{let s = ~Vector.slice(~v, 1, 3)\n s[0] := 4\n Vector.swapElements(~s, 0, 1)\n ()}\n v}',
         [1, 3, 4],
     ],
     [
         'slice unwind',
-        '{let mut v = [:1,2,3:]\ntry {let s = ~Vector.slice(1, 3, ~v)\n s[0] := 4\n throw Stop } catch { Stop -> () }\n v}',
+        '{let mut v = [:1,2,3:]\ntry {let s = ~Vector.slice(~v, 1, 3)\n s[0] := 4\n throw Stop } catch { Stop -> () }\n v}',
         [1, 4, 3],
     ],
     [
         'nested slice',
-        '{let mut v = [:1,2,3:]\n{let s = ~Vector.slice(0, 3, ~v)\n let t = ~Vector.slice(1, 2, ~s)\n t[0] := 9\n ()}\n v}',
+        '{let mut v = [:1,2,3:]\n{let s = ~Vector.slice(~v, 0, 3)\n let t = ~Vector.slice(~s, 1, 2)\n t[0] := 9\n ()}\n v}',
         [1, 9, 3],
     ],
 ] as const;
@@ -63,7 +63,7 @@ for (const [name, body, expected] of samples) {
 
 for (const body of ['s := [:9:]', 'replace(~s)', 'let moved = s\n s := moved'])
     it(`rejects changing fixed view identity: ${body}`, () => {
-        const source = `fn replace(mut ~x) { x := [:9:] }\nfn invalid() {let mut v = [:1,2:]\n let s = ~Vector.slice(0,1,~v)\n ${body}\n ()}`;
+        const source = `fn replace(mut ~x) { x := [:9:] }\nfn invalid() {let mut v = [:1,2:]\n let s = ~Vector.slice(~v, 0, 1)\n ${body}\n ()}`;
         try {
             checkSource(source);
             throw Error('accepted');
@@ -80,7 +80,7 @@ for (const body of ['s := [:9:]', 'replace(~s)', 'let moved = s\n s := moved'])
 const lenses = `fn replace(mut ~x) { x := [:9:] }
 fn down(n, mut ~x) { if dup(~n) == 0 { x := [:9:] } else { down(n - 1, ~x) } }
 `;
-const view = 'let mut v = [:1,2:]\n let s = ~Vector.slice(0,1,~v)\n';
+const view = 'let mut v = [:1,2:]\n let s = ~Vector.slice(~v, 0, 1)\n';
 for (const [name, body] of [
     ['as a tuple item', 'let mut o = [:7:]\n let t = ~(s, o)\n t := ([:8:], [:6:])'],
     ['inside a constructor', 'let c = ~Some(s)\n c := None'],
@@ -97,7 +97,7 @@ for (const [name, body] of [
 it('preserves fixed permissions through a higher-order view consumer', () => {
     const source = `fn apply(f, mut ~s) { f(~s) }
 { let mut v = [:1,2:]
- try { let s = ~Vector.slice(0, 2, ~v)
+ try { let s = ~Vector.slice(~v, 0, 2)
  apply(Vector.size, ~s) } catch { InvalidSlice(_) -> -1 } }`;
     expect(executeTypedProgram(checkSource(source))).toBe(2);
     for (const target of [goTarget('test'), cTestTarget('test')])

@@ -53,7 +53,7 @@ const headers = [
     'for i in 0.. -1 { f(i) }',
     'for i in !a.. !b { f(i) }',
     'for x in Box.{items: 1} { f(x) }',
-    'for ~x in ~Vector.slice(0, count, ~xs) {\n    f(~x)\n    g(~x)\n}',
+    'for ~x in ~Vector.slice(~xs, 0, count) {\n    f(~x)\n    g(~x)\n}',
 ];
 
 describe('for syntax', () => {
@@ -86,7 +86,7 @@ describe('for syntax', () => {
             pat: { type: 'tuple' },
             source: { type: 'field', name: 'd', target: { type: 'apply' } },
         });
-        expect(loop('for mut ~(a, b) in ~Vector.slice(0, n, ~v) { a = b }')).toMatchObject({
+        expect(loop('for mut ~(a, b) in ~Vector.slice(~v, 0, n) { a = b }')).toMatchObject({
             pat: { type: 'lens', inner: { type: 'tuple' } },
             source: { lens: { type: 'apply', fn: { name: 'slice' } } },
         });

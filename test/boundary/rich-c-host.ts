@@ -9,11 +9,11 @@ export const C_HOST = String.raw`
 #include <string.h>
 #include <stdlib.h>
 
-typedef lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef Payload;
-typedef lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c Inner;
-typedef lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 EmptyWire;
+typedef lm_t_HostPayload Payload;
+typedef lm_t_HostInner Inner;
+typedef lm_t_HostEmpty EmptyWire;
 typedef lm_t_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 BadRecordWire;
-typedef lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 ErrorWire;
+typedef lm_e_HostError ErrorWire;
 typedef lm_t_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a RecoverWire;
 typedef lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd RevealWire;
 

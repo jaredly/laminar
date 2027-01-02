@@ -81,12 +81,11 @@ recomputing it is fine at first. Measure how often that happens before doing any
 
 ## What this does not cover
 
-Checking and optimizing the formatter takes about another 580 ms in each new process (about 430 ms
-and 150 ms). That happens before inference. `checkLibrary` in `src/bundled-members.ts` does not use the
-checked-item store, for this library or the other bundled ones, so it is a smaller, separate fix. A disk
-entry for the lowered formatter could avoid this cost too, but only if it can be found and used without
-the checked library. Today `ConcreteProgram.semantic` carries the library's units, and the verifier
-reads them.
+Optimizing the formatter, which took about 150 ms of each new process, comes before inference. Checking it
+took about 430 ms more, until it joined the checked snapshot of the bundled libraries
+(`src/frontend/bundled-snapshot.ts`), which is decoded instead. A disk entry for the lowered formatter
+could avoid the rest too, but only if it can be found and used without the checked library. Today
+`ConcreteProgram.semantic` carries the library's units, and the verifier reads them.
 
 ## Done when
 

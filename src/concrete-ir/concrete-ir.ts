@@ -46,7 +46,7 @@ export type ConcreteLayout = {
      */
     key: string;
     origin: LayoutOrigin;
-    kind: ScalarStorage | 'unit' | 'record' | 'union' | 'vector' | 'map' | 'set';
+    kind: ScalarStorage | 'unit' | 'record' | 'union' | 'vector' | 'map' | 'set' | 'string_builder';
     fields: ConcreteField[];
 };
 /** Every callable entry receives one opaque environment pointer before its typed arguments. */
@@ -309,7 +309,8 @@ export type ConcreteProgram = {
      * The codes that show a Float, for the backend to call where it makes text itself. They are
      * compiled from `laminar:float-display`, and nothing in the program need call them.
      *
-     * - `display` is present if some interpolation has a Float, also inside a tuple. For C and Go,
+     * - `display` is present if some interpolation or `StringBuilder.append` has a Float, also
+     *   inside a tuple. For C and Go,
      *   whose test program prints the result of each entry, it is present if a result holds a Float
      *   too. It gives what ECMAScript `Number::toString` does, for every Float.
      * - `literal` is present if the display shape of some `assertEqual` has a Float. It gives the

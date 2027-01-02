@@ -316,13 +316,15 @@ function collectEdges(files: ReadonlyMap<string, string>, known: ReadonlySet<str
     for (const [from, text] of files)
         for (const { spec, runtime } of moduleReferences(from, text)) {
             if (!spec.startsWith('.') && !spec.startsWith('@/')) continue;
-            const to = resolveSpecifier(from, spec, known);
+            // `?raw` takes a file as text: it has to be there, but nothing of it is imported.
+            const raw = spec.endsWith('?raw');
+            const to = resolveSpecifier(from, raw ? spec.slice(0, -'?raw'.length) : spec, known);
             if (to === undefined) {
                 const base = spec.startsWith('@/') ? spec.slice(2) : spec;
                 if (!base.includes('laminar_generated/')) missing.push(`${from} <- ${spec}`);
                 continue;
             }
-            if (/\.(m?[jt]sx?|tsx?)$/.test(to)) edges.push({ from, to, spec, runtime });
+            if (!raw && /\.(m?[jt]sx?|tsx?)$/.test(to)) edges.push({ from, to, spec, runtime });
         }
     return { edges, missing };
 }

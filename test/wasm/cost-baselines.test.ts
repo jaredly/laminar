@@ -199,9 +199,9 @@ fn apply(up) { let f = if up { inc } else { dec }
             const counters = workload.counters;
             const dominant = dominantCategory(counters);
             // Direct calls removed most call-boundary scalar boxes and lens descriptors from
-            // these workloads. Large trees are still scalar-box dominated; the sort workloads
-            // are now dominated by unclassified range/aggregate allocations.
-            expect(['scalarBox', 'tuple', 'lensDescriptor', 'unclassified']).toContain(
+            // these workloads. Large trees are still scalar-box dominated; in the sort workloads
+            // the places and lenses for each element read now lead.
+            expect(['scalarBox', 'tuple', 'lensDescriptor', 'placeCell', 'unclassified']).toContain(
                 dominant.category,
             );
             for (const category of ALLOCATION_CATEGORIES)
