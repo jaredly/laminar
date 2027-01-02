@@ -2,7 +2,7 @@ import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
 import { decodeDeclarationIdentity, definitionIdentity } from './identity.ts';
 import { impliesPredicate, type Bound } from './constraints.ts';
-import { firstBy, freezeChecked, freezeTree } from './elaborated.ts';
+import { firstBy, freezeChecked } from './elaborated.ts';
 import { type Decl, type Linear, type TestItem, type TypeDecl } from './ast.ts';
 import {
     Group,
@@ -539,7 +539,7 @@ export class Checker {
             if (type.linear) entry.linearResult = true;
             if (type.opaque) entry.opaqueResult = true;
         }
-        importedConstructors.set(scheme, { key, type, entry: freezeTree(entry) });
+        importedConstructors.set(scheme, { key, type, entry: freezeChecked(entry) });
         return entry;
     }
     private constructorImports(): IRScheme[] {
@@ -562,7 +562,7 @@ export class Checker {
     }
     private hostedDefinitions = new Set<string>();
     declareHosted(item: Linear & { type: 'fn' }, declaration: Decl): void {
-        // Edited before it is installed, since a published scheme is frozen.
+        // Edited before it is installed, since nobody may change a published scheme.
         const signature = this.checkSignature(item, declaration);
         // A read-only runtime borrow accepts either permission. This implicit capability
         // parameter is supplied by the selected compiler template, not a source native ID.

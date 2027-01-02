@@ -1,7 +1,7 @@
 import { handleStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import { stableHash } from '../stable-hash.ts';
 import { BackendDiagnostic, targetKey, type TargetConfig } from '../backend/target.ts';
-import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import { child, key } from '../keys.ts';
 import { memberKey, representationKey } from '../representations/representation-key.ts';
@@ -228,7 +228,7 @@ export class ConcreteLayoutTable {
                 );
             this.layouts.set(
                 id,
-                freezeTree({
+                freezeChecked({
                     id,
                     key,
                     origin: structuredClone(origin),
@@ -249,7 +249,7 @@ export class ConcreteLayoutTable {
         if (!this.abis.has(id))
             this.abis.set(
                 id,
-                freezeTree({
+                freezeChecked({
                     id,
                     key,
                     environment: 'opaque-pointer',

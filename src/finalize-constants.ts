@@ -26,7 +26,7 @@ import { constantKeys } from './constant-keys.ts';
 import { child, key, structureKey } from './keys.ts';
 import type { LoweringMemo } from './cache-types.ts';
 import { evaluateConstants } from './eval-constants.ts';
-import { freezeTree, type SemanticType } from './frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from './frontend/elaborated.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { countUses } from './optimized-ir/native.ts';
 import {
@@ -75,7 +75,7 @@ export function finalizeConstants<P extends TypedProgram>(
             options.lowering?.refine(unit, made, key('constant', child(structureKey(extra))));
         return made;
     });
-    const finished = freezeTree({ ...program, units, constants: pool.entries });
+    const finished = freezeChecked({ ...program, units, constants: pool.entries });
     if (verifyIR) {
         verifyFinalizedConstants(finished);
         verifyTypedProgram(finished);
@@ -249,7 +249,7 @@ function folded(
         }
         if (callees.size) dropUnused(root, callees);
     }
-    return [freezeTree(copy), reads];
+    return [freezeChecked(copy), reads];
 }
 
 /**
@@ -396,7 +396,7 @@ function build(unit: IRUnit, entry: ConstantEntry, imports: Schemes): IRUnit {
     };
     body.result = make(entry.value, entry.type);
     const rebuilt: IRFunction = { ...fn, body };
-    return freezeTree({
+    return freezeChecked({
         ...unit,
         // The initializer's own bindings and loans are gone with the code that used them.
         bindings: unit.bindings.filter((b) => b.kind === 'global'),

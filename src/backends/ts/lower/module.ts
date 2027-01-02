@@ -205,7 +205,7 @@ export type TsModule = {
     readonly suspending: boolean;
     readonly symbolicViews: boolean;
     readonly descriptors: ReturnType<typeof reportingDescriptors>;
-    /** Asked for once: those of a program that is not frozen are computed again for each call. */
+    /** Asked for once: those of a program the optimizer did not make are computed again for each call. */
     readonly facts: ProgramIndex;
     readonly instructionFacts: ReturnType<typeof indexFacts>['instructionFacts'];
     readonly checkedEdges: ReturnType<typeof indexFacts>['checkedEdges'];

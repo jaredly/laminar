@@ -17,7 +17,7 @@ import {
 import { assertEqualText } from './display-shape.ts';
 import { displayChar, displayFloat, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
-import { freezeTree } from './frontend/elaborated.ts';
+import { freezeChecked } from './frontend/elaborated.ts';
 import {
     pathNames,
     armPatterns,
@@ -466,6 +466,9 @@ export function executeTypedProgram(
  * Executes only typed IR. It does not call source inference, AST lowering, or the old evaluator.
  * Nothing runs until the first `next`. The program pauses at each input request, so a host that
  * cannot block can answer later; to stop a paused program, drop it.
+ *
+ * `program` is read as it runs, not copied, so the caller must not change it until the run is
+ * over, nor while a closure that the run made can still be called.
  */
 export function* startTypedProgram(
     program: TypedProgram,
@@ -485,14 +488,10 @@ function* runTypedProgram(
     options: Omit<ReferenceOptions, 'stdin' | 'key'>,
 ): Execution {
     let rng = 0;
-    // The evaluator writes nothing to the program, so a copy only guards against its holder
-    // changing it during or between runs. None is needed for one that is already frozen
-    // (`freezeTree` is deep), or for a constant run, which ends before it returns to the holder.
-    // A linked run is copied: `unitFingerprints` is keyed by unit, and units are shared between
-    // the programs of a session.
-    if (verifyIR) program = freezeTree(structuredClone(program));
-    else if (options.link || (!options.constants && !Object.isFrozen(program)))
-        program = structuredClone(program);
+    // The evaluator writes nothing to the program. Verification runs a frozen copy, to prove it
+    // without freezing what the caller holds. A linked run is always of a copy:
+    // `unitFingerprints` is keyed by unit, and units are shared between the programs of a session.
+    if (verifyIR || options.link) program = freezeChecked(structuredClone(program));
     // Validate the entire compilation unit before executing any effects.
     if (verifyIR) verifyTypedProgram(program);
     const descriptors = reportingDescriptors(program.nominalTypes);
@@ -553,7 +552,8 @@ function* runTypedProgram(
     const permanent = new Map<string, Data>();
     /**
      * Mark each opaque value in a decoded constant. A value that runs is marked as the instruction
-     * that made it finishes, but no instruction made these, and once frozen they cannot be marked.
+     * that made it finishes, but no instruction made these. It comes before they are frozen, which
+     * they are under verification.
      */
     const markConstant = (value: Data, type: SemanticType): void => {
         const each = (items: readonly Data[], typeAt: (n: number) => SemanticType | undefined) =>
@@ -587,10 +587,11 @@ function* runTypedProgram(
         if (value === undefined) {
             const kept = pool?.get(definition);
             if (!kept) return undefined;
-            // Frozen, so a write through any alias is a fault here rather than a changed constant.
+            // Every read shares it. Under verification it is frozen, so that a write through any
+            // alias is a fault here rather than a changed constant.
             value = decodeConstant(kept.value);
             if (descriptors.size) markConstant(value, kept.type);
-            freezeTree(value);
+            freezeChecked(value);
             permanent.set(definition, value);
         }
         return value;

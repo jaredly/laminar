@@ -14,7 +14,7 @@
 import { key } from '../keys.ts';
 import type { LoweringMemo } from '../cache-types.ts';
 import { nativeDefinition } from '../definition-names.ts';
-import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from '../frontend/elaborated.ts';
 import { runtimeDefinition } from '../runtime-services.ts';
 import { droppability } from '../typed-ir/hosted-waits.ts';
 import {
@@ -80,7 +80,7 @@ export function settleSends<P extends TypedProgram>(program: P, lowering?: Lower
             // Reserved before its body is read: a recursive use is of the same instance.
             made.set(definition, unit);
             const body = settledUnit(unit, parameters, renaming(quantified, definition));
-            const instance = freezeTree({
+            const instance = freezeChecked({
                 ...body,
                 id: definition,
                 definition,
@@ -111,7 +111,7 @@ export function settleSends<P extends TypedProgram>(program: P, lowering?: Lower
     const units = program.units.map((unit) => {
         const all = uses.get(unit)!;
         if (all.every((use) => settled(use, none) === use)) return unit;
-        const changed = freezeTree(settledUnit(unit, none));
+        const changed = freezeChecked(settledUnit(unit, none));
         lowering?.refine(unit, changed, usesKey(changed));
         return changed;
     });

@@ -336,7 +336,7 @@ function bindPlatformProject(
         resolved.requirementItems,
         input.contract,
     );
-    // The lowered units are frozen and share no checker-owned mutable state, so they are not cloned.
+    // Nobody may change a lowered unit (verification freezes them), so they are not cloned.
     // Only the containers that preparing it rewrites (`units`, `imports`) are copied.
     const lowered = lower();
     const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };

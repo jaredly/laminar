@@ -31,7 +31,7 @@
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import { stableHash } from './stable-hash.ts';
 import type { IRScheme, IRUnit, SchemeSource } from './typed-ir/typed-ir.ts';
-import { freezeTree, isElaboration } from './frontend/elaborated.ts';
+import { freezeChecked, isElaboration } from './frontend/elaborated.ts';
 import { lowerTypedUnit, unitOrigins } from './typed-ir/lower-typed.ts';
 import { LOWERING_VERSION, OPTIMIZER_VERSION } from './stage-versions.ts';
 import type {
@@ -171,7 +171,7 @@ export class UnitIRCache implements LoweringMemo, OptimizationMemo {
             if (held) this.#touch(this.#constants, key, held);
             return held;
         },
-        put: (key, value) => this.#touch(this.#constants, key, freezeTree(value)),
+        put: (key, value) => this.#touch(this.#constants, key, freezeChecked(value)),
     };
 
     constructor(maxUnits = DEFAULT_MAX_UNITS) {
@@ -291,11 +291,11 @@ export class UnitIRCache implements LoweringMemo, OptimizationMemo {
 
     /**
      * `unit` as it is when written where `origins` say, which is itself if it is: the same unit
-     * with other origins, shared, frozen, and still known to this cache as `unit` is.
+     * with other origins, shared, so never changed, and still known to this cache as `unit` is.
      */
     #place(unit: IRUnit, origins: IRUnit['origins']): IRUnit {
         if (samePlaces(unit.origins, origins)) return unit;
-        const moved = freezeTree({ ...unit, origins });
+        const moved = freezeChecked({ ...unit, origins });
         const content = this.#content.get(unit);
         if (content !== undefined) this.#content.set(moved, content);
         const key = this.#optimizedKeys.get(unit);

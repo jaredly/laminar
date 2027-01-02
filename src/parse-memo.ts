@@ -1,7 +1,6 @@
-import { freezeTree } from './frontend/elaborated.ts';
+import { freezeChecked } from './frontend/elaborated.ts';
 import { child, key, structureKey } from './keys.ts';
 import { parseSource, type Parse, type ParseReport } from './parse.ts';
-import { verifyIR } from './verification.ts';
 
 /** About a hundred modules. Syntax trees are many times the size of their text. */
 export const DEFAULT_MAX_PARSED_CHARACTERS = 500_000;
@@ -34,7 +33,7 @@ export class ParseMemo {
         }
         this.stats.misses++;
         const report = parseSource(source, options);
-        if (verifyIR) freezeTree(report);
+        freezeChecked(report);
         const size = source.length;
         if (size > this.#maxCharacters) return report;
         this.#reports.set(memoKey, { report, size });

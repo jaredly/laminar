@@ -1,4 +1,4 @@
-import { freezeTree } from '../frontend/elaborated.ts';
+import { freezeChecked } from '../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
 import { child, key } from '../keys.ts';
 
@@ -109,7 +109,7 @@ export function targetConfig(config: TargetConfig): TargetConfig {
             'An Android ABI target needs the android runtime',
         );
     }
-    return freezeTree({
+    return freezeChecked({
         ...config,
         toolchain: { ...config.toolchain },
         features: [...new Set(config.features)].sort(),

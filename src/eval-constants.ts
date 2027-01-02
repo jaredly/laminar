@@ -4,7 +4,7 @@
  * may hold, so every target is given the same values.
  */
 import { startTypedProgram, type Data } from './eval-typed.ts';
-import { freezeTree, type SemanticType } from './frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from './frontend/elaborated.ts';
 import { fieldNames } from './runtime-values.ts';
 import {
     ConstantDiagnostic,
@@ -233,8 +233,8 @@ function encodeEntry(
             ),
         };
     };
-    const encoded = freezeTree(encode(value, result.value, undefined));
-    return freezeTree({
+    const encoded = freezeChecked(encode(value, result.value, undefined));
+    return freezeChecked({
         definition,
         type: result.value,
         quantified: unit.signature.quantified,

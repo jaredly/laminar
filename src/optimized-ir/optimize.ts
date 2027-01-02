@@ -4,6 +4,7 @@ import { borrowedArms, expandArms } from '../typed-ir/expand-arms.ts';
 import type { IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { OptimizationMemo } from '../cache-types.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
+import { settleBody } from './facts.ts';
 import { simplifyUnit } from './simplify.ts';
 import { canonicalizeUnitCopyReads } from './copy-read.ts';
 import { canonicalizeUnitNativeCalls } from './native.ts';
@@ -12,7 +13,7 @@ import { verifyOptimizedProgram } from './verify.ts';
 
 /**
  * One unit prepared: cloned, so the input is never mutated, then run through the passes, which
- * each read that unit alone (see `src/unit-cache.ts`), then frozen whole.
+ * each read that unit alone (see `src/unit-cache.ts`), then frozen whole under verification.
  */
 function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
     const clone = clonePlain(unit);
@@ -32,9 +33,9 @@ function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
  * Single preparation boundary. No target-specific options and no input mutation.
  *
  * Units are prepared one at a time, and one the caller's `OptimizationMemo` (`src/unit-cache.ts`)
- * lowered is prepared once: later programs share the frozen result. Only what is whole-program
- * is made for every program: the clone of everything but the units. Facts are not made here: a
- * backend that reads any asks `factsOf`.
+ * lowered is prepared once: later programs share the result, which nobody may change. Only what
+ * is whole-program is made for every program: the clone of everything but the units. Facts are not
+ * made here: a backend that reads any asks `factsOf`.
  * Without a memo every unit is prepared fresh. The memo is explicit: nothing global links a unit
  * to the cache that lowered it.
  */
@@ -59,6 +60,7 @@ export function optimizeTypedProgram(
         passesEnabled: passes,
     };
     freezeFresh(result);
+    settleBody(body);
     if (verifyIR) verifyOptimizedProgram(result);
     return result;
 }

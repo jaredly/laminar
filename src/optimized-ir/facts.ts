@@ -8,24 +8,32 @@ import { nestedBlocks, type IRBlock, type TypedProgram } from '../typed-ir/typed
 import type { InstructionFacts, OptimizedProgram, ProgramIndex } from './optimized-ir.ts';
 
 const known = new WeakMap<TypedProgram, ProgramIndex>();
+/** The bodies the optimizer made, which nobody may change. */
+const settled = new WeakSet<TypedProgram>();
+
+/** Say that `body` will not change from now on, so that its facts are kept. */
+export function settleBody(body: TypedProgram): void {
+    settled.add(body);
+}
 
 /**
  * What the whole program says about its instructions and blocks. Each fact is computed when it is
  * first read, since most backends read few of them or none, and is then kept with the program.
  *
  * Facts are a function of the body and are not part of the program, so they cannot disagree with
- * it. A body that is not frozen can still change: its facts are computed again for each call.
+ * it. Only a body that `optimizeTypedProgram` made is known not to change. Any other can: its facts
+ * are computed again for each call.
  */
 export function factsOf({ body }: Pick<OptimizedProgram, 'body'>): ProgramIndex {
-    if (!Object.isFrozen(body)) return indexProgram(body);
+    if (!settled.has(body)) return indexProgram(body);
     let facts = known.get(body);
     if (!facts) known.set(body, (facts = indexProgram(body)));
     return facts;
 }
 
 function indexProgram(body: TypedProgram): ProgramIndex {
-    // A mutable body must stay so: facts point into it.
-    const keep = <T>(fact: T): T => (Object.isFrozen(body) ? freezeFresh(fact) : fact);
+    // A body that may still change must stay mutable: facts point into it.
+    const keep = <T>(fact: T): T => (settled.has(body) ? freezeFresh(fact) : fact);
     const once = <T>(compute: () => T): (() => T) => {
         let made: { fact: T } | undefined;
         return () => (made ??= { fact: keep(compute()) }).fact;

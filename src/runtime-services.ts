@@ -20,7 +20,7 @@ import {
     decodeDeclarationIdentity,
     decodeDefinitionIdentity,
 } from './frontend/identity.ts';
-import { freezeTree } from './frontend/elaborated.ts';
+import { freezeChecked } from './frontend/elaborated.ts';
 import {
     taskServiceSlots,
     type ServiceBindingInput,
@@ -269,7 +269,10 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
             throw Error(`Invalid runtime service slot ${slot}`);
     }
 }
-/** A read-only facade also prevents accidental mutation by JavaScript embedding callers. */
+/**
+ * A detached copy, whose bindings are a facade with no way to write to them. The rest is frozen
+ * only under verification, but nobody may change it: its fingerprint is remembered by identity.
+ */
 export function freezePlatformSelection(
     selection: ResolvedPlatformSelection,
 ): ResolvedPlatformSelection {
@@ -281,7 +284,7 @@ export function freezePlatformSelection(
     const entries = new Map(
         [...selection.bindings].map(([name, binding]) => [
             name,
-            freezeTree(structuredClone(binding)),
+            freezeChecked(structuredClone(binding)),
         ]),
     );
     const bindings: CompilerServiceBindings = Object.freeze({
@@ -303,7 +306,7 @@ export function freezePlatformSelection(
             thisArg?: unknown,
         ) => entries.forEach((value, key) => callback.call(thisArg, value, key, bindings)),
     });
-    return freezeTree({
+    return freezeChecked({
         ...selection,
         ...(selection.effectAliases ? { effectAliases: new Map(selection.effectAliases) } : {}),
         authority: structuredClone(selection.authority),

@@ -47,9 +47,10 @@ evaluation requires a backend. To migrate a consumer of the old vocabulary,
 run `verifyTypedProgram` before using it. Linear tooling uses this adapter.
 
 Do not modify `optimized.body`, apply its facts to another graph, or cache facts by
-printed IDs. The envelope is frozen at runtime, and `factsOf(optimized)` computes each
-fact from the frozen body when it is first read. Rewrites require a fresh
-optimization/analysis boundary.
+printed IDs. `factsOf(optimized)` computes each fact from the body when it is first read, and
+keeps it for a body that the optimizer made. The envelope is frozen only under
+`LAMINAR_VERIFY_IR=1`, which tests set, so that a write to one throws there; a normal run would not
+notice. Rewrites require a fresh optimization/analysis boundary.
 
 ## Program and fact ownership
 
@@ -58,14 +59,14 @@ with a generic typed semantic body; `factsOf` gives the facts of that exact body
 input remains the reference artifact: no mutation of its graph, binding/origin
 tables, constraints, nominal registry, quantifiers, exports, dependencies, or entry
 order. Compiler result `program` continues to mean that input; `optimized` is a
-separate inspection field. The initial output is an independent immutable clone.
+separate inspection field. The initial output is an independent clone, which nobody may change.
 
 `verifyOptimizedProgram` validates the version, runs typed verification, and checks
-that the program is frozen whole. Facts are not part of the program, so it has none to
+under `LAMINAR_VERIFY_IR=1` that the program is frozen whole. Facts are not part of the program, so it has none to
 check: `factsOf` is a function of the body, and a rewritten body has facts of its own.
 Unknown is an explicit analysis result that forbids the associated elision. A
 rewrite recomputes all facts; there is no incremental cache contract.
-Freezing must protect collections as well as ordinary objects; readonly TypeScript
+Where it is done, freezing must protect collections as well as ordinary objects; readonly TypeScript
 types or `Object.freeze(new Map())` alone do not enforce map immutability.
 
 `printOptimizedProgram` must deterministically print the body and its facts without
@@ -180,7 +181,8 @@ and Node, preserving its real relative import layout.
 `src/optimized-ir/optimized-ir.ts` defines the `laminar-optimized` version 1 envelope.
 `optimizeTypedProgram` (also named `prepareProgram`) verifies its typed input,
 independently clones the complete DTO graph, constructs identity-bound indexes,
-freezes every body/fact object and array, then verifies the result. There are no
+freezes every body/fact object and array, then verifies the result (since then, freezing
+and verifying happen only under `LAMINAR_VERIFY_IR=1`). There are no
 semantic rewrites yet. `facts` catalogs all graph object identities, units, blocks
 (including empty blocks), and instructions in semantic traversal order. Effects
 and completion are explicitly `unknown`; these facts permit no elision. Captures,
@@ -189,13 +191,13 @@ node catalog, even where they contain no nested instruction block.
 
 The typed semantic vocabulary is plain serializable objects and arrays. Mutable
 collection or custom-prototype extensions (Map, Set, Date, etc.) are rejected before
-cloning/freezing; no mutable collection is exposed by the envelope. Runtime freezing
-is authoritative; the body retains the existing `TypedProgram` DTO type so existing
+cloning; no mutable collection is exposed by the envelope. Nobody may change the body, which
+freezing enforces under `LAMINAR_VERIFY_IR=1`; it retains the existing `TypedProgram` DTO type so existing
 read-only consumers need no parallel typed vocabulary. `verifyOptimizedProgram`
 runs typed verification and recomputes indexes to reject foreign bodies, replaced
 nested identities, missing/reordered entries, unsupported fact claims, invalid
-versions, or unfrozen graphs. A rewrite must produce a new independently analyzed
-and frozen envelope. `printOptimizedProgram` verifies before printing the unchanged
+versions, or (under `LAMINAR_VERIFY_IR=1`) unfrozen graphs. A rewrite must produce a new
+independently analyzed envelope. `printOptimizedProgram` verifies before printing the unchanged
 typed body and stable instruction ordinals with their conservative facts.
 
 Public compiler exports include the optimize/prepare, verify, and print functions
@@ -213,7 +215,7 @@ Compiler results retain their original `program` meaning and expose `optimized`
 separately, including the JavaScript embedding's existing executable `program`.
 For compiler development/differential tests, pass `{ optimization: { optimize:
 false } }` to a compatibility compile API, or `{ optimize: false }` directly to
-`prepareProgram`. Disabling passes still clones, freezes, indexes and verifies.
+`prepareProgram`. Disabling passes still clones, and freezes and verifies under `LAMINAR_VERIFY_IR=1`.
 Explicit optimized consumers accept an already prepared envelope and do not run
 passes again. Debug/default/exact integer selection remains in backend options;
 there is no policy-dependent generic optimization in this version.
@@ -256,7 +258,7 @@ same-block `call` pairs when the global's only use is that call, the instance is
 neither shared nor detached. Other uses keep the first-class global. Instruction use
 counting covers nested blocks, block results, captures, and unwind discard values. The
 pass copies origin, result flow, arguments, and unwind data, then the envelope recomputes
-its index, freezes, and verifies. Re-optimizing an already canonical body is stable.
+its index, and freezes and verifies it under `LAMINAR_VERIFY_IR=1`. Re-optimizing an already canonical body is stable.
 
 The verifier runs the same call contract for both forms: ordered arguments and lens
 restoration, `needs`, exact checked-unwind presence, arity, and result type. Direct native
@@ -402,7 +404,7 @@ to remove only proven-empty TS call wrappers.
 The optimizer recomputes all facts after simplification. Verification recomputes
 storage and call facts, validates embedded instruction/block identities against the
 final body, and rejects forged or stale permissions. The entire envelope and its
-facts remain frozen. `test/optimized-ir/permissions.test.ts` covers shrinking
+facts stay unchanged from then on, and frozen under `LAMINAR_VERIFY_IR=1`. `test/optimized-ir/permissions.test.ts` covers shrinking
 rewrites, retained effectful operations, branching terminal moves, alias/capture/
 incoming-lens barriers, debug storage, reverse call completion, checked unwind,
 trap bypass, returned-lens deferral, and selected C/Go/TS execution. The actual CLI
@@ -484,7 +486,7 @@ all semantic annotations, native instances, and scalar copy instances alongside
 ordinary instructions. It no longer calls `expandNativeUnit`. Native/copy
 instances still request their imports and dependencies, so quantifiers, nominal
 metadata, export roots and module reporting retain their existing contracts.
-Generic facts belong to the original frozen body and never enter specialized
+Generic facts belong to the original body and never enter specialized
 variants. After needs/union/record lowering, enabled passes rerun the shared
 scalar/native recognizers: a generic `T` remains unknown until its instance is
 provably scalar; aggregate, opaque and unknown copies retain their lens calls.

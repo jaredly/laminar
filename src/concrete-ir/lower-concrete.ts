@@ -7,7 +7,7 @@ import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/optimized-ir.ts';
 import type { OptimizationMemo } from '../cache-types.ts';
-import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
     inferRepresentations,
@@ -116,8 +116,8 @@ export function lowerConcreteProgram(
     provided?: RepresentationAnalysis,
     hostOperations: HostOperationSet = new Set(),
 ): ConcreteProgram {
-    const semantic = freezeTree(structuredClone(input));
-    const analysis = freezeTree(structuredClone(provided ?? inferRepresentations(semantic)));
+    const semantic = freezeChecked(structuredClone(input));
+    const analysis = freezeChecked(structuredClone(provided ?? inferRepresentations(semantic)));
     if (verifyIR) verifyRepresentations(semantic, analysis);
     const table = new ConcreteLayoutTable(semantic.target, analysis.layoutDefinitions, 512, (t) =>
             typeLayout(typeGroup(typeKey(t))),
@@ -867,7 +867,7 @@ export function lowerConcreteProgram(
         ...(hostOperations.size ? { hostOperations: [...hostOperations].sort() } : {}),
     };
     if (verifyIR) verifyConcreteProgram(output);
-    return freezeTree(output);
+    return freezeChecked(output);
 }
 
 export type ConcreteCompileOptions = {

@@ -1,5 +1,5 @@
 import { handleStorage, isScalarType, scalarTypes, type ScalarStorage } from '../scalars.ts';
-import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from '../frontend/elaborated.ts';
 import { typeKey, mapSemantic } from '../typed-ir/typed-ir.ts';
 import { child, key } from '../keys.ts';
 import {
@@ -43,7 +43,7 @@ export class LayoutTable {
             );
         this.target = targetConfig(target);
         this.targetKey = targetKey(this.target);
-        this.definitions = freezeTree(structuredClone([...definitions]));
+        this.definitions = freezeChecked(structuredClone([...definitions]));
         this.schemaKey = definitions.length ? layoutDefinitionsKey(definitions) : '';
     }
     intern(type: SemanticType): LayoutId {
@@ -124,7 +124,7 @@ export class LayoutTable {
         const children = dependencies.map((t) => this.internType(t));
         this.records.set(
             id,
-            freezeTree({
+            freezeChecked({
                 id,
                 type: structuredClone(type),
                 storage,
@@ -161,6 +161,6 @@ export class LayoutTable {
             out.push(r);
         };
         [...this.records.keys()].sort().forEach(visit);
-        return freezeTree(out);
+        return freezeChecked(out);
     }
 }

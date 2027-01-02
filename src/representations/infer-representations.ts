@@ -5,7 +5,7 @@ import {
     type NominalLayoutDefinition,
 } from '../concrete-ir/layout-definitions.ts';
 import { stableHash } from '../stable-hash.ts';
-import { freezeTree, type SemanticFlow, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticFlow, type SemanticType } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import { LayoutTable, type Layout, type LayoutId } from '../concrete-ir/layouts.ts';
 import {
@@ -166,7 +166,7 @@ export function inferRepresentations(
     } = {},
 ): RepresentationAnalysis {
     // Operate on a detached verified snapshot, including when the caller deserialized it.
-    const source = freezeTree(structuredClone(input));
+    const source = freezeChecked(structuredClone(input));
     if (verifyIR) verifyTypedProgram(source.program);
     const thrown = errorTypes(source.program);
     const selected = options.specializeLenses ?? [];
@@ -1009,5 +1009,5 @@ export function inferRepresentations(
         backings: reps.backingSnapshot(),
     };
     if (verifyIR) verifyRepresentations(source, analysis);
-    return freezeTree(analysis);
+    return freezeChecked(analysis);
 }

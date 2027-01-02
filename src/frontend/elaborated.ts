@@ -386,7 +386,8 @@ function cloneTree<T>(value: T, seen = new Map<object, object>()): T {
     return made as T;
 }
 
-export function freezeTree<T>(value: T): T {
+/** Private, so that nothing is frozen in a normal run: everything else uses `freezeChecked`. */
+function freezeTree<T>(value: T): T {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
         for (const child of Object.values(value)) freezeTree(child);
         Object.freeze(value);
@@ -395,8 +396,9 @@ export function freezeTree<T>(value: T): T {
 }
 
 /**
- * Freezes a checker DTO only under `LAMINAR_VERIFY_IR`, so that a write to one fails in tests.
- * Nothing may rely on the value being frozen: a normal run leaves it as it is.
+ * Freezes compiler data, everything reachable from it, only under `LAMINAR_VERIFY_IR`, so that a
+ * write to shared data fails in tests. Nothing may rely on the value being frozen: a normal run
+ * leaves it as it is.
  */
 export const freezeChecked = <T>(value: T): T => (verifyIR ? freezeTree(value) : value);
 

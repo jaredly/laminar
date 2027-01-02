@@ -155,7 +155,7 @@ runs before and 5 after, mostly alternating, on the machine of the Phase 1 basel
 - Two searches of a list of `e` are still there, since neither is by one id: the binding of a local named
   function, by name and scope, and the lens move of a capture, by node and binding.
 
-## Phase 3: freeze only under verification (complex)
+## Phase 3: freeze only under verification (complex) — done
 
 - Replace `freezeTree` with `freezeChecked` (`src/frontend/elaborated.ts`) for compiler data everywhere in
   `src/`: lowering, `method-evidence`, `held-sends`, specialization, representations, layouts, concrete IR,
@@ -189,6 +189,22 @@ Done when:
   `factsOf` returns the same facts twice for an optimized program, and that evaluating a program leaves it
   unchanged;
 - the benchmark shows the change in lowering and whole-check time.
+
+Result: the output hashes are unchanged, with and without `LAMINAR_VERIFY_IR=1`. Medians of 3 benchmark
+runs each of Phase 2 and this, alternating, on the machine of the Phase 1 baseline:
+
+| | asteroids before | after | `form` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| `lowerTypedUnit`, all definitions | 83 ms | 52 ms | 141 ms | 83 ms |
+| Whole check | 684 ms | 611 ms | 1,321 ms | 1,169 ms |
+
+- `freezeTree` is no longer exported. `freezeChecked` and `freezeFresh` are the only deep freezes of
+  compiler data, and neither does anything in a normal run.
+- `settleBody` in `src/optimized-ir/facts.ts` is how `optimizeTypedProgram` records its bodies. Facts are
+  now kept for those alone: a body that a caller froze by hand has its facts computed for each call.
+- `test/optimized-ir/unverified.test.ts` is the test in a child process.
+- The code that `laminar emit` writes for the examples (C, Go, TypeScript, browser and linear) is the same
+  as before in a normal run.
 
 ## Phase 4: number ids once, in `finish` (complex)
 

@@ -13,7 +13,7 @@ import { BackendDiagnostic } from '../backend/target.ts';
 import type { LoweringMemo } from '../cache-types.ts';
 import { child, key, structureKey } from '../keys.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
-import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from '../frontend/elaborated.ts';
 import { decodeDefinitionIdentity } from '../frontend/identity.ts';
 import { walkerModuleId } from '../frontend/walker-library.ts';
 import { stableHash } from '../stable-hash.ts';
@@ -266,7 +266,7 @@ export function resolveMethodEvidence<P extends TypedProgram>(
         adapt(unit.entry);
         unit.functions.forEach((f) => adapt(f.body));
         settleThrows(unit);
-        freezeTree(unit);
+        freezeChecked(unit);
         // The members' types say what they throw and need, which the key above leaves out.
         lowering?.refine(
             from,
@@ -284,7 +284,7 @@ export function resolveMethodEvidence<P extends TypedProgram>(
     const units = program.units.flatMap((unit) => {
         if (unit.definition && constrained.has(unit.definition)) return [];
         if (!uses(unit)) return [unit];
-        const resolved = freezeTree(rewrite(unit, (t) => t, direct));
+        const resolved = freezeChecked(rewrite(unit, (t) => t, direct));
         lowering?.refine(unit, resolved, 'method-evidence');
         return [resolved];
     });

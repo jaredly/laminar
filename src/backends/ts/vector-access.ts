@@ -17,7 +17,7 @@
  * resolves its element tuple through the concrete seed planted in `kernel`. Unseeded cycles stay
  * untrusted; a parameter reached by two different tuple types becomes unknown.
  *
- * The analysis never mutates the frozen program and never looks at source or benchmark names.
+ * The analysis never mutates the program and never looks at source or benchmark names.
  */
 import { scalarCopyType } from '@/src/typed-ir/place-semantics.ts';
 import { useIndex } from '@/src/optimized-ir/native.ts';

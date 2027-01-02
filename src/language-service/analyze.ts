@@ -3,7 +3,7 @@ import { splitOptions } from '../check-options.ts';
 import { CompileError } from '../core/errors.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { structureKey } from '../keys.ts';
-import { freezeTree } from '../frontend/elaborated.ts';
+import { freezeChecked } from '../frontend/elaborated.ts';
 import { analyzeEditorProgram, type CheckedProgram, type EditorProgram } from '../module-check.ts';
 import type { ModuleHost } from '../module-graph.ts';
 import { parseSource, type ParseReport } from '../parse.ts';
@@ -393,7 +393,7 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
         input.includeIndex === false
             ? { declarations: [], occurrences: [], visible: [] }
             : sourceIndex(analyzed, checked);
-    return freezeTree({
+    return freezeChecked({
         document: input.document,
         configurationRevision: input.configurationRevision ?? 0,
         rootId: displayedRoot.id,

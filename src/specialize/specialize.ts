@@ -14,7 +14,7 @@ import type { OptimizationMemo } from '../cache-types.ts';
 import type { SemanticFlow } from '../frontend/elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
 import { stableHash } from '../stable-hash.ts';
-import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from '../frontend/elaborated.ts';
 import {
     BackendDiagnostic,
     targetConfig,
@@ -533,13 +533,13 @@ export function specializeOptimizedProgram(
     if (published) eraseEffects(published);
     const publishedTypes = published && eraseRecords(unions.types(published));
     // Taken last, to hold every union the instances and the published types reach.
-    const generic = freezeTree(
+    const generic = freezeChecked(
         eraseRecords({
             ...detached,
             imports: [...declared, ...unions.constructors()],
         }),
     );
-    const specialized: SpecializedProgram = freezeTree({
+    const specialized: SpecializedProgram = freezeChecked({
         schemaVersion: 1,
         target: config,
         generic,
@@ -592,7 +592,7 @@ function withFloatDisplay(
         imports: merged(ours.imports, theirs.imports, (i) => i.definition),
         units: [...ours.units, ...theirs.units],
     });
-    return freezeTree({
+    return freezeChecked({
         ...input,
         generic: linked(input.generic, library.generic),
         program: linked(input.program, library.program),

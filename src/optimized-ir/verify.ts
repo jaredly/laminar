@@ -1,5 +1,6 @@
 import { BackendDiagnostic } from '../backend/target.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { verifyIR } from '../verification.ts';
 import { graphNodes } from './walk.ts';
 import type { OptimizedProgram } from './optimized-ir.ts';
 
@@ -12,6 +13,9 @@ export function verifyOptimizedProgram(input: OptimizedProgram): void {
         fail('Unsupported optimized IR format/version');
     verifyTypedProgram(input.body);
     if (typeof input.passesEnabled !== 'boolean') fail('Missing optimization policy');
-    if (graphNodes(input).some((node) => !Object.isFrozen(node)))
+    // Only under verification does the optimizer freeze what it makes. `graphNodes` also refuses
+    // anything but plain objects and arrays, in every run.
+    const nodes = graphNodes(input);
+    if (verifyIR && nodes.some((node) => !Object.isFrozen(node)))
         fail('Optimized IR must be immutable');
 }

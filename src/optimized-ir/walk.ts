@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import {
     nestedBlocks,
     type TypedProgram,
@@ -46,8 +47,9 @@ export function graphNodes(value: object): object[] {
 }
 
 /**
- * Freeze everything reachable from `value` that is not frozen yet, not looking inside what is:
- * a frozen object here is a unit the optimizer made, which was frozen whole.
+ * Under `LAMINAR_VERIFY_IR`, freeze everything reachable from `value` that is not frozen yet, not
+ * looking inside what is: a frozen object here is a unit the optimizer made, which was frozen
+ * whole. A normal run leaves `value` as it is, so nothing may rely on it being frozen.
  */
 export function freezeFresh<T>(value: T): T {
     const visit = (node: unknown): void => {
@@ -55,7 +57,7 @@ export function freezeFresh<T>(value: T): T {
         Object.freeze(node);
         for (const child of Object.values(node)) visit(child);
     };
-    visit(value);
+    if (verifyIR) visit(value);
     return value;
 }
 

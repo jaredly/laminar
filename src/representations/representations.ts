@@ -1,4 +1,4 @@
-import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { freezeChecked, type SemanticType } from '../frontend/elaborated.ts';
 import { scatterVariants } from '../concrete-ir/layout-definitions.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { LayoutTable, type LayoutId } from '../concrete-ir/layouts.ts';
@@ -36,7 +36,7 @@ export class RepresentationTable {
         if (!this.backings.has(backing))
             this.backings.set(
                 backing,
-                freezeTree({
+                freezeChecked({
                     id: backing,
                     read,
                     replacement,
@@ -149,17 +149,17 @@ export class RepresentationTable {
         return backing;
     }
     snapshot(): readonly LensRep[] {
-        return freezeTree(
+        return freezeChecked(
             [...this.shapes.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
         );
     }
     backingSnapshot(): readonly Backing[] {
-        return freezeTree(
+        return freezeChecked(
             [...this.backings.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
         );
     }
     private add(shape: LensRep): LensRepId {
-        if (!this.shapes.has(shape.id)) this.shapes.set(shape.id, freezeTree(shape));
+        if (!this.shapes.has(shape.id)) this.shapes.set(shape.id, freezeChecked(shape));
         return shape.id;
     }
 }

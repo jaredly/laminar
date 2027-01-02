@@ -23,7 +23,7 @@
 // - Everything else in the program (imports, nominal types, aliases, flags) is small (about 40 KB
 //   of JSON for `flow.lm`, hashed in 0.3 ms) and is hashed as it is.
 // - A unit with no key (the wrapper units of a platform, a hand-built program) is hashed as it is,
-//   once, since it is frozen. A program with many such units (one that crossed a worker boundary
+//   once, since nobody may change it. A program with many such units (one that crossed a worker boundary
 //   has lost every key) has no cheap key. For TypeScript, whose emission takes a millisecond or
 //   so, it is not cached: hashing all of it (about 6 ms for `flow.lm`) would cost more than
 //   emitting it. Direct Wasm, C and Go take tens of milliseconds, so a kind that says
@@ -89,7 +89,7 @@ export function canonicalText(value: unknown): string | undefined {
     }
 }
 
-/** The text of a frozen unit no cache keyed; it is shared between programs, so made once. */
+/** The text of a unit no cache keyed. Nobody may change one, and it is shared between programs, so made once. */
 const unkeyedTexts = new WeakMap<object, string | null>();
 
 function unkeyedText(unit: IRUnit): string | undefined {

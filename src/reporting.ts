@@ -44,7 +44,8 @@ export function layoutReportingDescriptor(
 
 /** Metadata follows copies, never replaces the live payload or affects comparison. */
 export function markReported<T>(value: T, descriptor?: ReportingDescriptor): T {
-    // A constant is marked before it is frozen, so what already has the marker is left alone.
+    // A constant is marked before it is shared (and, under verification, frozen), so what already
+    // has the marker is left alone.
     if (
         descriptor &&
         value &&

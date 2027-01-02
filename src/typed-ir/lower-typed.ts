@@ -26,7 +26,7 @@ import type {
 import { isElaboration } from '../frontend/elaborated.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
-import { firstBy, freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
+import { firstBy, freezeChecked, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
@@ -210,7 +210,7 @@ function lowerTrappedUnit(trapped: TrappedExpression): IRUnit {
     const { id } = trapped;
     const origin = `${id}/recovery`;
     const unit: SemanticType = { tag: 'tuple', items: [] };
-    return freezeTree({
+    return freezeChecked({
         id,
         definition: undefined,
         signature: { quantified: [], type: unit },
@@ -253,7 +253,7 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
         result: `${id}/function-value`,
         cleanup: [],
     };
-    return freezeTree({
+    return freezeChecked({
         id,
         definition: id,
         ...(source.type === 'fn' && source.constant ? { constant: true as const } : {}),
@@ -2693,7 +2693,7 @@ export function lowerTypedUnit(
     [entry, ...functions.map((f) => f.body)].forEach(markUnreached);
     insertUnwind(entry, functions, types, catches);
     markUncaughtThrows(entry, false);
-    return freezeTree({
+    return freezeChecked({
         id: e.id,
         definition: e.source.type === 'fn' && e.source.name ? e.id : undefined,
         ...(e.source.type === 'fn' && e.source.constant ? { constant: true as const } : {}),
@@ -2732,11 +2732,11 @@ export function lowerTypedProgram(
         phase: 'checked',
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
-        // Units are frozen and share only frozen (elaboration) or freshly built data, so they
-        // need no detaching clone.
+        // Units share only freshly built data or that of the elaboration, neither of which anyone
+        // may change (verification freezes both), so they need no detaching clone.
         units: definitions.map((e) => (lower ? lower(e) : lowerTypedUnit(e, imports))),
     };
     if (authority) program.runtimeAuthority = structuredClone(authority);
     if (verifyIR) verifyTypedProgram(program);
-    return freezeTree(program);
+    return freezeChecked(program);
 }
