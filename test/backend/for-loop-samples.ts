@@ -251,16 +251,25 @@ show([:"a", "b", "c":], ["d", "e"])`,
         expected: '0a! 1b! 2c! 0d 1e ',
     },
     {
+        name: 'lens loops without a key over a slice, which write through to its vector',
+        source: `{ let mut v = [:1, 2, 3, 4:]
+  for mut ~x in ~Vector.slice(~v, 1, 3) { x = dup(~x) + 100 }
+  let mut out = ""
+  for ~x in ~Vector.slice(~v, 1, 4) { out = "\${dup(~out)}\${dup(~x)} " }
+  (out, v) }`,
+        expected: ['102 103 4 ', [1, 102, 103, 4]],
+    },
+    {
         name: 'keyed lens loops, which read and write a vector, a list and a slice',
         source: `{ let mut v = [:1, 2, 3, 4:]
   let mut l = [5, 6]
   for i, mut ~x in ~v { x = dup(~x) * 10 + i }
   for i, mut ~x in ~l { x = dup(~x) * 10 + i }
-  for i, mut ~x in ~Vector.slice(1, 3, ~v) { x = dup(~x) + i * 100 }
+  for i, mut ~x in ~Vector.slice(~v, 1, 3) { x = dup(~x) + i * 100 }
   let mut out = ""
   for i, ~x in ~v { out = "\${dup(~out)}\${i}:\${dup(~x)} " }
   for i, ~x in ~l { out = "\${dup(~out)}\${i}:\${dup(~x)} " }
-  for i, ~x in ~Vector.slice(2, 4, ~v) { out = "\${dup(~out)}\${i}:\${dup(~x)} " }
+  for i, ~x in ~Vector.slice(~v, 2, 4) { out = "\${dup(~out)}\${i}:\${dup(~x)} " }
   out }`,
         expected: '0:10 1:21 2:132 3:43 0:50 1:61 0:132 1:43 ',
     },
