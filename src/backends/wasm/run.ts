@@ -1,4 +1,4 @@
-import { displayChar, displayFloat, displayValue } from '@/src/frontend/display.ts';
+import { displayChar, displayValue } from '@/src/frontend/display.ts';
 import { outOfMemoryPrefix } from '@/src/resource-limits.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { parseRun } from '@/src/backend/protocol.ts';
@@ -152,9 +152,6 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
                 },
                 string_equal: (p: number, n: number, q: number, m: number) =>
                     Number(string(p, n) === string(q, m)),
-                format_number: (n: number) => formatted(String(n)),
-                format_int: (n: bigint) => formatted(String(n)),
-                format_word: (n: bigint) => formatted(String(BigInt.asUintN(64, n))),
                 format_char: (n: number) => formatted(String.fromCodePoint(n)),
                 quote_string: (p: number, n: number) => formatted(JSON.stringify(string(p, n))),
                 // An assertion's operands, spelled as the reference evaluator spells them.
@@ -162,7 +159,6 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
                 display_quoted: (p: number, n: number) =>
                     void shown.push(displayValue(string(p, n), true)),
                 display_char: (n: number) => void shown.push(displayChar(String.fromCodePoint(n))),
-                display_float: (n: number) => void shown.push(displayFloat(n)),
                 display_int: (n: bigint) => void shown.push(String(n)),
                 display_word: (n: bigint) => void shown.push(String(BigInt.asUintN(64, n))),
                 display_finish: () => formatted(shown.splice(0).join('')),

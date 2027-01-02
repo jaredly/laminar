@@ -14,6 +14,7 @@ import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
     armPatterns,
+    definedFunction,
     typeKey,
     irPlain,
     focusViewType,
@@ -38,6 +39,7 @@ import {
 } from './representation-key.ts';
 import { escapingValues } from '../specialize/callable-escape.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
+import { mapFloatDisplay } from '../specialize/float-display.ts';
 import type {
     CallableMember,
     RepresentationAnalysis,
@@ -1013,6 +1015,20 @@ export function verifyRepresentations(
             edges.get('boundary')!.add(id);
         });
     });
+    // Nor does the program call the functions that show a Float.
+    const shown = analysis.floatDisplay ?? {};
+    requireEqual(
+        mapFloatDisplay(shown, (id) => {
+            const variant = variants.get(id) ?? fail('Float display references an absent variant');
+            const unit = units.get(variant.unit)!;
+            if (definedFunction(unit)?.id !== variant.function)
+                fail('Float display selects the wrong callable body');
+            return unit.id;
+        }),
+        source.floatDisplay ?? {},
+        'Float display coverage mismatch',
+    );
+    edges.set('float-display', new Set(Object.values(shown)));
     const reached = new Set<string>();
     const visit = (id: string): void => {
         if (reached.has(id)) return;
@@ -1021,5 +1037,6 @@ export function verifyRepresentations(
     };
     analysis.entries.forEach((_, i) => visit(`entry:${i}`));
     visit('boundary');
+    visit('float-display');
     for (const id of variants.keys()) if (!reached.has(id)) fail('Unreachable function variant');
 }

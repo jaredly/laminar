@@ -38,7 +38,7 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
-| String interpolation & builtin members (`String.*` but UTF-8 conversion, `Vector.*` including resizing, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
+| String interpolation³¹ & builtin members (`String.*` but UTF-8 conversion, `Vector.*` including resizing, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `StringBuilder`, `String.toUtf8` & `String.fromUtf8` | Yes | No | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
 | Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -177,6 +177,10 @@ explain the non-obvious cells.
     `ts` the integer-extremes program needs exact integers, and on direct Wasm comparing two lists of
     300,000 elements runs out of memory. The other cells are not yet evidence. Allocation per
     comparison is not measured on any backend. See the [ordering plan](done/ordering-and-comparators.md).
+31. Float display (string interpolation and assertion messages) is ECMAScript `Number::toString` text on every
+    target. C, Go and direct Wasm compile one Laminar definition; the reference evaluator and generic TypeScript use
+    JavaScript `String`. Both are checked against the same vectors, including NaN, infinities, `-0`, subnormals and
+    random bit patterns.
 
 ## Host boundary and platform profiles
 

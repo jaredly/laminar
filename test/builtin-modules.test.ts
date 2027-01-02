@@ -70,6 +70,7 @@ it('classifies every native exactly once and fixes the agreed member API', () =>
         'Float.trunc': 'trunc',
         'Float.toBits': 'floatToBits',
         'Float.fromBits': 'floatFromBits',
+        'U64.mulHigh': 'u64MulHigh',
         'Float.sqrt': 'sqrt',
         'Float.sin': 'sin',
         'Float.cos': 'cos',

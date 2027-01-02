@@ -121,6 +121,27 @@ const bitsOf = (float: string): string =>
 const bitWord = (high: number, low: number): string =>
     `bitOr(bitShiftLeft(U64.fromInteger(${high}), 32), U64.fromInteger(${low}))`;
 
+/** The product's high 64 bits, split into its high and low 32 bits, computed with BigInt. */
+const highHalvesOf = (a: bigint, b: bigint): [number, number] => {
+    const high = (a * b) >> 64n;
+    return [Number(high >> 32n), Number(high & 0xffffffffn)];
+};
+/** Source for the high and low 32 bits of `U64.mulHigh` of two U64 expressions. */
+const mulHighHalves = (a: string, b: string): string =>
+    `(bitShiftRight(U64.mulHigh(${a}, ${b}), 32), bitAnd(U64.mulHigh(${a}, ${b}), U64.fromInteger(4294967295)))`;
+/** A U64 value from its high and low 32-bit halves, as a BigInt. */
+const wordOf = (high: number, low: number): bigint => (BigInt(high) << 32n) | BigInt(low);
+/** A vector of `U64.mulHigh` whose expected halves are computed with BigInt. */
+const mulHighVector = (name: string, a: bigint, b: bigint): HelperVector =>
+    ok(
+        name,
+        mulHighHalves(
+            bitWord(Number(a >> 32n), Number(a & 0xffffffffn)),
+            bitWord(Number(b >> 32n), Number(b & 0xffffffffn)),
+        ),
+        highHalvesOf(a, b),
+    );
+
 export const runtimeHelpers: readonly HelperSpec[] = [
     {
         name: 'string-equality',
@@ -674,6 +695,85 @@ export const runtimeHelpers: readonly HelperSpec[] = [
                 'of a signalling NaN, which toBits makes canonical',
                 bitsOf(`Float.fromBits(${bitWord(2146435072, 1)})`),
                 [2146959360, 0],
+            ),
+        ],
+    },
+    {
+        name: 'u64-mul-high',
+        native: 'u64MulHigh',
+        arguments: [word, word],
+        result: word,
+        vectors: [
+            mulHighVector('of zero and one', 0n, 1n),
+            mulHighVector('of one and the maximum', 1n, (1n << 64n) - 1n),
+            mulHighVector('of zero and the maximum', 0n, (1n << 64n) - 1n),
+            mulHighVector('of the maximum squared', (1n << 64n) - 1n, (1n << 64n) - 1n),
+            mulHighVector('of the maximum and one', (1n << 64n) - 1n, 1n),
+            mulHighVector('of 2^32 squared', 1n << 32n, 1n << 32n),
+            mulHighVector('of 2^32 - 1 times 2^32', (1n << 32n) - 1n, 1n << 32n),
+            mulHighVector(
+                'of the low halves squared, which carry',
+                (1n << 32n) - 1n,
+                (1n << 32n) - 1n,
+            ),
+            mulHighVector('of 2^63 times 2', 1n << 63n, 2n),
+            mulHighVector('of 2^63 squared', 1n << 63n, 1n << 63n),
+            mulHighVector(
+                'of two values with only their high halves set',
+                ((1n << 32n) - 1n) << 32n,
+                ((1n << 32n) - 1n) << 32n,
+            ),
+            mulHighVector('of (2^32 + 1) times the maximum', (1n << 32n) + 1n, (1n << 64n) - 1n),
+            // Fixed pairs of 32-bit halves from a seeded xorshift generator, as [high, low] for each operand.
+            mulHighVector(
+                'random pair 1',
+                wordOf(2137794571, 3936936935),
+                wordOf(3832617351, 486124512),
+            ),
+            mulHighVector(
+                'random pair 2',
+                wordOf(890718785, 1488494775),
+                wordOf(1657675770, 3629849654),
+            ),
+            mulHighVector(
+                'random pair 3',
+                wordOf(3968046892, 2545313678),
+                wordOf(217650739, 3195218113),
+            ),
+            mulHighVector(
+                'random pair 4',
+                wordOf(270491269, 2642271952),
+                wordOf(534288165, 1345360237),
+            ),
+            mulHighVector(
+                'random pair 5',
+                wordOf(2274643051, 310840079),
+                wordOf(919213157, 3383961305),
+            ),
+            mulHighVector(
+                'random pair 6',
+                wordOf(884749420, 2811942612),
+                wordOf(887637675, 1850267257),
+            ),
+            mulHighVector(
+                'random pair 7',
+                wordOf(2653696489, 1128593813),
+                wordOf(1866761263, 3045242150),
+            ),
+            mulHighVector(
+                'random pair 8',
+                wordOf(516639162, 2943891916),
+                wordOf(3217678927, 1987001023),
+            ),
+            mulHighVector(
+                'random pair 9',
+                wordOf(2612012206, 3255741194),
+                wordOf(4030080404, 2700686556),
+            ),
+            mulHighVector(
+                'random pair 10',
+                wordOf(1161599540, 1912893877),
+                wordOf(393137097, 2112271382),
             ),
         ],
     },

@@ -825,16 +825,6 @@ export function createProgram(source, operations, options = {}) {
         view.setUint32(result + 4, bytes.length, true);
         return result;
     };
-    const encodeNumber = (value) =>
-        Number.isNaN(value)
-            ? { number: 'NaN' }
-            : value === Infinity
-              ? { number: 'Infinity' }
-              : value === -Infinity
-                ? { number: '-Infinity' }
-                : Object.is(value, -0)
-                  ? { number: '-0' }
-                  : value;
 ${
     options.host === 'browser'
         ? `    // A browser product has no synchronous line input: the engine's read_line is always empty.
@@ -859,12 +849,6 @@ ${
               ? (sourceEscapes.get(text) ?? text)
               : text.replace(${sourceEscapePattern}, (part) => sourceEscapes.get(part))) +
         quote;
-    const sourceFloat = (value) => {
-        const text = String(value);
-        if (!Number.isInteger(value)) return text;
-        if (Object.is(value, -0)) return '-0.0';
-        return text.includes('e') ? text : text + '.0';
-    };
 
     // Engine plumbing, separate from declared platform operations. No output sink exists here:
     // a platform host owns I/O through hosted operations, so the print/write imports discard.
@@ -877,16 +861,11 @@ ${
         print_string: () => {},
         write_string: () => {},
         string_equal: (p, n, q, m) => Number(guestString(p, n) === guestString(q, m)),
-        format_number: (n) => formattedBytes(ENCODER.encode(JSON.stringify(encodeNumber(n)))),
-        format_int: (n) => formattedBytes(ENCODER.encode(String(n))),
-        format_word: (n) =>
-            formattedBytes(ENCODER.encode(String(BigInt.asUintN(64, n)))),
         format_char: (n) => formattedBytes(ENCODER.encode(String.fromCodePoint(n))),
         quote_string: (p, n) => formattedBytes(ENCODER.encode(JSON.stringify(guestString(p, n)))),
         display_text: (p, n) => void shown.push(guestString(p, n)),
         display_quoted: (p, n) => void shown.push(quoteSource(guestString(p, n), '"')),
         display_char: (n) => void shown.push(quoteSource(String.fromCodePoint(n), "'")),
-        display_float: (n) => void shown.push(sourceFloat(n)),
         display_int: (n) => void shown.push(String(n)),
         display_word: (n) => void shown.push(String(BigInt.asUintN(64, n))),
         display_finish: () => formattedBytes(ENCODER.encode(shown.splice(0).join(''))),

@@ -6,7 +6,7 @@ import { Builder } from './builder.ts';
 import { builderList, unit, type WasmLowering } from './module.ts';
 import type { NativeCall } from './natives.ts';
 import { lengthOf, textOf } from './builder-text.ts';
-import { display } from './values.ts';
+import { displayed } from './interpolate.ts';
 
 // A `StringBuilder` is a box of its buffer, length and capacity. It is changed where it is, and an
 // empty one has no buffer.
@@ -120,7 +120,7 @@ const focused = ({ b, a }: NativeCall): I => b.save(call('lens_get', a));
 /** `StringBuilder.append`: the text is what interpolation makes of the value. */
 function append(n: NativeCall): I {
     const { low, b, c, argLayouts } = n;
-    const shown = b.save(call(display(low, argLayouts[1]!), c));
+    const shown = b.save(displayed(low, b, argLayouts[1]!, b.save(c)));
     b.emit(
         drop(
             appendBytes(

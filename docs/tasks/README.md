@@ -32,6 +32,10 @@ From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-aw
   isolated compiler comparisons, allocation/GC evidence and broader workload checks.
   The compiler optimization itself has a separate
   [owned-box reuse plan](../plans/owned-box-reuse.md).
+- [Reuse inferred and lowered modules between compiles](module-level-backend-caching.md): cache the C, Go
+  and Wasm pipeline per module, starting with the Float formatter.
+- [Make function record layouts depend only on the type](function-record-layouts.md): no function value
+  for direct calls, and a fixed `invoke0`. Helps the task above.
 - Left over from closed plans: [code generation candidates](codegen-optimization-candidates.md),
   [comments in generated code](compiler-output-comments.md),
   [highlighting large files](highlight-large-files.md) and

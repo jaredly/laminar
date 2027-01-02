@@ -48,6 +48,10 @@ it('reborrows compatible incoming storage without private backing or copy-back c
 });
 
 for (const [name, source, expected, output] of [
+    // Go rejects an import that only the discarded value named.
+    ['discarded negative zero', '{let _ = "${-0.0}"\n 7}', 7, ''],
+    ['discarded square root', '{let _ = Float.sqrt(2.0)\n 7}', 7, ''],
+    ['discarded high product', '{let _ = U64.mulHigh(3, 4)\n 7}', 7, ''],
     ['discarded division', '{let mut dead = 1.0 / 0.0\n 7}', 7, ''],
     [
         'effect order',

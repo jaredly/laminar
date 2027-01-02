@@ -40,65 +40,6 @@ export function goStringRuntime(): GoFunction[] {
             ],
         },
         {
-            // A Float as source writes it: an integral one keeps its point.
-            signature: 'func displayFloat(x float64) string',
-            uses: ['formatNumber', importNode('math')],
-            body: [
-                { head: 'if x == 0 && math.Signbit(x)', body: ['return "-0.0"'] },
-                'text := formatNumber(x)',
-                {
-                    head: 'if x == math.Trunc(x) && math.Abs(x) < 1e21',
-                    body: ['return text + ".0"'],
-                },
-                'return text',
-            ],
-        },
-        {
-            // ECMAScript Number::toString over the shortest round-tripping digits.
-            signature: 'func formatNumber(x float64) string',
-            uses: [importNode('math'), importNode('strconv')],
-            body: [
-                { head: 'if math.IsNaN(x)', body: ['return "NaN"'] },
-                { head: 'if x == 0', body: ['return "0"'] },
-                'sign := ""',
-                { head: 'if x < 0', body: ['sign = "-"', 'x = -x'] },
-                { head: 'if math.IsInf(x, 1)', body: ['return sign + "Infinity"'] },
-                "scientific := strconv.FormatFloat(x, 'e', -1, 64)",
-                'mark := 0',
-                { head: "for scientific[mark] != 'e'", body: ['mark++'] },
-                'digits := ""',
-                {
-                    head: 'for _, c := range scientific[:mark]',
-                    body: [{ head: "if c != '.'", body: ['digits += string(c)'] }],
-                },
-                'exponent, _ := strconv.Atoi(scientific[mark+1:])',
-                'point, count := exponent+1, len(digits)',
-                'zeros := func(n int) string {',
-                '\tout := ""',
-                '\tfor ; n > 0; n-- {',
-                '\t\tout += "0"',
-                '\t}',
-                '\treturn out',
-                '}',
-                {
-                    head: 'if count <= point && point <= 21',
-                    body: ['return sign + digits + zeros(point-count)'],
-                },
-                {
-                    head: 'if 0 < point && point <= 21',
-                    body: ['return sign + digits[:point] + "." + digits[point:]'],
-                },
-                {
-                    head: 'if -6 < point && point <= 0',
-                    body: ['return sign + "0." + zeros(-point) + digits'],
-                },
-                'out := sign + digits[:1]',
-                { head: 'if count > 1', body: ['out += "." + digits[1:]'] },
-                { head: 'if point > 0', body: ['return out + "e+" + strconv.Itoa(point-1)'] },
-                'return out + "e-" + strconv.Itoa(1-point)',
-            ],
-        },
-        {
             // Test protocol: a JSON string. Bytes are valid UTF-8 and pass through unescaped.
             signature: 'func printString(s string)',
             uses: [importNode('fmt')],
@@ -135,8 +76,6 @@ export function goPartUses(kind: string): string[] {
         case 'i64':
         case 'bool':
             return [importNode('strconv')];
-        case 'f64':
-            return ['formatNumber'];
         default:
             return [];
     }
@@ -155,8 +94,6 @@ export function goPart(kind: string, expression: string): string {
             return `strconv.FormatInt(${expression}, 10)`;
         case 'char':
             return `string(${expression})`;
-        case 'f64':
-            return `formatNumber(${expression})`;
         case 'bool':
             return `strconv.FormatBool(${expression})`;
         default:

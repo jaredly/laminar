@@ -17,9 +17,11 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` | `charCode`, `charFromCode` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` | `toFloat`, `round`, `floor`, `ceil`, `trunc` |
 | `Float` | `fromInteger`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` | none |
+| `Float` | `toBits`, `fromBits` | none |
 | `Int` | `fromInteger` | `toInt` |
 | `Int` | `abs`, `min`, `max` | none |
 | `U8`, `U32`, `U64` | `fromInteger` | `toU8`, `toU32`, `toU64`, respectively |
+| `U64` | `mulHigh` | none |
 | `Bool` | `not` | `not` (operator keyword) |
 | `List` | `map`, `filterMap`, `all`, `tryMap` | none (`List` collection members are new) |
 | `Int`, `U8`, `U32`, `U64`, `Char`, `Bool`, `Float`, `String`, `Option`, `Result`, `List` | `compare` | none (new) |
@@ -139,6 +141,9 @@ evaluator, `Int` is the full 64-bit range. A `const` that parses an `Int` past t
 compile on default TypeScript: `run --target ts` reports `int-range` ("Int literal exceeds the safe
 range"). The same `const` runs on the reference evaluator, and with `--ints exact` it compiles on
 TypeScript.
+
+`U64.mulHigh(a, b)` is the high 64 bits of the full 128-bit product of two `U64`s, so it is never more
+than 2^64 - 2 and does not wrap.
 
 `Range`, `Vector` and `List` have the walkers that `for` loops use: `walkShared` and `walkOwned`, and,
 but for `Range`, `walk` and `walkMut`. They satisfy the `where` clause of a function that loops over

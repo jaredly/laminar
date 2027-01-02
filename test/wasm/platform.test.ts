@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
+import { displayFloat } from '@/src/frontend/display.ts';
 import {
     readOutcomeFrame,
     readWireValue,
@@ -442,6 +443,47 @@ describe('wasm-direct-node: emitted inventory', () => {
 });
 
 describe('wasm-direct-node: generated loader', () => {
+    it('shows numbers as JavaScript does, in an interpolation and in an assertion', async () => {
+        const names = ['show', 'nested', 'whole', 'compare'];
+        const factory = await factoryFor(
+            validateWasm(
+                {
+                    root: '/app/main.lm',
+                    modules: {
+                        '/app/main.lm': `show :: (Float) => String
+fn show(value) { "\${value}" }
+nested :: (Float) => String
+fn nested(value) { "<\${(value, (1, value))}>" }
+whole :: (Int, U64) => String
+fn whole(a, b) { "\${a} \${b}" }
+compare :: (Float) => String
+fn compare(value) {
+    try {
+        assertEqual(value, 0.25)
+        ""
+    } catch { AssertionFailed(text) -> text }
+}
+`,
+                    },
+                    operations: [],
+                    exports: names.map((name) => ({ name })),
+                },
+                { exports: names },
+            ),
+        );
+        for (const value of [NaN, Infinity, -Infinity, -0, 0, 1, -1.5, 1e21, 5e-324, 0.1 + 0.2]) {
+            const text = String(value);
+            expect(factory.make().show(value)).toBe(text);
+            expect(factory.make().nested(value)).toBe(`<(${text}, (1, ${text}))>`);
+            expect(factory.make().compare(value)).toBe(
+                `assertEqual failed\n  actual:   ${displayFloat(value)}\n  expected: 0.25`,
+            );
+        }
+        expect(factory.make().whole(-(2n ** 63n), 2n ** 64n - 1n)).toBe(
+            '-9223372036854775808 18446744073709551615',
+        );
+    });
+
     it('runs a parameterized string entry and an exact Int result', async () => {
         const factory = await factoryFor(echoBoundary());
         const text = 'héllo ☃ \u{1F600} x';

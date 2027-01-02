@@ -453,9 +453,6 @@ function wireLoader(plan: BoundaryPlan) {
             write_string: () => {},
             string_equal: (p: number, n: number, q: number, m: number) =>
                 Number(text(p, n) === text(q, m)),
-            format_number: () => string(''),
-            format_int: () => string(''),
-            format_word: () => string(''),
             format_char: () => string(''),
             quote_string: (p: number, n: number) => string(JSON.stringify(text(p, n))),
             remainder: (a: number, b: number) => a % b,

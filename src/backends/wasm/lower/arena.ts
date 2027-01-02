@@ -295,6 +295,7 @@ const PURE_NATIVES = new Set([
     'toFloat',
     'floatToBits',
     'floatFromBits',
+    'u64MulHigh',
     'charCode',
     'charFromCode',
     'round',
@@ -357,6 +358,7 @@ const SCALAR_RESULT_NATIVES = new Set([
     'toFloat',
     'floatToBits',
     'floatFromBits',
+    'u64MulHigh',
     'charCode',
     'charFromCode',
     'round',
@@ -1512,17 +1514,18 @@ export function beginArenaRegion(f: FunctionState, _region: ArenaRegion): void {
     f.b.emit(set(mark, global('heap')));
 }
 
-function poisonReclaimed(b: Builder, mark: I): I[] {
+/** Overwrites the bytes from `from` to `end`, which were given back. */
+export function poisonReclaimed(b: Builder, from: I, end: I): I[] {
     const tmp = b.local();
     const label = `scrub${b.fn.locals.length}`;
     const body: I[] = [
-        ins('br_if', [op('i32.ge_u', get(tmp), global('heap'))], label + 'end'),
+        ins('br_if', [op('i32.ge_u', get(tmp), end)], label + 'end'),
         ins('i32.store8', [get(tmp), i32(0xa5)]),
         set(tmp, op('i32.add', get(tmp), i32(1))),
         ins('br', [], label),
     ];
     const loop: I = { op: 'loop', args: [], immediate: label, then: body };
-    return [set(tmp, mark), { op: 'block', args: [], immediate: label + 'end', then: [loop] }];
+    return [set(tmp, from), { op: 'block', args: [], immediate: label + 'end', then: [loop] }];
 }
 
 /**
@@ -1560,7 +1563,7 @@ export function rewindArena({ low, b }: FunctionState, mark: string): void {
         rewind.push(set(kept, rewindBuilders(low, start)));
         start = get(kept);
     }
-    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, start));
+    if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, start, global('heap')));
     rewind.push(globalSet('heap', start));
     b.emit(iff(op('i32.eqz', global('error')), rewind));
 }

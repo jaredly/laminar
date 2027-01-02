@@ -10,6 +10,7 @@ import { decodeDeclarationIdentity, unitIdentity } from './frontend/identity.ts'
 import { encodeDefinition, encodeValue } from './cache/item-codec.ts';
 import {
     BUNDLED_MEMBERS_KIND,
+    floatDisplayLibrary,
     librarySources,
     renameSchemeEffects,
     type BundledLibrarySource,
@@ -97,7 +98,7 @@ export function renderBundledSnapshot(): string {
         if (found === undefined) effects.set(id, (found = effects.size + 1));
         return found;
     };
-    const libraries = librarySources.flatMap((library) => {
+    const libraries = [...librarySources, floatDisplayLibrary].flatMap((library) => {
         const { bindings, elaborations, imports } = checkLibrary(library);
         const renamed = [...bindings].map(([spelling, { scheme, definition }]) => {
             const binding = { scheme: renameSchemeEffects(scheme, renumber), definition };

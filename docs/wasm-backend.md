@@ -517,6 +517,14 @@ and all that leaves it is the raw `Bool` that says whether to go on. A code with
 eligible scalar place in a typed local even where it writes it, so a counter or a sum is no such
 write. A pass of a user walker is a self tail call, and is not rewound.
 
+The text of an interpolation is built inside the module (`lower/interpolate.ts`): the lengths of its
+parts are added, one string is allocated, and each part is written to its place, with the digits of a
+whole number written there directly. A Float comes from the compiled `laminar:float-display`, and a
+Char or a quoted String from the host, each as a string of its own. Once the text is made, all that
+was allocated since the first of them is garbage, whatever the program does, so `keep_string` moves
+the text down to where that began and rewinds the cursor to its end. Only the text is left in the
+arena.
+
 `WasmOptions.poisonReclaimed` is a test-only build option that fills the reclaimed range with
 `0xA5` before rewinding, exposing stale reads and checking that reused slots receive fresh
 headers and completion state.
@@ -603,7 +611,8 @@ fixtures check rejection rather than execution.
   signatures at 1,000 parameters/results; the hidden environment consumes one parameter,
   leaving at most 999 source arguments.
 - **The binary needs its host adapter.** It is not a self-contained WASI executable.
-  Formatting, UTF-8 output, string equality, and Float remainder use `laminar` imports, and so do `Float.sin` and `Float.cos` in a program that
+  UTF-8 output, printing a result, the text of a Char or of a quoted String, string equality, and
+  Float remainder use `laminar` imports, and so do `Float.sin` and `Float.cos` in a program that
   calls them.
   Parsed JSON results can lose precision for large integers, although the protocol text
   retains their digits.
@@ -641,8 +650,8 @@ or a commitment to its original phase ordering.
 
 ## Host boundary and validation
 
-The `laminar` import module supplies scalar/UTF-8 printing and formatting, string equality,
-Float remainder, and trap reporting, and `sin` and `cos` to a module that uses them. Formatting helpers allocate their UTF-8 results through
+The `laminar` import module supplies scalar/UTF-8 printing, the text of Chars and quoted Strings,
+the text of a failed assertion, string equality, Float remainder, and trap reporting, and `sin` and `cos` to a module that uses them. Formatting helpers allocate their UTF-8 results through
 the instance's allocator; they perform no Laminar evaluation. In standalone mode the instance
 exports `main`, `memory`, `heap`, `rng`, and the internal `allocate` helper. These are runner
 plumbing, not a stable foreign-library ABI.

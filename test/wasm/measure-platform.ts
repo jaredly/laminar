@@ -254,17 +254,6 @@ const gameInput = (keysPressed: string[] = []): GameInput => ({
     quit: false,
 });
 
-const encodeNumber = (value: number): unknown =>
-    Number.isNaN(value)
-        ? { number: 'NaN' }
-        : value === Infinity
-          ? { number: 'Infinity' }
-          : value === -Infinity
-            ? { number: '-Infinity' }
-            : Object.is(value, -0)
-              ? { number: '-0' }
-              : value;
-
 type Runner = {
     invoke(index: number, args: readonly unknown[]): unknown;
     snapshot?: () => CostSnapshot;
@@ -353,15 +342,11 @@ const instantiateRunner = (
         write_string: () => 0,
         string_equal: (p: number, n: number, q: number, m: number) =>
             Number(text(p, n) === text(q, m)),
-        format_number: (n: number) => formattedBytes(encoded(JSON.stringify(encodeNumber(n)))),
-        format_int: (n: bigint) => formattedBytes(encoded(String(n))),
-        format_word: (n: bigint) => formattedBytes(encoded(String(BigInt.asUintN(64, n)))),
         format_char: (n: number) => formattedBytes(encoded(String.fromCodePoint(n))),
         quote_string: (p: number, n: number) => formattedBytes(encoded(JSON.stringify(text(p, n)))),
         display_text: (p: number, n: number) => void shown.push(text(p, n)),
         display_quoted: (p: number, n: number) => void shown.push(JSON.stringify(text(p, n))),
         display_char: (n: number) => void shown.push(`'${String.fromCodePoint(n)}'`),
-        display_float: (n: number) => void shown.push(String(n)),
         display_int: (n: bigint) => void shown.push(String(n)),
         display_word: (n: bigint) => void shown.push(String(BigInt.asUintN(64, n))),
         display_finish: () => formattedBytes(encoded(shown.splice(0).join(''))),

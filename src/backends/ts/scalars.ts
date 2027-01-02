@@ -140,6 +140,7 @@ export function scalarLowering(
         else if (n === 'intMax') e = exact ? '9223372036854775807n' : '9007199254740991';
         else if (n === 'floatToBits') e = `floatToBits(${a})`;
         else if (n === 'floatFromBits') e = `floatFromBits(${a})`;
+        else if (n === 'u64MulHigh') e = `u64MulHigh(${a},${b})`;
         else if (floatFunctions.has(n)) e = `Math.${n}(${a})`;
         else if (n === 'heapsize') e = exact ? '0n' : '0';
         else if (['round', 'floor', 'ceil', 'trunc'].includes(n))

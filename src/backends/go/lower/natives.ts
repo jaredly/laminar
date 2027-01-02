@@ -102,6 +102,15 @@ export function simpleNative(
         }));
         return go`${helper}(${args[0]})`;
     }
+    if (op === 'u64MulHigh') {
+        low.registry.pkg('math/bits');
+        const helper = hostFunction('laminarU64MulHigh', () => ({
+            signature: 'func laminarU64MulHigh(x, y uint64) uint64',
+            uses: [importNode('math/bits')],
+            body: ['hi, _ := bits.Mul64(x, y)', 'return hi'],
+        }));
+        return go`${helper}(${args[0]}, ${args[1]})`;
+    }
     if (op === 'not') return go`(!${args[0]})`;
     if (op === '%') return go`${floatRemainder(low)}(${args[0]}, ${args[1]})`;
     if (op === 'charList') return go`${charList(low, result)}(${args[0]})`;

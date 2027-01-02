@@ -7,7 +7,7 @@ The main path through the compiler is:
 1. `src/frontend/`: syntax tree, generated Laminar parser, checking, inference and elaboration. The parser uses the grammar runtime in `parser-generator/grammar-lexer.ts`.
 2. `src/typed-ir/`: lowering to typed IR and verification of its invariants. `src/eval-typed.ts` is the reference evaluator.
 3. `src/optimized-ir/`: target-neutral preparation before backend lowering.
-4. `src/specialize/` and `src/representations/`: specialize lens and callable behavior and infer representations for concrete lowering.
+4. `src/specialize/` and `src/representations/`: specialize lens and callable behavior and infer representations for concrete lowering. A program that shows a Float also gets the bundled `laminar:float-display` functions here (`float-display.ts`).
 5. `src/concrete-ir/`: concrete layouts, lowering, verification and printing for C, Go and direct Wasm. The generic TypeScript backend instead lowers optimized IR without requiring concrete layouts.
 6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/` contains the target emitters.
 

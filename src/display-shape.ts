@@ -147,6 +147,10 @@ export function closedShape(shape: DisplayShape): boolean {
     return shape.length > 0 && shape.every((n) => children(n).every((c) => !!shape[c]));
 }
 
+/** Whether a value of the shape can hold a Float that its text shows. */
+export const displaysFloat = (shape: DisplayShape): boolean =>
+    shape.some((node) => node.kind === 'scalar' && !!node.float);
+
 /** Identity of a shape: natives that differ in it must not be merged. */
 export const displayKey = (shape: DisplayShape): string =>
     key('display-shape', ...shape.map((node) => child(nodeKey(node))));

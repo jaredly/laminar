@@ -23,13 +23,18 @@ export function lowerGo(program: ConcreteProgram, options: GoOptions = {}): GoFi
     addResultAdapters(low);
     const functions = [...lowerCodes(low), printInt];
     // Unreachable helpers and their imports are pruned, so platform builds get them too.
-    helpers.push(printNumber, ...goStringRuntime());
+    // A program whose result holds a Float has `display` recorded (see `ConcreteProgram.floatDisplay`).
+    const display = low.layouts.program.floatDisplay?.display;
+    helpers.push(
+        ...(display === undefined ? [] : [printNumber(low.names.codes.get(display)!)]),
+        ...goStringRuntime(),
+    );
     if (marshal) return boundaryProgram(low, marshal, functions);
     if (options.reference) return referenceProgram(low, options.reference, functions);
     const { main, tests } = testProgram(low, options.dispatch);
     return low.registry.finish({
         packageName: 'main',
-        imports: ['context', 'fmt', 'math', 'strconv', 'strings', 'unicode/utf8'],
+        imports: ['context', 'fmt', 'math', 'math/bits', 'strconv', 'strings', 'unicode/utf8'],
         functions: [...functions, ...tests, ...helpers, main],
     });
 }

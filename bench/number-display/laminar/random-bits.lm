@@ -1,0 +1,35 @@
+// Input set: fixed-seed random bit patterns. Every 64-bit pattern is a Float, so the set includes
+// NaN, infinities, negative zero and subnormals in their natural proportions.
+import Rng
+
+// The i-th input. A pure function of i.
+fn sample(i) {
+    let mut r = Rng.seeded(i)
+    Float.fromBits(Rng.next(~r))
+}
+
+// One pass over the 4096 inputs. Every pass output is folded into the checksum.
+fn fold(i, acc) {
+    if i == 4096 { acc } else { fold(i + 1, (acc * 31 + show(sample(i))) % 1000000007) }
+}
+fn rounds(r, acc) {
+    if r == 0 { acc } else { rounds(r - 1, fold(0, acc)) }
+}
+
+// Check builds print every input as its display text and as its bits.
+fn displays(i, acc) {
+    if i == 4096 { acc } else { displays(i + 1, ["${sample(i)}", ...acc]) }
+}
+fn bitWords(i, acc) {
+    if i == 4096 { acc } else { bitWords(i + 1, ["${Float.toBits(sample(i))}", ...acc]) }
+}
+
+// SHOW
+// The formatted display of x is the work being measured. The control build replaces this.
+fn show(x) {
+    let s = "${x}"
+    String.charCount(s) * 131 + String.byteCount(s)
+}
+
+// MAIN
+rounds(1, 0)

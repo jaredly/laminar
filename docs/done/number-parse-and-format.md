@@ -74,7 +74,7 @@ The whole string must match. No surrounding whitespace, no `_`, no leading `+`, 
    and the schema code calls `Float.parse`. A fast path handles the common case: at most 15
    significant digits and a decimal exponent within ±22 is one exact multiply or divide.
 5. **`toString` is interpolation.** No second float formatter. When
-   [Number::toString in Laminar](../tasks/number-to-string-in-laminar.md) lands, `Float.toString`
+   [Number::toString in Laminar](tasks/number-to-string-in-laminar.md) lands, `Float.toString`
    follows it with no change here.
 6. **`toBits` and `fromBits` are natives on `U64`.** Signed zero, subnormals and infinities are
    exact. **NaN payloads are not preserved:** `toBits` of any NaN is `0x7FF8000000000000`. Targets
@@ -159,7 +159,7 @@ Check: `bun test ./test/schema-encode-bytes.test.ts` and `./test/schema-conforma
 - `docs/builtin-modules.md` (member table, grammar, printed forms, NaN rule, default TypeScript
   range) and the numeric section of `docs/language-guide.md`.
 - An example under `examples/` that parses and formats numbers.
-- Note in [number-to-string-in-laminar](../tasks/number-to-string-in-laminar.md) that
+- Note in [number-to-string-in-laminar](tasks/number-to-string-in-laminar.md) that
   `Float.toString` routes through interpolation and that `Float.toBits` is now available to it.
 
 ## Out of scope

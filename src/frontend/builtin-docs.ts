@@ -99,6 +99,8 @@ const descriptions: Readonly<Record<string, string>> = {
         'The IEEE-754 bits of a `Float` as a `U64`. Every NaN gives 0x7FF8000000000000, so NaN payloads are not preserved.',
     floatFromBits:
         'The `Float` whose IEEE-754 bits are the given `U64`. NaN payloads are not preserved.',
+    u64MulHigh:
+        'The high 64 bits of the full 128-bit product of two `U64`s, so the result never exceeds 2^64 - 2.',
     sin: 'The sine of an angle in radians. The last digits may differ between backends.',
     cos: 'The cosine of an angle in radians. The last digits may differ between backends.',
     'Int.abs':

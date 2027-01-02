@@ -55,11 +55,11 @@ const sharedResult = ['a', ['a', 'a'], 'ab', 'abc', ['a', 'a!', 'a'], ['d', 'd']
 const emit = (source: string) => emitC(compileSource(source, { target: cTestTarget() }).concrete());
 
 it('appends to the buffer, with no string in between', () => {
-    const code = emit(`fn add(mut ~out, i) { StringBuilder.append(~out, (i, 1.5, true)) }
+    const code = emit(`fn add(mut ~out, i) { StringBuilder.append(~out, (i, true)) }
 { let mut out = StringBuilder.empty()
   add(~out, 1)
   StringBuilder.byteCount(~out) }`);
-    expect(code).toContain('builder_number(builder, arg1.item1);');
+    expect(code).toContain('builder_bool(builder, arg1.item1);');
     // Nothing here is a string, so the program has no code for one.
     expect(code).not.toContain('string_new');
     expect(code).not.toContain('builder_finish');

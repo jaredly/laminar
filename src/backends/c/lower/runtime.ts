@@ -1,7 +1,7 @@
 import { Declaration } from '@/src/backend/reachable.ts';
 import { outOfMemoryExitStatus, outOfMemoryPrefix } from '@/src/resource-limits.ts';
 import { intRuntime } from '../numbers.ts';
-import type { StringRuntime } from '../strings.ts';
+import { stringType, type StringRuntime } from '../strings.ts';
 import type { TranslationUnit } from '../syntax.ts';
 import {
     count,
@@ -11,6 +11,7 @@ import {
     countersVariable,
     type Blocks,
 } from './counters.ts';
+import { floatText } from './float-text.ts';
 import type { CLowering } from './module.ts';
 
 type Functions = TranslationUnit['functions'];
@@ -58,7 +59,9 @@ export function addRuntime(
         use('allocate_context');
         use('release_context');
     });
-    declarations.push(new Declaration('print_number', 'void print_number(double x);'));
+    // Only a program that shows a Float has the function that writes one (see `printNumber`).
+    if (low.layouts.program.floatDisplay?.display)
+        declarations.push(new Declaration('print_number', 'void print_number(double x);'));
     declarations.push(
         new Declaration(
             'laminar_trap',
@@ -75,7 +78,7 @@ export function addRuntime(
         ...(low.counters ? counterFunctions(low, heap, own) : []),
         ...allocator(options, blocks, low.counters),
         ...intRuntime,
-        printNumber,
+        ...printNumber(low),
     ];
 }
 
@@ -248,21 +251,44 @@ const allocator = (
     },
 ];
 
-const printNumber = {
-    name: 'print_number',
-    signature: 'void print_number(double x)',
-    body: [
-        { head: 'if (isnan(x))', body: ['fputs("{\\"number\\":\\"NaN\\"}", stdout);'] },
+/**
+ * Test protocol: a finite Float is written as its display text, the String that the recorded
+ * function gives, and dropped after. Non-finite numbers and -0 keep their object spellings. Nothing
+ * is made when the program shows no Float, since nothing then prints one.
+ */
+function printNumber(low: CLowering): Functions {
+    const display = low.layouts.program.floatDisplay?.display;
+    if (!display) return [];
+    const { refs, use } = low.names;
+    const text = refs.within('print_number', () => {
+        use('string_drop');
+        return String(floatText(low, 'display', 'x'));
+    });
+    return [
         {
-            head: 'else if (isinf(x))',
+            name: 'print_number',
+            signature: 'void print_number(double x)',
             body: [
-                'fputs(x < 0 ? "{\\"number\\":\\"-Infinity\\"}" : "{\\"number\\":\\"Infinity\\"}", stdout);',
+                { head: 'if (isnan(x))', body: ['fputs("{\\"number\\":\\"NaN\\"}", stdout);'] },
+                {
+                    head: 'else if (isinf(x))',
+                    body: [
+                        'fputs(x < 0 ? "{\\"number\\":\\"-Infinity\\"}" : "{\\"number\\":\\"Infinity\\"}", stdout);',
+                    ],
+                },
+                {
+                    head: 'else if (x == 0 && signbit(x))',
+                    body: ['fputs("{\\"number\\":\\"-0\\"}", stdout);'],
+                },
+                {
+                    head: 'else',
+                    body: [
+                        `${stringType} *shown = ${text};`,
+                        'fwrite(shown->bytes, 1, shown->length, stdout);',
+                        'string_drop(shown);',
+                    ],
+                },
             ],
         },
-        {
-            head: 'else if (x == 0 && signbit(x))',
-            body: ['fputs("{\\"number\\":\\"-0\\"}", stdout);'],
-        },
-        { head: 'else', body: ['printf("%.17g", x);'] },
-    ],
-};
+    ];
+}

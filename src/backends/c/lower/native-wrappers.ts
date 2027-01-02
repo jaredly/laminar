@@ -45,7 +45,7 @@ export function addNativeWrapper(
     natives.set(w.id, name);
     refs.within(name, () => {
         const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
-        declarations.push(signature + ';');
+        declarations.push(new Declaration(name, signature + ';'));
         const body: Statement[] = [
             '(void)environment;',
             ...abi.arguments.map((_, i) => cc`(void)arg${i};`),

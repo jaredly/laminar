@@ -397,6 +397,7 @@ export function simpleNative(
     if (floatFunctions.has(op)) return cc`${op}(${args[0]})`;
     if (op === 'floatToBits') return cc`${use('float_to_bits')}(${args[0]})`;
     if (op === 'floatFromBits') return cc`${use('float_from_bits')}(${args[0]})`;
+    if (op === 'u64MulHigh') return cc`${use('u64_mul_high')}(${args[0]}, ${args[1]})`;
     if (op === 'not') return cc`(!${args[0]})`;
     if (op === '%') return cc`fmod(${args[0]}, ${args[1]})`;
     if (op === 'charList') return cc`${charList(low, result)}(${args[0]})`;

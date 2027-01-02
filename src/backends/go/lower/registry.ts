@@ -1,6 +1,6 @@
 import { Declaration } from '@/src/backend/reachable.ts';
 import { importNode, reachableGo } from '../reachable.ts';
-import type { GoFile, GoFunction } from '../syntax.ts';
+import { printGoStatements, type GoFile, type GoFunction } from '../syntax.ts';
 import type { Names } from './names.ts';
 
 export type UnionHelperKind =
@@ -131,8 +131,8 @@ export class Registry {
     readonly finish = (
         file: Pick<GoFile, 'packageName'> & { imports: string[]; functions: GoFunction[] },
         roots: readonly string[] = [],
-    ): GoFile =>
-        reachableGo(
+    ): GoFile => {
+        const live = reachableGo(
             {
                 packageName: file.packageName,
                 imports: [...new Set([...file.imports, ...this.hostImports])],
@@ -142,4 +142,18 @@ export class Registry {
             this.names.refs,
             roots,
         );
+        return { ...live, imports: live.imports!.filter(spelledIn(live)) };
+    };
+}
+
+/**
+ * Whether a package is named in the text of `file`. Mentions are recorded as code is lowered, and
+ * a discarded pure value is removed after that. Go allows an unused function, but no unused import.
+ */
+function spelledIn(file: GoFile): (path: string) => boolean {
+    const text = [
+        ...file.declarations!.map(String),
+        ...file.functions!.flatMap((f) => [f.signature, ...printGoStatements(f.body)]),
+    ].join('\n');
+    return (path) => new RegExp(`\\b${path.slice(path.lastIndexOf('/') + 1)}\\.`).test(text);
 }

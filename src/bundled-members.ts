@@ -13,6 +13,7 @@ import { decodeDefinition, decodeValue } from './cache/item-codec.ts';
 import { bundledSnapshot } from './frontend/bundled-snapshot.ts';
 import {
     BUNDLED_MEMBERS_KIND,
+    floatDisplayLibrary,
     librarySources,
     renameSchemeEffects,
     type BundledLibrarySource,
@@ -101,6 +102,21 @@ export function bundledMembers(): BundledMembers {
         }
     cached = { bindings, libraries };
     return cached;
+}
+
+let floatDisplay: BundledLibraryMembers | undefined;
+
+/**
+ * The checked definition of Float display. It is not one of `bundledMembers`, since no source may
+ * name its functions: the specializer adds them to a program that shows a Float
+ * (`src/specialize/float-display.ts`), and nothing decodes them before one does. Its bindings are for
+ * the specializer, and are not spellings.
+ */
+export function floatDisplayMembers(): BundledLibraryMembers {
+    return (floatDisplay ??= restoreLibrary(
+        floatDisplayLibrary,
+        reserveEffects(bundledSnapshot.effects),
+    ));
 }
 
 const shapeLibraries = new Map<string, BundledLibraryMembers>();

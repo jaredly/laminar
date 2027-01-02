@@ -170,6 +170,13 @@ export const intRuntime: readonly RuntimeFunction[] = [
         body: ['union { double d; uint64_t u; } bits;', 'bits.u = value;', 'return bits.d;'],
     },
     {
+        // The high half of the 128-bit product; GCC and Clang provide the type.
+        name: 'u64_mul_high',
+        uses: [],
+        signature: 'uint64_t u64_mul_high(uint64_t a, uint64_t b)',
+        body: ['return (uint64_t)(((unsigned __int128)a * b) >> 64);'],
+    },
+    {
         name: 'char_of_int',
         uses: [],
         signature: 'uint32_t char_of_int(int64_t code)',

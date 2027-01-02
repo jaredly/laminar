@@ -706,7 +706,8 @@ const runtimeFunctionNames = new Set([
     'lens_get',
     'lens_set',
     'lens_finish',
-    'string_concat',
+    'word_length',
+    'write_word',
     'make_union',
     'drop_value',
     'reborrow_target',
@@ -720,7 +721,7 @@ const codeCategory = (name: string): CodeCategory => {
     if (/^code\d+_build$/.test(name)) return 'constantBuild';
     if (/^wrapper\d+$/.test(name)) return 'wrapper';
     if (/^print\d+$/.test(name)) return 'printer';
-    if (/^display\d+$/.test(name)) return 'display';
+    if (name === 'keep_string' || name === 'show_float') return 'display';
     if (/^copy\d+$/.test(name)) return 'clone';
     if (/^dispose\d+$/.test(name)) return 'disposer';
     if (/^equal\d+$/.test(name)) return 'equality';

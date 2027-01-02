@@ -309,6 +309,13 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    u64MulHigh: {
+        category: 'word',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
     sqrt: {
         category: 'math',
         directCall: true,

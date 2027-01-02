@@ -9,6 +9,7 @@ import {
 } from '@/src/display-shape.ts';
 import type { Statement } from '../syntax.ts';
 import { goBytes, goPart, goPartUses } from '../strings.ts';
+import { floatText } from './display.ts';
 import { goText } from './code.ts';
 import type { GoLowering } from './module.ts';
 
@@ -18,7 +19,7 @@ function literal(low: GoLowering, scalar: DisplayScalar, value: Expr): Expr {
     const { use } = low.names;
     if (scalar === 'string') return go`${use('quoteDisplay')}(${value})`;
     if (scalar === 'char') return go`${use('displayChar')}(${value})`;
-    if (scalar === 'f64') return go`${use('displayFloat')}(${value})`;
+    if (scalar === 'f64') return floatText(low, 'literal', value);
     goPartUses(scalar).forEach(use);
     return goText`${goPart(scalar, String(value))}`;
 }

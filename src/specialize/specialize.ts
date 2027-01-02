@@ -41,8 +41,15 @@ import { UnionEraser } from '../lowering/erase-unions.ts';
 import { specializeWalkers } from './walkers.ts';
 import { lowerImportNeeds, lowerNeeds } from './lower-needs.ts';
 import { constructorDefinition, isConstructor, nativeDefinition } from '../definition-names.ts';
-import { displayShape } from '../display-shape.ts';
+import { displaysFloat, displayShape } from '../display-shape.ts';
 import { reportingDescriptors } from '../reporting.ts';
+import {
+    floatDemand,
+    floatDisplayKinds,
+    floatDisplayLibrary,
+    type FloatDisplay,
+    type FloatDisplayKind,
+} from './float-display.ts';
 
 export type SpecializationRoot = { unit: string; arguments: SemanticType[] };
 export type SemanticSpecialization = {
@@ -63,6 +70,11 @@ export type SpecializedProgram = {
     instances: SemanticSpecialization[];
     /** The types asked for by `published`, in its order, as the program's own types are. */
     published?: SemanticType[];
+    /**
+     * The units of the functions that show a Float, if the program shows one. They are not among
+     * `roots`, which are only what the caller asked for. Nothing in the program calls them.
+     */
+    floatDisplay?: FloatDisplay;
 };
 
 function concrete(type: SemanticType): SemanticType {
@@ -447,7 +459,15 @@ export function specializeOptimizedProgram(
         emitted.push(specialized);
         return record;
     };
-    const rootIds = roots.map((r) => request(r.unit, r.arguments, [], true).id);
+    const requested = roots.map((r) => request(r.unit, r.arguments, [], true));
+    const rootIds = requested.map((r) => r.id);
+    const demanded = floatDemand(emitted);
+    // C and Go print the result of each entry themselves, and direct Wasm has its host do it. A
+    // function is called by a host and not printed.
+    if (config.abi !== 'wasm')
+        for (const { type } of requested)
+            if (type.tag !== 'fn' && displaysFloat(displayShape(type, input.imports, descriptors)))
+                demanded.add('display');
     const implicitImports = implicitConstructors(emitted, input.imports);
     // Opaque capability checks still need the complete nominal graph after specialization.
     // Keep its compiler-only constructors, including unused cases and hidden dependencies.
@@ -519,7 +539,7 @@ export function specializeOptimizedProgram(
             imports: [...declared, ...unions.constructors()],
         }),
     );
-    return freezeTree({
+    const specialized: SpecializedProgram = freezeTree({
         schemaVersion: 1,
         target: config,
         generic,
@@ -527,5 +547,58 @@ export function specializeOptimizedProgram(
         roots: rootIds,
         instances,
         ...(publishedTypes ? { published: publishedTypes } : {}),
+    });
+    if (!demanded.size) return specialized;
+    return withFloatDisplay(specialized, demanded, optimized.passesEnabled, !!options.lendsAlways);
+}
+
+/** The library's functions as programs of their own, for each way that a program can need them. */
+const libraries = new Map<string, SpecializedProgram>();
+
+/**
+ * `input` with the functions that show a Float. They and the program do not call one another, so
+ * they are specialized apart from it, once in the process for each target and policy, and then added
+ * as they are. Nothing that is done to the program can drop them or change how they are called.
+ */
+function withFloatDisplay(
+    input: SpecializedProgram,
+    demanded: ReadonlySet<FloatDisplayKind>,
+    passes: boolean,
+    lendsAlways: boolean,
+): SpecializedProgram {
+    const kinds = floatDisplayKinds.filter((kind) => demanded.has(kind));
+    const identity = encodeKey(
+        'float-display',
+        targetKey(input.target),
+        passes,
+        lendsAlways,
+        ...kinds,
+    );
+    let library = libraries.get(identity);
+    if (!library) {
+        const { optimized, units } = floatDisplayLibrary(passes);
+        const roots = kinds.map((kind) => ({ unit: units[kind], arguments: [] }));
+        library = specializeOptimizedProgram(optimized, input.target, roots, { lendsAlways });
+        libraries.set(identity, library);
+    }
+    /** Both may use one import, or a union of the same cases, which is then the same in each. */
+    const merged = <T>(ours: readonly T[], theirs: readonly T[], id: (x: T) => string): T[] => {
+        const held = new Set(ours.map(id));
+        return [...ours, ...theirs.filter((x) => !held.has(id(x)))];
+    };
+    const linked = (ours: TypedProgram, theirs: TypedProgram): TypedProgram => ({
+        ...ours,
+        ...(theirs.effectsErased ? { effectsErased: true as const } : {}),
+        imports: merged(ours.imports, theirs.imports, (i) => i.definition),
+        units: [...ours.units, ...theirs.units],
+    });
+    return freezeTree({
+        ...input,
+        generic: linked(input.generic, library.generic),
+        program: linked(input.program, library.program),
+        instances: merged(input.instances, library.instances, (i) => i.id).sort((a, b) =>
+            a.id.localeCompare(b.id),
+        ),
+        floatDisplay: Object.fromEntries(kinds.map((kind, n) => [kind, library.roots[n]!])),
     });
 }

@@ -105,7 +105,6 @@ export type WasmLowering = {
     readonly printerNames: Map<string, string>;
     readonly cloneNames: Map<string, string>;
     readonly equalityNames: Map<string, string>;
-    readonly displayNames: Map<string, string>;
     /** The functions that render an assertion's operands, by layout and shape. */
     readonly renderNames: Map<string, string>;
     readonly disposeNames: Map<string, string>;
@@ -280,14 +279,20 @@ export const tableIndex = (low: WasmLowering, name: string): I => ({
     tableTarget: name,
 });
 
+/** The address of static bytes, tagged as that, so that pruning keeps the bytes. */
+export const staticText = (low: WasmLowering, bytes: Uint8Array): I => {
+    const offset = low.dataEnd;
+    if (bytes.length) low.module.data.push({ offset, bytes });
+    low.dataEnd += bytes.length;
+    return { ...i32(offset), dataAddress: true };
+};
+
 /** Static bytes for a string, and the boxed string that points at them. */
 export const text = (low: WasmLowering, b: Builder, value: string): I => {
     const bytes = new TextEncoder().encode(value),
-        offset = low.dataEnd;
-    low.module.data.push({ offset, bytes });
-    low.dataEnd += bytes.length;
+        address = staticText(low, bytes);
     const box = b.alloc(wasmRecordSize(stringBox.size));
-    b.emit(storeField(referenceField('', stringBox.bytes), box, i32(offset)));
+    b.emit(storeField(referenceField('', stringBox.bytes), box, address));
     b.emit(storeField(referenceField('', stringBox.length), box, i32(bytes.length)));
     return box;
 };
@@ -453,9 +458,6 @@ export function startModule(
             { name: 'print_string', params: ['i32', 'i32'], results: [] },
             { name: 'write_string', params: ['i32', 'i32', 'i32'], results: ['i32'] },
             { name: 'string_equal', params: ['i32', 'i32', 'i32', 'i32'], results: ['i32'] },
-            { name: 'format_number', params: ['f64'], results: ['i32'] },
-            { name: 'format_int', params: ['i64'], results: ['i32'] },
-            { name: 'format_word', params: ['i64'], results: ['i32'] },
             { name: 'format_char', params: ['i32'], results: ['i32'] },
             { name: 'quote_string', params: ['i32', 'i32'], results: ['i32'] },
             { name: 'remainder', params: ['f64', 'f64'], results: ['f64'] },
@@ -547,7 +549,6 @@ export function startModule(
         printerNames: new Map(),
         cloneNames: new Map(),
         equalityNames: new Map(),
-        displayNames: new Map(),
         renderNames: new Map(),
         disposeNames: new Map(),
         restores: 0,

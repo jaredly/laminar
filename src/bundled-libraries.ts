@@ -43,6 +43,11 @@ import {
     vectorModulePath,
 } from './frontend/vector-library.ts';
 import {
+    floatDisplayLibrarySource,
+    floatDisplayModuleId,
+    floatDisplayModulePath,
+} from './frontend/float-display-library.ts';
+import {
     orderLibrarySource,
     orderMemberSpellings,
     orderModuleId,
@@ -107,6 +112,14 @@ export const librarySources: readonly BundledLibrarySource[] = [
         spellings: orderMemberSpellings,
     },
 ];
+
+/** Float display. It is in the snapshot, but no source may name its functions: see `floatDisplayMembers`. */
+export const floatDisplayLibrary: BundledLibrarySource = {
+    id: floatDisplayModuleId,
+    path: floatDisplayModulePath,
+    source: floatDisplayLibrarySource,
+    spellings: ['display', 'literal'],
+};
 
 /** The kind under which the codec writes a library's bindings and imports. */
 export const BUNDLED_MEMBERS_KIND = 'bundled-library';
