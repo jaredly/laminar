@@ -2,6 +2,7 @@ node_modules
 coverage/
 .claude/settings.*
 .worktrees/
+.claude/worktrees
 
 dist/
 test/ts/results/
