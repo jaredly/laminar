@@ -1,9 +1,9 @@
 // The compiler-supplied bundled member definitions, checked ahead of time with the ordinary front
 // end: `bun run bundled-members` writes the result to `src/frontend/bundled-snapshot.ts`, and this
-// decodes it. Nothing is checked from source here.
+// decodes it. Only the `compare` definitions of structural shapes are checked from source here.
 //
 // Bundled sources are not loaded through a module host. Each is checked under its stable identity
-// (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`, `laminar:vector`), its schemes become builtin
+// (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`, `laminar:vector`, `laminar:order`), its schemes become builtin
 // member bindings for every unit, and its lowered definitions join a program only when a unit refers to one of them.
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { markCanonical } from './frontend/canonical-elaboration.ts';
@@ -17,6 +17,13 @@ import {
     renameSchemeEffects,
     type BundledLibrarySource,
 } from './bundled-libraries.ts';
+import { checkLibrary } from './bundled-library-check.ts';
+import {
+    orderShapeModuleId,
+    orderShapeOfModule,
+    orderShapeSource,
+    type OrderShape,
+} from './frontend/order-shapes.ts';
 import { reserveEffects } from './core/semantic.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Scheme } from './frontend/types.ts';
@@ -94,6 +101,41 @@ export function bundledMembers(): BundledMembers {
         }
     cached = { bindings, libraries };
     return cached;
+}
+
+const shapeLibraries = new Map<string, BundledLibraryMembers>();
+
+/**
+ * The library of one structural shape, if `moduleId` spells a shape (see `order-shapes.ts`). It is
+ * checked when a shape is first used, and the same definitions serve every program after that.
+ */
+export function shapeLibrary(moduleId: string): BundledLibraryMembers | undefined {
+    const known = shapeLibraries.get(moduleId);
+    if (known) return known;
+    const shape = orderShapeOfModule(moduleId);
+    if (!shape) return undefined;
+    const source = {
+        id: moduleId,
+        path: `/laminar/${moduleId.slice('laminar:'.length)}.lm`,
+        text: orderShapeSource(shape),
+    };
+    const library = {
+        moduleId,
+        source,
+        ...checkLibrary({
+            id: moduleId,
+            path: source.path,
+            source: source.text,
+            spellings: ['compare'],
+        }),
+    };
+    shapeLibraries.set(moduleId, library);
+    return library;
+}
+
+/** The `compare` of the structural types of one shape. */
+export function structuralCompare(shape: OrderShape): BundledMemberBinding {
+    return shapeLibrary(orderShapeModuleId(shape))!.bindings.get('compare')!;
 }
 
 /** The checker interface that installs the bundled members under their source spellings. */

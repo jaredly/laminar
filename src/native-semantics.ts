@@ -480,6 +480,13 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    stringCompare: {
+        category: 'collection',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
     stringFromUtf8: {
         category: 'collection',
         directCall: true,

@@ -6,6 +6,7 @@ import type { Lens, Linear, Term, Type } from '../ast.ts';
 import type { Scheme, Solver, Ty } from '../types.ts';
 import type { Pending } from '../../unwind.ts';
 import type { MethodTarget } from '../methods.ts';
+import type { OrderShape } from '../order-shapes.ts';
 import type { AbstractNominalDefinition, NominalDefinition } from '../nominal.ts';
 import type { Copies, Copy } from './copies.ts';
 
@@ -282,6 +283,8 @@ export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'>
      * for one that is not, and for the diagnostic that says so.
      */
     methodMember?: (owner: string, member: string, loc: number) => MethodTarget;
+    /** The `compare` of the structural types of a shape. Without it, they have no order. */
+    structuralCompare?: StructuralCompare;
     /**
      * The stable identity of each visible name, for the call edges that throw provenance
      * records. Inference itself never needs it; only a caller inspecting `throwSightings` does.
@@ -296,6 +299,8 @@ export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'>
     /** Told when `allowEntryThrows` accepts something that strict checking would not. */
     onLeniency?: () => void;
 };
+/** The generated definition of `compare` for one shape, checked and ready to be used. */
+export type StructuralCompare = (shape: OrderShape) => { scheme: Scheme; definition: string };
 /** What expression recovery needs; absent, a body checks exactly as in strict mode. */
 export type ExpressionRecovery = {
     /** Nodes to replace by a trap, with the diagnostic each reports. */

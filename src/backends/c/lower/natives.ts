@@ -402,6 +402,7 @@ export function simpleNative(
     if (op === 'charList') return cc`${charList(low, result)}(${args[0]})`;
     if (op === 'stringCharCount') return cc`${use('string_char_count')}(${args[0]})`;
     if (op === 'stringByteCount') return cc`${use('string_byte_count')}(${args[0]})`;
+    if (op === 'stringCompare') return cc`${use('string_compare')}(${args[0]}, ${args[1]})`;
     if (op === 'stringSplit')
         return cc`${stringSplit(low, result, parameters)}(${args[0]}, ${args[1]})`;
     if (op === 'stringJoin') return cc`${stringJoin(low, parameters)}(${args[0]}, ${args[1]})`;

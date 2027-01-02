@@ -32,6 +32,7 @@ import {
     stringCharCount,
     stringJoin,
     stringSplit,
+    stringCompare,
     stringStripPrefix,
     type ScalarNativeName,
 } from '@/src/runtime-values.ts';
@@ -138,6 +139,7 @@ export function createRuntime(host: JsHost = {}) {
         stringByteCount: (text) => BigInt(stringByteCount(text as string)),
         stringSplit: (text, separator) => list(stringSplit(text as string, separator as string)),
         stringJoin: (parts, separator) => stringJoin(parts as string[], separator as string),
+        stringCompare: (left, right) => BigInt(stringCompare(left as string, right as string)),
         stringStripPrefix: (text, prefix) => {
             const rest = stringStripPrefix(text as string, prefix as string);
             return rest === undefined ? construct('None', []) : construct('Some', [rest]);

@@ -50,6 +50,15 @@ export class ImportTable {
         this.imported.set(name, made);
         return made;
     }
+    /** A definition that no name is bound to, such as a generated one, as this solver sees it. */
+    unnamed(definition: string, scheme: Scheme): ImportedScheme {
+        // A definition identity is never a name, so the two cannot collide.
+        const known = this.imported.get(definition);
+        if (known) return known;
+        const made = this.renumber(scheme, definition);
+        this.imported.set(definition, made);
+        return made;
+    }
     /** Published schemes are closed: a `Checker` refuses any other when it takes it in. */
     private renumber(scheme: Scheme, definition: string): ImportedScheme {
         const variables = new Map(

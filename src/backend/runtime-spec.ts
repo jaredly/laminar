@@ -315,6 +315,60 @@ export const runtimeHelpers: readonly HelperSpec[] = [
         ],
     },
     {
+        // The vectors go through `String.compare`, whose `Ordering` a `match` turns into an Int.
+        name: 'string-compare',
+        native: 'stringCompare',
+        arguments: [scalar('String'), scalar('String')],
+        result: scalar('Int'),
+        vectors: [
+            ok(
+                'two empty strings',
+                '{ match String.compare("", "") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                0,
+            ),
+            ok(
+                'empty is less than any string',
+                '{ match String.compare("", "a") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                -1,
+            ),
+            ok(
+                'a proper prefix is less',
+                '{ match String.compare("ab", "abc") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                -1,
+            ),
+            ok(
+                'a longer string is greater',
+                '{ match String.compare("abc", "ab") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                1,
+            ),
+            ok(
+                'embedded NUL sorts below any scalar',
+                '{ match String.compare("a${Char.fromCode(0)}", "a") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                1,
+            ),
+            ok(
+                'NUL bytes compare as bytes',
+                '{ match String.compare("a${Char.fromCode(0)}b", "a${Char.fromCode(0)}c") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                -1,
+            ),
+            ok(
+                'U+1F600 is greater than U+FF21',
+                '{ match String.compare("😀", "Ａ") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                1,
+            ),
+            ok(
+                'a combining mark follows its base',
+                '{ match String.compare("e\u0301", "é") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                -1,
+            ),
+            ok(
+                'equal multi-byte text',
+                '{ match String.compare("aé€😀", "aé€😀") { Ordering.Less -> -1\n Ordering.Equal -> 0\n Ordering.Greater -> 1 } }',
+                0,
+            ),
+        ],
+    },
+    {
         name: 'string-split',
         native: 'stringSplit',
         arguments: [scalar('String'), scalar('String')],

@@ -77,7 +77,7 @@ function numberEffects(scheme: Scheme): void {
 /**
  * The built-in nominal types, as these would declare them:
  * `type List(a) = [nil, cons(a, List(a))]`, `type Option(a) = [Some(a), None]`,
- * `type Result(a, e) = [Ok(a), Err(e)]` and `type Range = {start: Int, end: Int}`, which
+ * `type Result(a, e) = [Ok(a), Err(e)]`, `type Ordering = [Less, Equal, Greater]` and `type Range = {start: Int, end: Int}`, which
  * `start..end` builds.
  * Only `List` may have lowercase cases, and its order is the order of its tags.
  */
@@ -113,6 +113,11 @@ export function preludeTypes(): Map<string, NominalDefinition> {
         nominal('Result', ['a', 'e'], ([a, e]) => [
             ['Ok', [a!]],
             ['Err', [e!]],
+        ]),
+        nominal('Ordering', [], () => [
+            ['Less', []],
+            ['Equal', []],
+            ['Greater', []],
         ]),
         [
             'Range',

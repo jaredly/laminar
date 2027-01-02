@@ -46,14 +46,15 @@ explain the non-obvious cells.
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Maps, sets & `Hashable` keys | Yes | No | Yes | Yes | Yes | Yes |
+| Ordering (`compare`, `Ordering`, `derive ord`)³⁰ | Yes | Unverified | Unverified | Unverified | Unverified | Unverified |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
 | Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
 | `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
 | `for` over a `Map` (values) or `Set` (keys), by slot walk | Yes²⁹ | No²⁹ | Yes²⁹ | Yes²⁹ | Yes²⁹ | Yes²⁹ |
 | Keyed `for k, x` over a vector, slice or list (index) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Keyed `for k, x` over a `Map` (key) | Yes | No²⁹ | Yes | Yes | Yes | Yes |
-| `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Partial³⁰ |
-| Keyed walkers (`walkKeyedShared`, `walkKeyedOwned`, `walkKeyed`, `walkKeyedMut`) | Yes | Partial²⁹ | Yes | Yes²⁶ | Yes | Partial³⁰ |
+| `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Yes |
+| Keyed walkers (`walkKeyedShared`, `walkKeyedOwned`, `walkKeyed`, `walkKeyedMut`) | Yes | Partial²⁹ | Yes | Yes²⁶ | Yes | Yes |
 | `impl` blocks, constants, receiver calls | Yes | Yes | Yes | Yes | Yes | Yes |
 | Compiler-supplied `Rng` module | Yes | Yes | Yes | Yes | Yes | Yes |
 | Source modules & imports | Yes | Yes³ | Yes | Yes | Yes | Yes³ |
@@ -172,10 +173,10 @@ explain the non-obvious cells.
     the browser builds, and the JavaScript flavour of `lowerTs`) and direct Wasm. Linear/JS has no `Map` or
     `Set`, so it refuses them with a diagnostic, as it refuses any program that uses one (its keyed loop over
     a vector works). Lean refuses table loops too. See [`for` loops](language-guide.md#keys-maps-and-sets).
-30. Direct Wasm goes out of bounds for a user-written walker that lends what `match ~b` focuses (such as
-    `match ~b { T.T(v) -> visit(~v, ~env, ~view) }`) when the loop body writes `v` and then reads it again.
-    A `List.walkKeyedMut` wrapped in a user type does the same. Loops over a `Map` or `Set` directly are
-    not affected. The failing sample is in `test/wasm/map-set.test.ts`, marked `test.failing`.
+30. `test/ordering.test.ts` passes on the reference target, and on C built without the sanitizer. On
+    `ts` the integer-extremes program needs exact integers, and on direct Wasm comparing two lists of
+    300,000 elements runs out of memory. The other cells are not yet evidence. Allocation per
+    comparison is not measured on any backend. See the [ordering plan](done/ordering-and-comparators.md).
 
 ## Host boundary and platform profiles
 

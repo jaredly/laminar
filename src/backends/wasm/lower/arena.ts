@@ -258,6 +258,7 @@ const PURE_NATIVES = new Set([
     'stringBuilderAppend',
     'stringBuilderTake',
     'stringBuilderByteCount',
+    'stringCompare',
     '[::]',
     '[:push:]',
     'array',
@@ -335,6 +336,7 @@ const READ_LENS_NATIVES = new Set(['[]', 'slice', 'fst']);
 const SCALAR_RESULT_NATIVES = new Set([
     'size',
     'stringByteCount',
+    'stringCompare',
     'stringCharCount',
     'heapsize',
     '+',

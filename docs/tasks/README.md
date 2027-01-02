@@ -7,10 +7,6 @@ Beyond the [Map and Set plan](../done/map-and-set.md) and
 
 - [String access, slicing, and search](string-access-and-search.md): character/scalar and substring
   operations without allocating a `List(Char)`, with consistent Unicode behavior across targets.
-- [Ordering and comparators](../done/tasks/ordering-and-comparators.md): a general ordering capability beyond
-  numeric/`Char` `<`/`>` operators; foundation for sorting and ordered structures.
-- [Map and Set iteration and entry access](../done/tasks/map-set-iteration.md): `for`/walker integration and
-  entry lenses without materializing entry lists; depends on the Map/Set plan.
 - [Map and Set in schemas, JSON, and platform boundaries](map-set-schema-and-boundary.md): canonical
   schema/JSON and host-boundary forms for the new collections; depends on the Map/Set plan.
 - [Collection libraries and data structures](collection-libraries-and-structures.md): bundled

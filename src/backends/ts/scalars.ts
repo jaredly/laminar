@@ -182,6 +182,9 @@ export function scalarLowering(
             const bytes = `rt.read(${a}).bytes`;
             e = exact ? `BigInt(${bytes})` : bytes;
         } else if (n === 'print') e = `(rt.print(${a}),null)`;
+        else if (n === 'stringCompare')
+            e = exact ? `BigInt(stringCompare(${a},${b}))` : `stringCompare(${a},${b})`;
+        else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (createsHashTable(n)) {
             if (t.result.tag !== 'plain' || t.result.value.tag !== 'con')
                 return fail('Hash table result type');

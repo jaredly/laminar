@@ -34,11 +34,14 @@ import {
 import {
     declarationIdentity,
     decodeDeclarationIdentity,
+    decodeDefinitionIdentity,
     unitIdentity,
 } from './frontend/identity.ts';
 import {
     bundledMemberInterface,
     bundledMembers,
+    shapeLibrary,
+    structuralCompare,
     type BundledLibraryMembers,
 } from './bundled-members.ts';
 import { importScheme } from './core/ir-scheme.ts';
@@ -222,6 +225,8 @@ function addBundledMembers(program: ProgramState): void {
     }));
     const used = new Set<BundledLibraryMembers>();
     const referred = new Set<string>();
+    /** The libraries of the structural shapes that are used, by their module ids. */
+    const shapes = new Map<string, BundledLibraryMembers>();
     const note = (definition: string | undefined): void => {
         if (definition === undefined) return;
         for (const { library, prefix } of libraries)
@@ -229,6 +234,9 @@ function addBundledMembers(program: ProgramState): void {
                 used.add(library);
                 referred.add(definition);
             }
+        const source = decodeDefinitionIdentity(definition)?.sourceId;
+        const shape = source === undefined ? undefined : shapeLibrary(source);
+        if (shape) shapes.set(shape.moduleId, shape);
     };
     const evidence = (entries: readonly MethodEvidence<SemanticType>[] | undefined): void => {
         if (!entries) return;
@@ -253,8 +261,12 @@ function addBundledMembers(program: ProgramState): void {
             for (const elaboration of test.elaborations) usesBundled(elaboration);
         }
     }
-    if (!used.size) return;
-    const included = bundled.libraries.filter((library) => used.has(library));
+    if (!used.size && !shapes.size) return;
+    // By id, so that the order of the program does not depend on the order of first use.
+    const included = [
+        ...bundled.libraries.filter((library) => used.has(library)),
+        ...[...shapes.keys()].sort().map((id) => shapes.get(id)!),
+    ];
     // A cache lowers and optimizes only the definitions it has a key for, and without one a
     // program that uses many of these has no key for its emitted artifact either.
     const memo = program.split.groupMemo;
@@ -425,6 +437,7 @@ function analyzeFile(
     return analyzeUnit(unit.source, {
         sources: program.graph.sources,
         parse,
+        structuralCompare,
         ...check,
         ...authority,
         ...(program.editor && { editor: true, typeErrors: 'strict' as const }),

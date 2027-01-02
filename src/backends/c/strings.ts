@@ -139,6 +139,22 @@ export function stringRuntime(
             ],
         },
         {
+            // Code point order is byte order for valid UTF-8, and a proper prefix is less.
+            name: 'string_compare',
+            uses: ['string_drop'],
+            signature: `int64_t string_compare(${stringType} *a, ${stringType} *b)`,
+            body: [
+                'size_t na = a ? a->length : 0;',
+                'size_t nb = b ? b->length : 0;',
+                'size_t n = na < nb ? na : nb;',
+                'int differs = n ? memcmp(a->bytes, b->bytes, n) : 0;',
+                'int64_t result = differs < 0 ? -1 : differs > 0 ? 1 : na < nb ? -1 : na > nb ? 1 : 0;',
+                'string_drop(a);',
+                'string_drop(b);',
+                'return result;',
+            ],
+        },
+        {
             name: 'string_char_count',
             uses: ['string_drop'],
             signature: `int64_t string_char_count(${stringType} *s)`,

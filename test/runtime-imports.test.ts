@@ -127,6 +127,7 @@ const probes: Record<string, string> = {
     stringBuilderAppend: '{ let mut b = StringBuilder.empty()\n StringBuilder.append(~b, 1) }',
     stringBuilderTake: '{ let mut b = StringBuilder.empty()\n StringBuilder.take(~b) }',
     stringBuilderByteCount: '{ let b = StringBuilder.empty()\n StringBuilder.byteCount(~b) }',
+    stringCompare: 'String.compare("a", "b")',
     getInput: 'getInput("")',
     print: 'print("x")',
     write: 'write("x")',

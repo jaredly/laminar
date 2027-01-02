@@ -42,6 +42,12 @@ import {
     vectorModuleId,
     vectorModulePath,
 } from './frontend/vector-library.ts';
+import {
+    orderLibrarySource,
+    orderMemberSpellings,
+    orderModuleId,
+    orderModulePath,
+} from './frontend/order-library.ts';
 import { mapEffects, type Scheme } from './frontend/types.ts';
 
 export type BundledLibrarySource = {
@@ -93,6 +99,12 @@ export const librarySources: readonly BundledLibrarySource[] = [
         path: vectorModulePath,
         source: vectorLibrarySource,
         spellings: vectorMemberSpellings,
+    },
+    {
+        id: orderModuleId,
+        path: orderModulePath,
+        source: orderLibrarySource,
+        spellings: orderMemberSpellings,
     },
 ];
 

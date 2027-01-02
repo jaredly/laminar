@@ -190,12 +190,8 @@ const runPoisoned = (source: string, expected: unknown) => {
     }
 };
 
-// Direct Wasm goes out of bounds, with or without a table, where a user walker lends what `match ~b`
-// focuses and the body writes it and then reads it again.
-const focusedWrite = 'a user type that wraps a map and a set, and calls their walkers';
-
 for (const { name, source, expected } of tableLoopSamples)
-    (name === focusedWrite ? test.failing : test)(
+    test(
         `Wasm walks the slots: ${name}`,
         () => runPoisoned(source, expected),
         120_000,

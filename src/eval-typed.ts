@@ -86,6 +86,7 @@ import {
     scalarNative,
     stringByteCount,
     stringCharCount,
+    stringCompare,
     stringJoin,
     stringSplit,
     stringStripPrefix,
@@ -1864,6 +1865,13 @@ function* runTypedProgram(
                 )
                     return error('stringJoin requires a list of strings and a string');
                 return stringJoin(parts as string[], separator);
+            }
+            case 'stringCompare': {
+                const left = data(args[0]),
+                    right = data(args[1]);
+                return typeof left === 'string' && typeof right === 'string'
+                    ? BigInt(stringCompare(left, right))
+                    : error('stringCompare requires two strings');
             }
             case 'stringStripPrefix': {
                 const text = data(args[0]),
