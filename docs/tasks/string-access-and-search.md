@@ -72,3 +72,7 @@ forcing a `List(Char)` allocation, with one Unicode unit policy across every bac
 - Nothing required. Byte-specific operations may be shared with
   [string builders and Bytes](../done/tasks/string-builder-and-bytes.md), but scalar string operations can land
   independently.
+
+## Plan
+
+[String access, slicing, and search](../plans/string-access-and-search.md).
