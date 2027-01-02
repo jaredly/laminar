@@ -647,7 +647,15 @@ fn fails(~s: ~State): Int { draw(~s) + dup(~s.v[9]) }
 });
 
 describe('the typed IR', () => {
-    const program = (source: string) => structuredClone(checkSource(dual(state + source)));
+    /** A copy in which no two positions share an object, so that a test can change one of them. */
+    const unshared = <T>(value: T): T => {
+        if (value === null || typeof value !== 'object') return value;
+        if (Array.isArray(value)) return value.map(unshared) as T;
+        if (value instanceof Map) return new Map([...value].map(([k, v]) => [k, unshared(v)])) as T;
+        if (value instanceof Set) return new Set([...value].map(unshared)) as T;
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, unshared(v)])) as T;
+    };
+    const program = (source: string) => unshared(checkSource(dual(state + source)));
     const instructions = (b: IRBlock): Instruction[] =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(instructions)]);
     const body = (p: ReturnType<typeof program>, name: string) =>
