@@ -2,6 +2,7 @@ import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import {
+    eachElements,
     nestedBlocks,
     type IRBlock,
     type IRFunction,
@@ -97,7 +98,7 @@ export function lensEndings(
                 else holders.add(c.place);
             }
         // It points into a cell of the list. Whoever holds the lens on the list ends that.
-        if (i.op === 'loop' && i.each) of.set(i.each.element.id, 'none');
+        if (i.op === 'loop' && i.each) eachElements(i.each).forEach((e) => of.set(e.id, 'none'));
         nestedBlocks(i).forEach(visit);
         if (i.op === 'borrow') {
             const ending = of.get(i.lens) ?? 'ends';

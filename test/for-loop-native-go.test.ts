@@ -10,6 +10,7 @@ import {
     builtInLoopSamples,
     cancelledBuiltInLoop,
     chainWalks,
+    keyedLongWalks,
     lastCallWalks,
     longLoops,
 } from './backend/for-loop-samples.ts';
@@ -39,6 +40,7 @@ describe('a million passes', () => {
         ...longLoops(1_000_000),
         ...lastCallWalks(1_000_000),
         ...chainWalks(1_000_000),
+        ...keyedLongWalks(1_000_000),
     ]) {
         // Neither optimizer runs, so nothing but what the compiler always does saves the stack.
         native(

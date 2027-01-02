@@ -135,7 +135,7 @@ into tasks.
 | Opaque | `type opaque T = ...`; representation private to file; `derive eq` in own impl for equality |
 | Conditional | `if c { a } else { b }`; `else if` chains; `else`/`else if` same-line after `}` or next line; NO `then` |
 | No else | `if c { ... }` requires unit/nonreturning branch |
-| Loop | `for x in xs {}`, `for mut x in xs {}`, `for ~x in ~xs {}`, `for mut ~x in ~xs {}`; type `()` |
+| Loop | `for x in xs {}`, `for mut x in xs {}`, `for ~x in ~xs {}`, `for mut ~x in ~xs {}`; keyed `for k, x in xs {}` (index or map key); type `()` |
 | Range | `start..end`: `Int`s up to, not including, `end`; type `Range`; `0..n - 1` = `0..(n - 1)`; `0.. -1` needs the space |
 | Match | `match v { A(x) -> expr; B -> expr }`; newline arms also supported |
 | Several patterns, one arm | `A(x) \| B(_, x) -> body`, in `match` and `catch`; tried left to right |
@@ -157,8 +157,14 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 
 ## Loops
 
-- Sources: `Vector`, `List` (all four headers), `Range` (no `~`), a slice (`~` only), or a type with a walker. The
-  binding is any irrefutable pattern: `for (k, v) in pairs`, `for _ in 0..n`.
+- Sources: `Vector`, `List` and `Map` (all four headers), `Range` (no `~`), `Set` (no write loop), a slice (`~` only),
+  or a type with a walker. The binding is any irrefutable pattern: `for (k, v) in pairs`, `for _ in 0..n`.
+- Keys: `for i, x in xs` (index of a vector or list), `for k, x in m` (map key). Over `~`, write
+  `for k, ~x in ~m`; `for k, x in ~m` is a syntax error. `Range` and `Set` have no key. Keyed `for` needs
+  braces where a comma separates things: `let y = { for k, ~x in ~m { ... } }`.
+- `Map` loops visit values (`for ~v in ~m`); `Set` loops visit keys (`for ~x in ~s`; `for mut ~x` is rejected).
+  Loops over a map or set build no list, and borrow the source: the body cannot insert, remove or clear it.
+  Order is table-slot order, not insertion order, and can change after insertion, removal or growth.
 - `for x in xs` CONSUMES a `mut xs`; use `for ~x in ~xs` or `for x in dup(~xs)`. `for mut x` needs an owned
   source. Write through elements with `for mut ~x in ~xs { x = x * 2 }`. A lens loop borrows a `mut` source: do not
   name it in the body.
@@ -187,8 +193,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   `v.truncate(n)`, `v.clear()`. `unshift`, `shift`, `insert`, `remove` are O(n).
 - `Map.insert(~m, key, value)` and `Map.remove(~m, key)` move out the previous value as an
   `Option`. `Map.get(~m, key)` copies the value. `Set.insert(~s, key)` and
-  `Set.remove(~s, key)` return whether membership changed. Iterate over a copied list
-  from `Map.entries(~m)` or `Set.toList(~s)`; order depends on table-slot placement.
+  `Set.remove(~s, key)` return whether membership changed. Iterate with `for` loops over the table;
+  `Map.entries(~m)` and `Set.toList(~s)` copy a list when one is wanted. Order depends on table-slot placement.
 - `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
   `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
   `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.

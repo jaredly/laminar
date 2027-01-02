@@ -1,4 +1,5 @@
 import {
+    eachSource,
     nestedBlocks,
     type IRBlock,
     type Instruction,
@@ -93,7 +94,7 @@ function uses(i: Instruction, out: Set<ValueId>): void {
         case 'scope':
             break;
         case 'loop':
-            if (i.each) out.add(i.each.list);
+            if (i.each) out.add(eachSource(i.each));
             break;
         default: {
             const exhaustive: never = i;

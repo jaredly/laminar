@@ -1,13 +1,14 @@
-// The bundled Laminar definitions of the walkers of `Range`, `Vector` and `List`
+// The bundled Laminar definitions of the walkers of `Range`, `Vector`, `List`, `Map` and `Set`
 // (docs/done/for-loops-plan.md, Built-in sources).
 //
 // This is ordinary Laminar source checked under the stable identity `laminar:walkers`, like the
 // bundled `List` library. A loop that names one of these types is lowered in place, in these
 // functions too, so none of them calls another. They are what a `where` clause is given, and what a
 // walker of a type that holds one of these calls. `resolveMethodEvidence` lowers a loop of a generic
-// function that is given one as if it had named the type.
+// function that is given one as if it had named the type. A program has only the ones that it refers
+// to, since not every backend compiles all of them.
 import { builtInSource } from './infer/walkers.ts';
-import { walkers, type WalkMode } from './where-clauses.ts';
+import { keyedWalkers, walkers, type WalkMode } from './where-clauses.ts';
 
 /** The virtual source identity. Declarations use `@laminar:walkers@Vector.walkShared` and friends. */
 export const walkerModuleId = 'laminar:walkers';
@@ -20,26 +21,46 @@ const parameters: Record<WalkMode, { source: string; loop: string; element: stri
     write: { source: 'mut ~c: mut ~$', loop: 'mut ~x in ~c', element: '~x' },
 };
 
-const owners = ['Range', 'Vector', 'List'].map((name) => ({
+const ownerTypes = {
+    Range: 'Range',
+    Vector: 'Vector(a)',
+    List: 'List(a)',
+    Map: 'Map(k, a)',
+    Set: 'Set(a)',
+};
+
+const owners = Object.entries(ownerTypes).map(([name, type]) => ({
     name,
-    type: name === 'Range' ? name : `${name}(a)`,
+    type,
     modes: builtInSource(name)!.modes,
+    keyed: !!builtInSource(name)!.key,
 }));
 
+/** The members of an owner: its plain walkers, and its keyed ones where it has a key. */
+const membersOf = (owner: (typeof owners)[number]) => [
+    ...owner.modes.map((mode) => ({ mode, name: walkers[mode], keyed: false })),
+    ...(owner.keyed
+        ? owner.modes.map((mode) => ({ mode, name: keyedWalkers[mode], keyed: true }))
+        : []),
+];
+
 /** The qualified spellings of the source-defined members this module publishes. */
-export const walkerMemberSpellings: readonly string[] = owners.flatMap(({ name, modes }) =>
-    modes.map((mode) => `${name}.${walkers[mode]}`),
+export const walkerMemberSpellings: readonly string[] = owners.flatMap((owner) =>
+    membersOf(owner).map(({ name }) => `${owner.name}.${name}`),
 );
 
 export const walkerLibrarySource = owners
-    .map(({ name, type, modes }) => {
-        const members = modes.map((mode) => {
+    .map((owner) => {
+        const members = membersOf(owner).map(({ mode, name, keyed }) => {
             const { source, loop, element } = parameters[mode];
-            return `    fn ${walkers[mode]}(${source.replace('$', type)}, mut ~env, ~view, visit) {
-        for ${loop} { visit(${element}, ~env, ~view) }
+            // A keyed loop binds its key as a shared value, and `visit` takes the key first.
+            const header = keyed ? `k, ${loop}` : loop;
+            const passed = keyed ? `k, ${element}` : element;
+            return `    fn ${name}(${source.replace('$', owner.type)}, mut ~env, ~view, visit) {
+        for ${header} { visit(${passed}, ~env, ~view) }
     }
 `;
         });
-        return `impl ${name} {\n${members.join('\n')}}\n`;
+        return `impl ${owner.name} {\n${members.join('\n')}}\n`;
     })
     .join('\n');

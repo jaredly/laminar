@@ -1,6 +1,6 @@
 import { itemValues, names, type Linear, type Lens, type Term } from './ast.ts';
 import { taskStart } from './task-library.ts';
-import { walkMode, walkers } from './where-clauses.ts';
+import { walkMode, walkerName } from './where-clauses.ts';
 
 /** The names in scope while walking a body: each binder adds its own on the way in and removes them after. */
 class Scope {
@@ -146,11 +146,12 @@ export function captureUses(
             case 'for':
                 // `start..end` is known to be a `Range`, which no member here walks.
                 if (!(n.source.type === 'constructor' && n.source.name === 'Range')) {
-                    loops.add(walkers[walkMode(n)]);
-                    candidates.add(walkers[walkMode(n)]);
+                    const walker = walkerName(walkMode(n), !!n.key);
+                    loops.add(walker);
+                    candidates.add(walker);
                 }
                 term(n.source);
-                linearWith(names(n.pat), n.body);
+                linearWith(n.key ? [...names(n.key), ...names(n.pat)] : names(n.pat), n.body);
                 return;
             case 'case':
                 term(n.value);

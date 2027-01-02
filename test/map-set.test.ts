@@ -1,9 +1,23 @@
 import { expect, test } from 'bun:test';
+import { CompileError } from '../src/compiler-core.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { analyzeProgram } from './backend/checked-source.ts';
 import { OpenTable } from '../src/open-table.ts';
 import { formatReplValue } from '../src/repl.ts';
 import type { SemanticType } from '../src/core/semantic.ts';
-import { checkSource, firstCode } from './backend/checked-source.ts';
+import {
+    checkSource,
+    compileLeanSource,
+    compileLinear,
+    compileWasmSource,
+    firstCode,
+} from './backend/checked-source.ts';
+import { expectRun } from './backend/backends.ts';
+import { tableLoopSamples } from './backend/table-loop-samples.ts';
+import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
+import { bundledMembers } from '../src/bundled-members.ts';
+import { builtinInfoByName } from '../src/frontend/builtin-docs.ts';
+import { compileTs } from '../src/compiler.ts';
 
 const run = (source: string) => executeTypedProgram(checkSource(source));
 const some = (item: number) => ({ kind: 'variant' as const, name: 'Some', items: [item] });
@@ -220,4 +234,250 @@ test('requires Hashable keys and correct ownership and display capabilities', ()
         'linear-unconsumed',
     );
     expect(firstCode(prefix + 'fn copy(~m: ~Map(Int, Ticket)) { dup(~m) }')).toBe('dup-linear');
+});
+
+/** The first diagnostic of checking alone, since a table loop is not lowered yet. */
+function checked(source: string): { code: string; message: string } {
+    try {
+        analyzeProgram({ id: '<source>', path: '<source>.lm', text: source });
+    } catch (error) {
+        if (!(error instanceof CompileError)) throw error;
+        return error.diagnostics[0]!;
+    }
+    return { code: 'accepted', message: '' };
+}
+const accepts = (source: string) => expect(checked(source)).toMatchObject({ code: 'accepted' });
+const refused = (source: string, code: string, says = '') => {
+    const found = checked(source);
+    expect({ source, code: found.code }).toEqual({ source, code });
+    expect(found.message).toContain(says);
+};
+
+/** Functions that hold what a loop binds to a type. */
+const typed = `fn isChar(_: Char) { () }
+fn isString(_: String) { () }
+fn isInt(_: Int) { () }
+`;
+
+const mapHeaders = [
+    ['m: Map(String, Char)', 'x in m', 'k, x in m'],
+    ['mut m: Map(String, Char)', 'mut x in m', 'k, mut x in m'],
+    ['~m: ~Map(String, Char)', '~x in ~m', 'k, ~x in ~m'],
+    ['mut ~m: mut ~Map(String, Char)', 'mut ~x in ~m', 'k, mut ~x in ~m'],
+] as const;
+
+test('binds the value of a map in every mode, and its key before it', () => {
+    for (const [parameter, plain, keyed] of mapHeaders) {
+        const use = (header: string, body: string) =>
+            `${typed}fn f(${parameter}) { for ${header} { ${body} } }`;
+        accepts(use(plain, 'isChar(dup(~x))\n ()'));
+        accepts(use(keyed, 'isString(dup(~k))\n isChar(dup(~x))\n ()'));
+        refused(use(plain, 'isString(dup(~x))\n ()'), 'type-mismatch');
+        refused(use(keyed, 'isChar(dup(~k))\n ()'), 'type-mismatch');
+    }
+});
+
+test('binds the key of a set as its element, in every mode but a write', () => {
+    for (const [parameter, header] of [
+        ['s: Set(Char)', 'x in s'],
+        ['mut s: Set(Char)', 'mut x in s'],
+        ['~s: ~Set(Char)', '~x in ~s'],
+    ]) {
+        accepts(`${typed}fn f(${parameter}) { for ${header} { isChar(dup(~x))\n () } }`);
+        refused(
+            `${typed}fn f(${parameter}) { for ${header} { isInt(dup(~x))\n () } }`,
+            'type-mismatch',
+        );
+    }
+});
+
+test('says why a set has no write loop and no key', () => {
+    refused(
+        'fn f(mut ~s: mut ~Set(Int)) { for mut ~x in ~s { () } }',
+        'unsatisfied-method',
+        'The elements of a `Set` are its keys, which are never written, so no loop lends one to be written: write `for ~x in ~...`',
+    );
+    for (const source of [
+        'fn f(s: Set(Int)) { for k, x in s { () } }',
+        'fn f(mut ~s: mut ~Set(Int)) { for k, mut ~x in ~s { () } }',
+    ])
+        refused(
+            source,
+            'unsatisfied-method',
+            'The elements of a `Set` are its keys, so a loop over it binds one name',
+        );
+    refused(
+        `fn f(mut ~c) { for mut ~x in ~c { () } }
+{ let mut s = Set.empty()
+    let _ = Set.insert(~s, 1)
+    f(~s) }`,
+        'unsatisfied-method',
+        'The elements of a `Set` are its keys, which are never written',
+    );
+});
+
+test('needs the keys of a table that a loop goes over to be Hashable', () => {
+    refused(
+        `fn f(m: Map(k, Int)) { for x in m { () } }
+fn g(m: Map(Float, Int)) { f(m) }`,
+        'not-hashable',
+    );
+});
+
+test('refuses a change of structure while a lens loop has the table', () => {
+    const changes = (place: string) => [
+        `let _ = Map.insert(~${place}, 1, 2)\n ()`,
+        `let _ = Map.remove(~${place}, 1)\n ()`,
+        `Map.clear(~${place})`,
+    ];
+    for (const [type, place] of [
+        ['Map(Int, Int)', 'r'],
+        ['{map: Map(Int, Int)}', 'r.map'],
+        ['Vector(Map(Int, Int))', 'r[0]'],
+    ])
+        for (const header of ['~x', 'mut ~x', 'k, ~x', 'k, mut ~x'])
+            for (const change of changes(place!)) {
+                const source = `fn f(mut ~r: mut ~${type}) { for ${header} in ~${place} { ${change} } }`;
+                expect({ source, code: checked(source).code }).not.toEqual({
+                    source,
+                    code: 'accepted',
+                });
+                accepts(
+                    `fn f(mut ~r: mut ~${type}) { for ${header} in ~${place} { () }\n ${change} }`,
+                );
+            }
+    for (const change of ['insert(~s, 1)', 'remove(~s, 1)'])
+        refused(
+            `fn f(mut ~s: mut ~Set(Int)) { for ~x in ~s { let _ = Set.${change}\n () } }`,
+            'use-while-borrowed',
+        );
+    refused('fn f(mut ~s: mut ~Set(Int)) { for ~x in ~s { Set.clear(~s) } }', 'use-while-borrowed');
+});
+
+test('writes a value only through a write loop over mut storage', () => {
+    accepts('fn f(mut ~m: mut ~Map(Int, Int)) { for mut ~x in ~m { x = 1 } }');
+    refused('fn f(mut ~m: mut ~Map(Int, Int)) { for ~x in ~m { x = 1 } }', 'readonly-lens-write');
+    refused('fn f(m: Map(Int, Int)) { for mut ~x in ~m { () } }', 'plain-lens');
+    refused('fn f(mut ~m: mut ~Map(Int, Int)) { for k, mut ~x in ~m { k = 1 } }', 'plain-lens');
+});
+
+test('consumes a mut table that a loop is given plainly', () => {
+    for (const [collection, insert, size] of [
+        ['Map.empty()', 'Map.insert(~c, 1, 2)', 'Map.size(~c)'],
+        ['Set.empty()', 'Set.insert(~c, 1)', 'Set.size(~c)'],
+    ])
+        for (const header of ['x', 'mut x'])
+            refused(
+                `{ let mut c = ${collection}\n let _ = ${insert}\n for ${header} in c { () }\n ${size} }`,
+                'type-mismatch',
+                // What is left of a consumed `mut` place is `()`.
+                'but it is `()`',
+            );
+});
+
+test('refuses a throw that would lose the linear values a move loop has not come to', () => {
+    const source = (body: string) => `type linear Ticket = Int
+fn spend(mut t: Ticket) { match t { mut Ticket.(_) -> () } }
+fn f(mut m: Map(Int, Ticket)) { for mut t in m { ${body} } }`;
+    accepts(source('spend(t)'));
+    refused(source('spend(t)\n throw Stop'), 'linear-live-at-throw', 'what is left of its source');
+    accepts(`fn f(mut m: Map(Int, Int)) { for mut t in m { throw Stop } }`);
+});
+
+const walkersOf = {
+    Map: [
+        'walkShared',
+        'walkOwned',
+        'walk',
+        'walkMut',
+        'walkKeyedShared',
+        'walkKeyedOwned',
+        'walkKeyed',
+        'walkKeyedMut',
+    ],
+    Set: ['walkShared', 'walkOwned', 'walk'],
+};
+
+test('ships walkers of Map and Set, each of which needs Hashable keys', () => {
+    const { bindings } = bundledMembers();
+    for (const [owner, members] of Object.entries(walkersOf)) {
+        expect(
+            [...bindings.keys()].filter((name) => name.startsWith(`${owner}.walk`)),
+        ).toHaveLength(members.length);
+        for (const member of members) {
+            const name = `${owner}.${member}`;
+            // The first quantified type is that of the keys.
+            expect(bindings.get(name)!.scheme.bounds).toContainEqual(
+                expect.objectContaining({ predicate: 'Hashable', parameter: 0 }),
+            );
+            expect(builtinInfoByName(name)?.description).toContain(`over a \`${owner}\``);
+        }
+    }
+});
+
+test('says why a generic function cannot be given a set to write or to key', () => {
+    const set = (body: string, call: string) =>
+        `${body}\n{ let mut s = Set.empty()\n  let _ = Set.insert(~s, 1)\n  ${call} }`;
+    refused(
+        set('fn f(mut ~c) { for mut ~x in ~c { x = 2 } }', 'f(~s)'),
+        'unsatisfied-method',
+        'never written',
+    );
+    refused(
+        set('fn f(c) { for k, x in c { () } }', 'f(s)'),
+        'unsatisfied-method',
+        'binds one name',
+    );
+});
+
+const lowered = (source: string) =>
+    checkSource(source).units.flatMap((u) => {
+        const found = u.definition?.match(
+            /laminar%3Awalkers.*?((?:Range|Vector|List|Map|Set)\.\w+)/,
+        );
+        return found ? [found[1]!] : [];
+    });
+
+// A walker of a table is a loop over one, which the linear and Lean backends refuse, so it must not
+// come along with the walkers of other types.
+test('lowers only the walkers that a program refers to', () => {
+    const source = `type Row = [Row(Vector(Int))]
+impl Row { fn walkShared(r: Row, mut ~env, ~view, visit) { match r {
+    Row.Row(v) -> Vector.walkShared(v, ~env, ~view, visit) } } }
+{ let mut n = 0\n for x in Row.Row([:1, 2:]) { n = dup(~n) + x }\n n }`;
+    expect(lowered(source)).toEqual(['Vector.walkShared']);
+    expect(() => compileTs(checkSource(source))).not.toThrow();
+    expect(() => compileLinear(source)).not.toThrow();
+    expect(() => compileWasmSource(source)).not.toThrow();
+});
+
+for (const sample of tableLoopSamples)
+    test(`reference: ${sample.name}`, () => expectRun('reference', sample.source, sample));
+
+test('lowers a loop over a table to a `loop` that walks its slots', () => {
+    const program = checkSource(`fn f(mut ~m: mut ~Map(Int, Int), mut s: Set(Int)) {
+    for k, mut ~v in ~m { v = dup(~v) + k }
+    for mut x in s { () }
+}`);
+    const text = printTypedProgram(program);
+    expect(text).toMatch(/loop each key .* value .* of/);
+    expect(text).toMatch(/loop take key .* of/);
+});
+
+// C, Go, TypeScript and direct Wasm walk the slots of a table (test/c/map-set.test.ts,
+// test/go/map-set.test.ts, test/ts/map-set.test.ts, test/wasm/map-set.test.ts). The linear and Lean
+// backends say that they do not.
+const walk = `{ let mut m = Map.empty()
+  let _ = Map.insert(~m, 1, 2)
+  for mut ~v in ~m { v = dup(~v) + 1 }
+  Map.size(~m) }`;
+const parameterWalk = 'fn f(s: Set(Int)) { for x in s { () } }';
+
+test('the linear and Lean backends refuse a loop over a table', () => {
+    for (const compile of [
+        () => compileLinear(walk),
+        () => compileLinear(parameterWalk),
+        () => compileLeanSource(parameterWalk, 'f'),
+    ])
+        expect(compile).toThrow(/has no linear implementation/);
 });

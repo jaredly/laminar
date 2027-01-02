@@ -22,6 +22,8 @@ import {
     pathNames,
     armPatterns,
     decodeLiteral,
+    eachElements,
+    eachSource,
     nestedBlocks,
     nominalCase,
     subpatterns,
@@ -45,6 +47,7 @@ import type {
     Cleanup,
     Instruction,
     UnwindStep,
+    LoopEach,
 } from './typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 import {
@@ -507,7 +510,8 @@ function* runTypedProgram(
             b.instructions.forEach((i) => {
                 if ('out' in i) types.set(i.out.id, i.out.type);
                 if (i.op === 'try') types.set(i.caught.id, i.caught.type);
-                if (i.op === 'loop' && i.each) types.set(i.each.element.id, i.each.element.type);
+                if (i.op === 'loop' && i.each)
+                    eachElements(i.each).forEach((e) => types.set(e.id, e.type));
                 nestedBlocks(i).forEach(index);
             });
         index(unit.entry);
@@ -797,6 +801,55 @@ function* runTypedProgram(
                 whole,
             );
         }
+    };
+    /**
+     * What each pass over a table is given: the occupied slots, by number. The table is found
+     * once, as the loop starts, and the loop's loan keeps its slots where they are.
+     */
+    const tableSlots = function* (
+        each: LoopEach & { kind: 'table' },
+        whole: Lens,
+    ): Generator<[string, Argument][], void> {
+        const found = owned(whole.peek());
+        if (
+            !found ||
+            typeof found !== 'object' ||
+            Array.isArray(found) ||
+            (found.kind !== 'map' && found.kind !== 'set')
+        )
+            return error('Expected a map or a set');
+        const { table } = found;
+        const { key, value, take } = each;
+        for (let at = 0; at < table.capacity; at++) {
+            if (!table.at(at)) continue;
+            const given: [string, Argument][] = [];
+            if (take) {
+                const slot = table.take(at);
+                if (key) given.push([key.id, slot.key]);
+                if (value) given.push([value.id, slot.value]);
+            } else {
+                if (key) {
+                    const held = view(
+                        () => table.at(at)!.key,
+                        () => error('A key of a table was written'),
+                    );
+                    given.push([key.id, reading(held)]);
+                }
+                if (value) {
+                    const held = view(
+                        () => table.at(at)!.value,
+                        (next) => table.setValue(at, next),
+                    );
+                    given.push([value.id, readingLike(held, whole)]);
+                }
+            }
+            yield given;
+        }
+    };
+    /** What a `loop` with `each` gives each pass, by the temporary it is. */
+    const passes = function* (each: LoopEach, whole: Lens): Generator<[string, Argument][], void> {
+        if (each.kind === 'table') yield* tableSlots(each, whole);
+        else for (const element of listElements(whole)) yield [[each.element.id, element]];
     };
     const constructorParts = (name: string, v: Data): Data[] => {
         if (name === 'nil' && Array.isArray(v) && !v.length) return [];
@@ -2342,12 +2395,12 @@ function* runTypedProgram(
                     break;
                 }
                 case 'loop': {
-                    const elements = i.each && listElements(lens(take(f, i.each.list)));
+                    const given = i.each && passes(i.each, lens(take(f, eachSource(i.each))));
                     for (;;) {
-                        if (i.each) {
-                            const next = elements!.next();
+                        if (given) {
+                            const next = given.next();
                             if (next.done) break;
-                            f.values.set(i.each.element.id, next.value);
+                            for (const [id, part] of next.value) f.values.set(id, part);
                         }
                         const again = yield* enter(executeBlock(u, i.body, f));
                         if (isRaised(again)) return again;

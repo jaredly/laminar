@@ -224,9 +224,16 @@ const noForBlock = (at: Span): Explanation => ({
 });
 /** Whether the part at fault is in the header of a `for`, and whether that has a block after it. */
 function inForHeader(path: Part[], v: Source): 'no block' | 'header' | undefined {
-    const at = path.findLastIndex((p, i) => i < path.length - 1 && v.text(v.words(p)[0]) === 'for');
+    // The `for k` of a keyed header is no header by itself: the list around it is.
+    const keyed = (p: Part) => v.kind(p) === ',' && v.firstWord(p) === 'for';
+    const at = path.findLastIndex(
+        (p, i) =>
+            i < path.length - 1 &&
+            (keyed(p) || (v.text(v.words(p)[0]) === 'for' && !(i > 0 && keyed(path[i - 1]!)))),
+    );
     if (at < 0) return undefined;
-    const last = v.words(path[at]!).at(-1);
+    const header = keyed(path[at]!) ? v.inside(path[at]!).at(-1)! : path[at]!;
+    const last = v.words(header).at(-1);
     if (!v.isWrapper(last, '{')) return 'no block';
     return same(last!, path[at + 1]!) ? undefined : 'header';
 }
@@ -580,6 +587,34 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             at: parts[1] ? v.span(parts[1]) : v.span(part),
             label: 'expected `->`',
         };
+    if (head === 'for' && v.kind(part) === ',') {
+        const [first] = v.inside(part);
+        const key = v.words(first!);
+        if (v.text(key[1]) === 'mut')
+            return {
+                message: 'the key of a `for` is shared, so it takes no `mut`',
+                at: v.span(key[1]!),
+                help: ['write `mut` on the element, as in `for key, mut x in source { ... }`'],
+            };
+    }
+    if (head === 'for' && v.kind(part) === ',' && !fault) {
+        const [, element, extra] = v.inside(part);
+        if (extra)
+            return {
+                message: 'a `for` binds at most a key and an element',
+                at: v.span(extra),
+                help: [forHelp],
+            };
+        const words = v.words(element!);
+        const at = v.text(words[0]) === 'mut' ? 1 : 0;
+        if (v.text(words[at + 1]) !== 'in')
+            return {
+                message: 'a `for` names what it goes over after `in`',
+                at: v.span(words[at + 1] ?? words[at]!),
+                help: [forHelp],
+            };
+        if (!v.isWrapper(words.at(-1), '{')) return noForBlock(v.span(part));
+    }
     // A header with the wrong pieces: an action refuses one whose pieces do not fit together.
     if (head === 'for' && v.text(parts[0]) === 'for' && !fault) {
         const at = v.text(parts[1]) === 'mut' ? 2 : 1;

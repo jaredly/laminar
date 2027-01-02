@@ -20,33 +20,32 @@ fn insertAll(mut xs: List(k), mut s: Set(k)) {
     }
 }
 
-fn selectAll(mut xs: List(k), ~other: ~Set(k), keep: Bool, mut s: Set(k)) {
-    match xs {
-        mut [] -> s
-        mut [key, ...rest] -> {
-            let _ = if Set.contains(~other, dup(~key)) == keep {
-                Set.insert(~s, key)
-            } else { false }
-            selectAll(rest, ~other, keep, s)
-        }
-    }
-}
-
 impl Set {
     fn isEmpty(~s) { Set.size(~s) == 0 }
 
     fn fromList(mut xs) { insertAll(xs, Set.empty()) }
 
     fn union(~a, ~b) {
-        insertAll(Set.toList(~b), Set.fromList(Set.toList(~a)))
+        let mut s = Set.empty()
+        for ~x in ~a { Set.insert(~s, dup(~x)) }
+        for ~x in ~b { Set.insert(~s, dup(~x)) }
+        s
     }
 
     fn intersection(~a, ~b) {
-        selectAll(Set.toList(~a), ~b, true, Set.empty())
+        let mut s = Set.empty()
+        for ~x in ~a {
+            if Set.contains(~b, dup(~x)) { Set.insert(~s, dup(~x)) } else { false }
+        }
+        s
     }
 
     fn difference(~a, ~b) {
-        selectAll(Set.toList(~a), ~b, false, Set.empty())
+        let mut s = Set.empty()
+        for ~x in ~a {
+            if Set.contains(~b, dup(~x)) { false } else { Set.insert(~s, dup(~x)) }
+        }
+        s
     }
 }
 `;

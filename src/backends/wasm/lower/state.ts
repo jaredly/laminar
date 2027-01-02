@@ -1,3 +1,4 @@
+import { loopSource } from '@/src/backend/lowering-frame.ts';
 import type {
     ConcreteBlock,
     ConcreteInstruction,
@@ -585,7 +586,7 @@ export function blockValueUses(block: ConcreteBlock, out = new Set<string>()): S
         }
         if (i.op === 'borrow' || i.op === 'trap') return;
         if (i.op === 'scope' || i.op === 'loop') {
-            if (i.op === 'loop' && i.each) out.add(i.each.list);
+            if (i.op === 'loop' && i.each) out.add(loopSource(i.each));
             blockValueUses(i.body, out);
             return;
         }

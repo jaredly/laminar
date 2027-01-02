@@ -17,7 +17,8 @@ fn issue(mut tickets: Map(String, Ticket)): (Int, Int, Map(String, Ticket)) {
 {
     let scores = Map.fromList([("Ada", 7), ("Ada", 9), ("Lin", 8)])
     let people = Set.fromList(["Ada", "Lin", "Pat"])
-    let registered = Set.fromList(Map.keys(~scores))
+    let mut registered = Set.empty()
+    for name, ~score in ~scores { Set.insert(~registered, dup(~name)) }
     let waiting = Set.difference(~people, ~registered)
     let all = Set.union(~waiting, ~registered)
 

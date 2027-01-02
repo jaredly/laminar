@@ -10,6 +10,7 @@ import {
     builtInLoopSamples,
     cancelledBuiltInLoop,
     cancelledWalkerLoop,
+    keyedGenericSamples,
     walkerSamples,
 } from './backend/for-loop-samples.ts';
 
@@ -20,7 +21,7 @@ for (const sample of builtInLoopSamples)
 // TypeScript and JavaScript are in for-loop-ts-js.test.ts.
 for (const backend of new Set(['reference', ...selectedBackends(), 'wasm'] as const)) {
     if (backend === 'linear' || backend === 'ts') continue;
-    for (const sample of walkerSamples)
+    for (const sample of [...walkerSamples, ...keyedGenericSamples])
         it(`${backend}: ${sample.name}`, () => expectRun(backend, sample.source, sample), 60_000);
     if (runsAsync(backend))
         it(
@@ -188,5 +189,66 @@ describe('a loop on a target that has less than the others', () => {
  n }
 last`;
         await expectRun('wasm', source, { expected: 6 });
+    });
+});
+
+describe('a keyed loop', () => {
+    const refused = (source: string, code: string, says: string) =>
+        expect(() => checkSource(source)).toThrow(
+            expect.objectContaining({ code, message: expect.stringContaining(says) }),
+        );
+    it('is refused over a range, which has no keys', () => {
+        const says = 'A `Range` has no keys';
+        refused('for k, x in 0..3 { () }', 'unsatisfied-method', says);
+        refused('fn f(mut r: Range) { for k, mut x in r { () } }', 'unsatisfied-method', says);
+    });
+    it('is refused where its key is written', () => {
+        for (const [parameter, header] of [
+            ['v: Vector(Int)', 'for k, x in v'],
+            ['mut v: Vector(Int)', 'for k, mut x in v'],
+            ['mut ~v: mut ~List(Int)', 'for k, mut ~x in ~v'],
+        ])
+            refused(`fn f(${parameter}) { ${header} { k = 1 } }`, 'plain-lens', 'k');
+    });
+    it('is refused where a name is both the key and part of the element', () => {
+        for (const source of [
+            'fn f(v: Vector(Int)) { for x, x in v { () } }',
+            'fn f(v: Vector((Int, Int))) { for x, (y, x) in v { () } }',
+            'fn f(mut ~v: mut ~Vector(Int)) { for x, mut ~x in ~v { () } }',
+            'type B = [B(Int)]\nfn f(~v: ~Vector(B)) { for x, ~B.B(x) in ~v { () } }',
+        ])
+            refused(source, 'duplicate-pattern', 'Duplicate pattern name x');
+    });
+    it('needs the keyed member of a type, which the other does not stand in for', () => {
+        const plain = `type T = [T]
+impl T { fn walkShared(t: T, mut ~env, ~view, visit) { () } }
+`;
+        refused(`${plain}for k, x in T.T { () }`, 'unsatisfied-method', 'walkKeyedShared');
+        refused(`${plain}for k, x in T.T { () }`, 'unsatisfied-method', '`for k, x in ...`');
+        refused(
+            `type T = [T]
+impl T { fn walkKeyedShared(t: T, mut ~env, ~view, visit) { () } }
+for x in T.T { () }`,
+            'unsatisfied-method',
+            'walkShared',
+        );
+    });
+    it('needs a clause where the signature has a type variable for a source', () => {
+        const source = (where: string) => `f :: (c) => mut ()${where}
+fn f(c) { for k, x in c { () } }`;
+        const clause =
+            '[c.walkKeyedShared : (c, mut ~env, ~view, (a, b, mut ~env, ~view) => mut ()) => mut ()]';
+        refused(source(''), 'missing-constraint', `Add where ${clause} to the signature of f`);
+        checkSource(source(` where ${clause}`));
+    });
+    it('is refused by Lean for its index', () => {
+        expect(() =>
+            compileLeanSource('fn f(xs: List(Bool)) { for k, x in xs { () } }', 'f'),
+        ).toThrow(
+            expect.objectContaining({
+                code: 'unsupported-lean',
+                message: 'Lean extraction does not support the value type `Int`',
+            }),
+        );
     });
 });

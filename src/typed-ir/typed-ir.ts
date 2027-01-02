@@ -83,9 +83,38 @@ export function operands(i: Instruction): readonly ValueId[] {
         case 'scope':
             return [];
         case 'loop':
-            return i.each ? [i.each.list] : [];
+            return i.each ? [eachSource(i.each)] : [];
     }
 }
+
+/** What a `loop` moves along, one element a run. */
+export type LoopEach =
+    | { kind: 'list'; list: ValueId; element: IRValue }
+    | { kind: 'table'; table: ValueId; key?: IRValue; value?: IRValue; take: boolean };
+/** `each` with what a pass is given replaced, by `of`. */
+export const mapEach = <T>(
+    each: LoopEach,
+    of: (value: IRValue) => T,
+):
+    | { kind: 'list'; list: ValueId; element: T }
+    | { kind: 'table'; table: ValueId; key?: T; value?: T; take: boolean } =>
+    each.kind === 'list'
+        ? { kind: 'list', list: each.list, element: of(each.element) }
+        : {
+              kind: 'table',
+              table: each.table,
+              ...(each.key ? { key: of(each.key) } : {}),
+              ...(each.value ? { value: of(each.value) } : {}),
+              take: each.take,
+          };
+/** The lens on what a loop goes over. */
+export const eachSource = (each: LoopEach): ValueId =>
+    each.kind === 'list' ? each.list : each.table;
+/** What a run is given, the key of a table ahead of its value. */
+export const eachElements = (each: LoopEach): IRValue[] =>
+    each.kind === 'list'
+        ? [each.element]
+        : [each.key, each.value].filter((part): part is IRValue => !!part);
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
@@ -441,11 +470,19 @@ export type Instruction =
      * Run `body` again and again until it gives `false`, then give unit. Each run finds and leaves
      * the places and loans around it the same. A throw leaves the loop.
      *
-     * With `each`, a run is given as `element` a lens on the next element of the list that the
-     * lens `list` is of, and there is none after the last. The run borrows it and ends that loan.
-     * No other instruction can move a lens along a list from one run to the next.
+     * With `each` of a list, a run is given as `element` a lens on the next element of the list
+     * that the lens `list` is of, and there is none after the last. The run borrows it and ends
+     * that loan. No other instruction can move a lens along a list from one run to the next.
+     *
+     * With `each` of a table, the lens `table` is of a `Map` or a `Set`, and a run is given the
+     * next occupied slot, in ascending slot order. A `Set` has a key and no value. Without `take`,
+     * `key` is a lens that only reads the slot's key and `value` a lens on its value: the two are
+     * disjoint, and a part that is not asked for is absent. Ending either leaves it in the table.
+     * With `take`, both are owned values moved out of the slot, which is left empty, and the table
+     * is one that the loop owns. Every part is then given, so that the code here disposes it. A
+     * throw leaves the slots not yet come to in the table.
      */
-    | (Output & { op: 'loop'; body: IRBlock; each?: { list: ValueId; element: IRValue } })
+    | (Output & { op: 'loop'; body: IRBlock; each?: LoopEach })
     | (Output & {
           op: 'case';
           value: ValueId;

@@ -33,6 +33,34 @@ export class OpenTable<K, V> {
         if (this.slots) for (const slot of this.slots) if (slot) yield slot;
     }
 
+    /** The number of slots, occupied or not. A slot keeps its number until an insert or a removal. */
+    get capacity(): number {
+        return this.slots?.length ?? 0;
+    }
+
+    /** What is in the slot numbered `at`, if anything. */
+    at(at: number): Slot<K, V> | undefined {
+        return this.slots?.[at];
+    }
+
+    /** Replace the value in an occupied slot, giving the one that was there. */
+    setValue(at: number, value: V): V {
+        const prior = this.slots![at]!;
+        this.slots![at] = { ...prior, value };
+        return prior.value;
+    }
+
+    /**
+     * Move an occupied slot out, leaving a gap. A table with gaps cannot be probed: only a loop
+     * that owns the table takes from it, and afterwards it is only dropped.
+     */
+    take(at: number): Slot<K, V> {
+        const taken = this.slots![at]!;
+        this.slots![at] = undefined;
+        this.count--;
+        return taken;
+    }
+
     get(key: K): Slot<K, V> | undefined {
         const slots = this.slots;
         return slots?.[this.probe(slots, this.hash(key), key)];

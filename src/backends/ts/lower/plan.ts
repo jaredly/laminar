@@ -2,6 +2,8 @@ import { readOnlyLenses, type ReadOnlyLenses } from '@/src/typed-ir/read-only.ts
 import { cleanupPermissions, type StorageFacts } from '@/src/optimized-ir/permissions.ts';
 import { countUses } from '@/src/optimized-ir/native.ts';
 import {
+    eachElements,
+    eachSource,
     nestedBlocks,
     type IRBlock,
     type IRFunction,
@@ -330,7 +332,8 @@ function planValues(
     for (const i of instructions) {
         if ('out' in i) values.set(i.out.id, i.out.type);
         if (i.op === 'try') values.set(i.caught.id, i.caught.type);
-        if (i.op === 'loop' && i.each) values.set(i.each.element.id, i.each.element.type);
+        if (i.op === 'loop' && i.each)
+            eachElements(i.each).forEach((e) => values.set(e.id, e.type));
         if (i.op === 'global') instances.set(i.out.id, i.instance);
     }
     const firstClass = new Set<string>();
@@ -470,7 +473,7 @@ export function operands(i: Instruction): readonly string[] {
         case 'scope':
             return [];
         case 'loop':
-            return i.each ? [i.each.list] : [];
+            return i.each ? [eachSource(i.each)] : [];
         default: {
             const exhaustive: never = i;
             return exhaustive;

@@ -1,6 +1,6 @@
 # Map and Set iteration and entry access
 
-Status: open. Follow-up to the [Map and Set plan](../map-and-set.md).
+Status: done, 2026-12-31. Follow-up to the [Map and Set plan](../map-and-set.md). Loops over a `Map` and a `Set`, and keyed `for` loops, work on the reference evaluator, C, Go, TypeScript and direct Wasm; the [language guide](../../language-guide.md#keys-maps-and-sets) and the [feature matrix](../../backend-feature-matrix.md) say what each backend does.
 
 ## Problem
 
@@ -75,4 +75,4 @@ and without materializing a list, while preserving the collection's hash-table i
 
 ## Plan
 
-[`for` loops over Map and Set](../../plans/map-set-iteration.md)
+[Keyed `for` loops, and loops over Map and Set](../map-set-iteration.md)

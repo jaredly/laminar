@@ -809,6 +809,26 @@ export function createRuntime(options: RuntimeOptions = {}) {
     });
     /** Storage of its own, for a value that no place of the program holds. */
     const cell = <R, W = R>(initial: R | Empty): Lens<R, W> => new Slot<R, W>([initial], 0);
+    /**
+     * A pointer to the key or the value of the occupied slot `at` of a table, for one pass of a loop
+     * over the slots. A key is only read: it is shared, and nothing writes it.
+     */
+    const tableSlot = <R, W = R>(
+        table: OpenTable<any, any>,
+        at: number,
+        part: 'key' | 'value',
+    ): Lens<R, W> =>
+        part === 'key'
+            ? ref<R, W>(
+                  () => table.at(at)!.key,
+                  () => trap('table-key', 'A key of a table was written'),
+              )
+            : ref<R, W>(
+                  () => table.at(at)!.value,
+                  (next) => {
+                      table.setValue(at, next);
+                  },
+              );
     /** A pointer to the part `key` of `value`, which a path has already been walked to. */
     const slot = <R, W = R>(value: unknown, key: string | number): Lens<R, W> =>
         value === null || typeof value !== 'object' || !Object.hasOwn(value, key)
@@ -1635,6 +1655,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
     return {
         getPath,
         slot,
+        tableSlot,
         part,
         lent,
         need: <T>(name: string, shared = false): T => {

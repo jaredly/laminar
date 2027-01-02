@@ -15,7 +15,13 @@ import type {
     UnwindStep,
     ValueId,
 } from './typed-ir/typed-ir.ts';
-import { armPatterns, nestedBlocks, patternBinders } from './typed-ir/typed-ir.ts';
+import {
+    armPatterns,
+    eachElements,
+    eachSource,
+    nestedBlocks,
+    patternBinders,
+} from './typed-ir/typed-ir.ts';
 import type { SemanticFlow } from './frontend/elaborated.ts';
 
 /** Whether control never gets past `i`. */
@@ -137,7 +143,7 @@ function operands(i: Instruction): ValueId[] {
         case 'closure':
             return i.captures.map((c) => c.value);
         case 'loop':
-            return i.each ? [i.each.list] : [];
+            return i.each ? [eachSource(i.each)] : [];
         default:
             return [];
     }
@@ -273,7 +279,11 @@ export function insertUnwind(
             } else if (i.op === 'scope' || i.op === 'inject')
                 nested(i.body, handler).forEach(consume);
             else if (i.op === 'loop')
-                nested(i.body, handler, i.each ? [{ kind: 'value', id: i.each.element.id }] : []);
+                nested(
+                    i.body,
+                    handler,
+                    i.each ? eachElements(i.each).map(({ id }) => ({ kind: 'value', id })) : [],
+                );
             else if (i.op === 'case') {
                 const gone = i.cases.map((c) =>
                     nested(

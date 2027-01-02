@@ -20,7 +20,25 @@ export const walkers = {
     write: 'walkMut',
 } as const;
 export type WalkMode = keyof typeof walkers;
-export const walkerNames: ReadonlySet<string> = new Set(Object.values(walkers));
+/** As `walkers`, for a header that binds a key before the element: `for k, x`. */
+export const keyedWalkers = {
+    shared: 'walkKeyedShared',
+    owned: 'walkKeyedOwned',
+    read: 'walkKeyed',
+    write: 'walkKeyedMut',
+} as const satisfies Record<WalkMode, string>;
+export const walkerName = (mode: WalkMode, keyed: boolean): string =>
+    (keyed ? keyedWalkers : walkers)[mode];
+/** The mode of the header that the member `name` walks for, if it is a walker's name. */
+export const walkerMode = (name: string): WalkMode | undefined =>
+    (Object.keys(walkers) as WalkMode[]).find(
+        (mode) => walkers[mode] === name || keyedWalkers[mode] === name,
+    );
+export const keyedWalkerNames: ReadonlySet<string> = new Set(Object.values(keyedWalkers));
+export const walkerNames: ReadonlySet<string> = new Set([
+    ...Object.values(walkers),
+    ...keyedWalkerNames,
+]);
 
 /** How the header of `n` binds an element, which says what the loop does with its source. */
 export const walkMode = (n: Linear & { type: 'for' }): WalkMode =>

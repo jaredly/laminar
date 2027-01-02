@@ -6,7 +6,11 @@ import { checkOptions, finishModule, startModule, text } from '@/src/backends/wa
 import { func, i64 } from '@/src/backends/wasm/syntax.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
+import { lowerWasm } from '@/src/backends/wasm/lower.ts';
+import { printWasm } from '@/src/backends/wasm/print.ts';
+import { checkedEntry, returned } from '../backend/checked-entry.ts';
 import { checkSource, compileWasmSource } from '../backend/checked-source.ts';
+import { tableLoopSamples } from '../backend/table-loop-samples.ts';
 
 function compare(source: string, expected?: unknown) {
     const reference = executeTypedProgram(checkSource(source));
@@ -172,4 +176,112 @@ test('Wasm Map and Set reuse backing buffers through long insertion and removal 
     // The arena retains boxed arguments, results, and lenses. The bound covers
     // those plus one backing buffer per container, with room for alignment.
     expect(result?.[2]).toBeLessThan(256 * 1024);
+});
+
+// Nothing is freed on this target, and what a pass of a loop made is given back only where nothing
+// can reach it. A build that overwrites what is given back finds a pass that was wrong about that.
+const runPoisoned = (source: string, expected: unknown) => {
+    for (const optimize of [false, true]) {
+        const { bytes } = compileWasmSource(checkedEntry(source), {
+            optimization: { optimize },
+            poisonReclaimed: true,
+        });
+        expect(runWasm(bytes).results).toEqual([returned(expected)]);
+    }
+};
+
+// Direct Wasm goes out of bounds, with or without a table, where a user walker lends what `match ~b`
+// focuses and the body writes it and then reads it again.
+const focusedWrite = 'a user type that wraps a map and a set, and calls their walkers';
+
+for (const { name, source, expected } of tableLoopSamples)
+    (name === focusedWrite ? test.failing : test)(
+        `Wasm walks the slots: ${name}`,
+        () => runPoisoned(source, expected),
+        120_000,
+    );
+
+test('Wasm walks the slots through the walkers of a user type', () => {
+    runPoisoned(
+        `type Bag = [Bag(Map(String, Int), Set(Int))]
+impl Bag {
+    fn walkKeyedMut(mut ~b: mut ~Bag, mut ~env, ~view, visit) {
+        match ~b { Bag.Bag(m, _) -> Map.walkKeyedMut(~m, ~env, ~view, visit) }
+    }
+    fn walkShared(b: Bag, mut ~env, ~view, visit) {
+        match b { Bag.Bag(_, s) -> Set.walkShared(s, ~env, ~view, visit) }
+    }
+}
+{
+    let mut m = Map.empty()
+    let _ = Map.insert(~m, "ab", 1)
+    let mut s = Set.empty()
+    let _ = Set.insert(~s, 9)
+    let mut bag = Bag.Bag(m, s)
+    for k, mut ~v in ~bag { v = dup(~v) + String.byteCount(dup(~k)) }
+    let mut total = 0
+    for k, mut ~v in ~bag { total = dup(~total) + dup(~v) }
+    for x in bag { total = dup(~total) * 10 + x }
+    total
+}`,
+        39,
+    );
+});
+
+test('Wasm keeps what a loop over a table writes into older storage', () => {
+    compare(
+        `{
+        let mut m = Map.empty()
+        for i in 0..20 { let _ = Map.insert(~m, i, "")
+            () }
+        let mut seen = []
+        for k, mut ~v in ~m { v = "v\${k}"
+            let noise = "\${k}\${k}\${k}"
+            () }
+        for ~v in ~m { seen = [dup(~v), ...dup(~seen)] }
+        let mut taken = ""
+        for k, mut v in m { taken = "\${dup(~taken)}\${k}\${v}" }
+        (seen, taken)
+    }`,
+    );
+});
+
+test('a long read loop over a table of scalars needs no more storage than one pass', () => {
+    const count = 100_000;
+    const source = `{
+    let mut m = Map.empty()
+    let mut s = Set.empty()
+    for i in 0..${count} { let _ = Map.insert(~m, i, 1)
+        let _ = Set.insert(~s, i)
+        () }
+    let before = heapsize()
+    let mut n = 0
+    for _ in 0..10 {
+        for k, ~v in ~m { n = n + k + dup(~v) }
+        for ~x in ~s { n = n + x }
+    }
+    (n, heapsize() - before)
+}`;
+    for (const optimize of [false, true]) {
+        const { bytes } = compileWasmSource(source, {
+            optimization: { optimize },
+            maxMemoryPages: 4096,
+        });
+        const [[n, used]] = runWasm(bytes).results as [[number, number]];
+        const keys = (count * (count - 1)) / 2;
+        expect(n).toBe(10 * (2 * keys + count));
+        // One pass that was not given back would take more than this many times over.
+        expect(used).toBeLessThan(64 * 1024);
+    }
+});
+
+test('Wasm walks a table with a `loop` over its slots', () => {
+    const { concrete } = compileWasmSource(
+        `{ let mut m = Map.empty()
+        let _ = Map.insert(~m, 1, 2)
+        for mut ~v in ~m { v = dup(~v) + 1 }
+        Map.size(~m) }`,
+    );
+    const code = printWasm(lowerWasm(concrete()));
+    expect(code).toMatch(/\(loop \$slots\d+/);
 });

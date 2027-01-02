@@ -574,9 +574,10 @@ export type Linear =
     | { type: 'case'; value: Term; matchType?: Id; cases: LinearCase[]; loc: Loc }
     /**
      * `for pat in source { body }`, with the binding of a parameter: `mut` and a `lens` pattern
-     * mean what they do there. The pattern is a lens exactly when the source is.
+     * mean what they do there. The pattern is a lens exactly when the source is. In
+     * `for key, pat`, `key` binds the index or map key, which is a shared value.
      */
-    | { type: 'for'; pat: Pat; mut?: true; source: Term; body: Linear; loc: Loc }
+    | { type: 'for'; key?: Pat; pat: Pat; mut?: true; source: Term; body: Linear; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
     /**
@@ -622,6 +623,10 @@ export const names = (pat: ArmPat): string[] => {
     }
 };
 
+/** The names a `for` header binds for its body: those of the key, then those of the element. */
+export const loopNames = ({ key, pat }: { key?: Pat; pat: Pat }): string[] =>
+    key ? names(key).concat(names(pat)) : names(pat);
+
 export const free = (expr: Term | Lens): string[] => {
     switch (expr.type) {
         case 'aslens': {
@@ -653,7 +658,7 @@ export const free = (expr: Term | Lens): string[] => {
             return one.concat(two.filter((t) => !one.includes(t) && !bound.includes(t)));
         }
         case 'for': {
-            const bound = names(expr.pat);
+            const bound = loopNames(expr);
             return free(expr.source).concat(free(expr.body).filter((t) => !bound.includes(t)));
         }
         case 'case': {
@@ -752,7 +757,7 @@ export const getFree = (
         }
         case 'for':
             getFree(bound, expr.source, ref, deref);
-            getFree(bound.union(new Set(names(expr.pat))), expr.body, ref, deref);
+            getFree(bound.union(new Set(loopNames(expr))), expr.body, ref, deref);
             return;
         case 'case': {
             getFree(bound, expr.value, ref, deref);

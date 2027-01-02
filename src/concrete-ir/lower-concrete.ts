@@ -45,7 +45,13 @@ import {
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { onePattern } from '../typed-ir/expand-arms.ts';
-import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
+import {
+    mapEach,
+    nestedBlocks,
+    typeKey,
+    type IRValue,
+    type TypedProgram,
+} from '../typed-ir/typed-ir.ts';
 import {
     borrowedArguments,
     borrowedParameters,
@@ -625,19 +631,17 @@ export function lowerConcreteProgram(
                     };
                 if (i.op === 'loop') {
                     const { each, ...loop } = i;
+                    const element = (v: IRValue) => ({
+                        ...v,
+                        layout: layout(values.get(v.id)!),
+                    });
                     return {
                         ...loop,
                         out,
                         body: lower(i.body, values.get(i.out.id) ?? divergentResult),
                         ...(each
                             ? {
-                                  each: {
-                                      list: each.list,
-                                      element: {
-                                          ...each.element,
-                                          layout: layout(values.get(each.element.id)!),
-                                      },
-                                  },
+                                  each: mapEach(each, element),
                               }
                             : {}),
                     };

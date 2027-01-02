@@ -30,7 +30,7 @@ import {
     thinShapeKey,
 } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
-import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
+import { mapEach, nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
 import {
     borrowedArguments,
     borrowedParameters,
@@ -818,13 +818,10 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             body: undefined,
                             ...(i.each
                                 ? {
-                                      each: {
-                                          list: i.each.list,
-                                          element: {
-                                              ...i.each.element,
-                                              layout: storage(reps.get(i.each.element.id)!),
-                                          },
-                                      },
+                                      each: mapEach(i.each, (v) => ({
+                                          ...v,
+                                          layout: storage(reps.get(v.id)!),
+                                      })),
                                   }
                                 : {}),
                         },
