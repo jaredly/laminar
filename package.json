@@ -46,6 +46,7 @@
         "bench:edits": "bun scripts/bench-edit-checks.ts",
         "bench:check-scaling": "bun scripts/bench-check-scaling.ts",
         "bench:check": "bun scripts/bench-check.ts",
+        "bench:checked-types": "bun scripts/bench-checked-types.ts",
         "bench:dev-server": "bun scripts/measure-dev-server.ts",
         "web:check": "bun scripts/check-web-build.ts",
         "test:wasm": "bun test --timeout=60000 test/wasm",

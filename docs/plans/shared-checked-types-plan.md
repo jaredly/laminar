@@ -79,7 +79,7 @@ What this says:
   reads, and lowering needs imports that are not known when a group finishes.
 - **No compatibility with old cache entries or snapshots.** Bump the versions and regenerate.
 
-## Phase 1: benchmark and output comparison (simple)
+## Phase 1: benchmark and output comparison (simple) — done
 
 - Add `scripts/bench-checked-types.ts` and a `bench:checked-types` script. For asteroids
   (`wasm-direct-browser`) and tea-ui `form` (`ts`), print every row of the table above. Wrap
@@ -94,6 +94,38 @@ What this says:
 - Record the baseline in this document.
 
 Done when two runs on the same source give the same hashes.
+
+Result: this is the baseline that later phases are compared with, from `bun run bench:checked-types` on
+Linux (4 cores), Bun 1.4.5, at `5d016ccd`. Times are medians of 7 runs after 3 warm-up runs; the two runs of
+the benchmark that were made differed by up to about 15% in the smaller rows.
+
+| | asteroids | tea-ui `form` |
+| --- | ---: | ---: |
+| Whole check | 704 ms | 1,356 ms |
+| `ElaborationBuilder.finish` | 48 ms | 136 ms |
+| `lowerTypedUnit`, all definitions | 97 ms | 186 ms |
+| `canonicalElaboration`, all definitions | 80 ms | 186 ms |
+| `freezeTree` on an unfrozen copy of the final units | 60 ms | 136 ms |
+| Type objects in the elaborations | 41,753 | 137,435 |
+| Distinct types, counted per definition | 3,880 | 9,080 |
+| Distinct types, counted over the program | 2,643 | 6,042 |
+| The same, ignoring effects | 1,152 | 2,367 |
+| Position objects in the elaborations | 18,256 | 46,245 |
+| Distinct positions, counted per definition | 3,784 | 9,868 |
+
+- The counts are the same as in [What was measured](#what-was-measured). They are of `SemanticType` objects in
+  what `finish` returned, so the bundled libraries, which come from the snapshot, are not in them. The last
+  two rows are new: `SemanticFlow` positions, which Phase 5 shares as well.
+- `hash-checked-output.ts` covers 627 files in about 50 seconds with 4 processes (80 with
+  `LAMINAR_VERIFY_IR=1`). The hashes do not depend on how the files are split among processes. Each line has
+  separate hashes for the elaborations, lowered program, tests and diagnostics, and `--dump <file>` prints
+  what is hashed. Platform package modules mostly fail on their own, so they are covered by the applications
+  that import them.
+- A run with `LAMINAR_VERIFY_IR=1` differs from one without it for three files in `test/diagnostics/codes/`, before
+  any change: `inexact-borrowed-record`, `loop-state` and `union-borrow-retype`. The verifier refuses the
+  elaboration that deferring their type error leaves ("Missing focus loan", "Missing loop metadata"), which
+  is then reported as `internal`. In Phases 3 and 5, compare a verified run with the verified baseline, and
+  expect only these three between the two kinds of run.
 
 ## Phase 2: look things up by id in lowering (simple)
 
