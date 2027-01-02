@@ -44,9 +44,13 @@ function of its own, one that passes `(Int) => Int` functions around, and one th
 - **Code names change with every program.** `codeKey`, `wrapperKey` and `entryKey` contain `graphKey`,
   a hash of all the program's variants and callable contracts. Apart from these names, the formatter's
   lowered code was the same in the first three programs.
-- **A record for a function type depends on every function of that type.** In the fourth program one
-  layout in the formatter changed, because `display` is itself a `(Float) => String` and the record of
-  that type has an entry for each way the program calls one.
+- **A record for a function type depends on how the whole program calls that type.** Every function
+  value of one type has the same record, with a code pointer for each call shape that some indirect
+  call uses. In the fourth program, calling a `(Float) => String` through a parameter added an
+  `invoke0` field. That changed one layout in the formatter, where `display` calls a helper of the same
+  type: even a direct call first makes a callable value (`make-callable`). If direct calls did not,
+  the formatter would not have this dependency. See
+  [function record layouts](function-record-layouts.md).
 
 Other program-wide inputs that a design has to account for:
 

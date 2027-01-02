@@ -71,6 +71,8 @@ It splits into six tasks:
   shared by the reference and compiled TypeScript engines.
 - [Reuse inferred and lowered modules between compiles](module-level-backend-caching.md): cache the C, Go
   and Wasm pipeline per module, starting with the Float formatter.
+- [Make function record layouts depend only on the type](function-record-layouts.md): no function value
+  for direct calls, and a fixed `invoke0`. Helps the task above.
 - Left over from closed plans: [code generation candidates](codegen-optimization-candidates.md),
   [comments in generated code](compiler-output-comments.md),
   [highlighting large files](highlight-large-files.md) and
